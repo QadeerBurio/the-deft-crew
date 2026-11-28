@@ -175,7 +175,9 @@ function pdfFileName(resume) {
 //   resumeStrengthV2(resume, page?) -> { score 0-100, label, sections: [{ key, label, points, got, ok, optional }],
 //                                        gaps: [gap], suggestions: [gap], page: { fill, pages, measured, advice } }
 //     page: { fill (0..n, 1 = exactly one full page), pages } from the real preview; missing = not measured yet
-//   gap: { key, section, step, stepKey, required, text, why, example: { fresher, experienced }, waivable, need }
+//   gap: { key, section, step, stepKey, required, text, why, example: { fresher, experienced }, waivable, need,
+//          entry?, short? }  entry: the role / project it is about; short: what to add, without the entry's name
+//          ("add tools and a result"), so the app can put several gaps of one entry on one card
 //   gapsFor(resume, stepKey, page?) -> the required gaps of one builder step (the "continue" block)
 // 100% only when every minimum is met AND the page is measured, one page, at least FILL_TARGET full.
 // "I really don't have this" (settings.waived): the item then counts as met once a fresher alternative is added
@@ -342,11 +344,11 @@ function resumeStrengthV2(resume, page) {
       let nStrong = ls.length > 0 && ls.every(strongLine);
       let nResult = ls.some(resultIn);
       expChecks.push(nBul, nStrong, nResult, hasDates(w));
-      if (!nBul) gap('experience_bullets', 'experience', true, 'add ' + plural(2 - ls.length, 'more line', 'more lines') + ' to ' + name, { need: 2 - ls.length, entry: name });
-      else if (!nStrong) gap('experience_strong', 'experience', true, 'start each line at ' + name + ' with what you did (a verb like built, led, handled)', { entry: name });
-      if (ls.length && !nResult) gap('experience_result', 'experience', true, 'add a result or a number to one line at ' + name, { entry: name });
-      if (!hasDates(w)) gap('experience_dates', 'experience', true, 'add dates to ' + name, { entry: name });
-      if (ls.length > 4) gap('experience_trim', 'experience', false, 'keep 2–4 lines at ' + name + ' (it has ' + ls.length + ')', { entry: name });
+      if (!nBul) gap('experience_bullets', 'experience', true, 'add ' + plural(2 - ls.length, 'more line', 'more lines') + ' to ' + name, { need: 2 - ls.length, entry: name, short: 'add ' + plural(2 - ls.length, 'more line', 'more lines') });
+      else if (!nStrong) gap('experience_strong', 'experience', true, 'start each line at ' + name + ' with what you did (a verb like built, led, handled)', { entry: name, short: 'start each line with a verb' });
+      if (ls.length && !nResult) gap('experience_result', 'experience', true, 'add a result or a number to one line at ' + name, { entry: name, short: 'add a result or a number' });
+      if (!hasDates(w)) gap('experience_dates', 'experience', true, 'add dates to ' + name, { entry: name, short: 'add dates' });
+      if (ls.length > 4) gap('experience_trim', 'experience', false, 'keep 2–4 lines at ' + name + ' (it has ' + ls.length + ')', { entry: name, short: 'keep 2–4 lines (it has ' + ls.length + ')' });
     });
   }
   if (W.experience) sec('experience', 'experience', W.experience, expChecks.length ? expChecks : [false]);
@@ -364,7 +366,8 @@ function resumeStrengthV2(resume, page) {
     pChecks.push(ok);
     if (!ok) {
       let miss = [d.length < 30 ? 'what it is' : '', tools ? '' : 'the tools you used', resultIn(d) ? '' : 'a result'].filter(Boolean);
-      gap('project_detail', 'projects', true, 'add ' + miss.join(', ').replace(/, ([^,]*)$/, ' and $1') + ' to "' + label(p) + '"', { entry: label(p) });
+      let shortMiss = [d.length < 30 ? 'what it is' : '', tools ? '' : 'tools', resultIn(d) ? '' : 'a result'].filter(Boolean);
+      gap('project_detail', 'projects', true, 'add ' + miss.join(', ').replace(/, ([^,]*)$/, ' and $1') + ' to "' + label(p) + '"', { entry: label(p), short: 'add ' + shortMiss.join(', ').replace(/, ([^,]*)$/, ' and $1') });
     }
   });
   if (proj.length + stand < need) {
