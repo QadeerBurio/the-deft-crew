@@ -1,0 +1,6 @@
+Date	App Name	App Apple Identifier	Download Type	App Version	Device	Platform Version	Source Type	Page Type	Pre-Order	Territory	Counts
+2026-11-11	tdc	6765877675	First-time Download	1.2.1	iPhone	iOS 18.1	App Store search	Store Search		PK	4
+2026-11-11	tdc	6765877675	Redownload	1.2.1	iPhone	iOS 18.1	App Store browse	Product Page		PK	1
+2026-11-11	tdc	6765877675	Auto-update	1.2.1	iPhone	iOS 18.1				PK	9
+2026-11-12	tdc	6765877675	First-time Download	1.2.1	iPad	iPadOS 18.1	Web referrer	Product Page		AE	2
+2026-11-12	something else	999	First-time Download	3.0.0	iPhone	iOS 18.1				PK	50

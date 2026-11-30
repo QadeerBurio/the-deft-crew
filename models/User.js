@@ -74,6 +74,9 @@ const userSchema = new mongoose.Schema(
       enum: ["Not Verified", "Pending", "Verified"],
       default: "Not Verified",
     },
+    // when the account first became Verified (feat/app-growth: the "verified" funnel step). Set by the save hook below
+    // and by POST /api/auth/approve-user; kept if the status changes later. Missing on accounts verified before it shipped.
+    verifiedAt: { type: Date },
 
     // --- ACCOUNT STATUS (NEW) ---
     accountStatus: {
@@ -403,6 +406,8 @@ userSchema.index({ 'pushTokens.token': 1 });
 
 // --- PRE-SAVE HOOK: AUTOMATIC REFERRAL CODE GENERATION ---
 userSchema.pre("save", async function () {
+  // the first time the account becomes Verified (feat/app-growth)
+  if (this.status === "Verified" && !this.verifiedAt && (this.isNew || this.isModified("status"))) this.verifiedAt = new Date();
   if (this.role === "student" && !this.referralCode) {
     let isUnique = false;
     let newCode = "";

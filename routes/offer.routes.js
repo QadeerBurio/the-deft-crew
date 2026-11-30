@@ -187,6 +187,8 @@ router.post("/claim/:offerId", auth, async (req, res) => {
 
     offer.claimedBy.push(req.userId);
     await offer.save();
+    // feat/app-growth: when it was claimed (claimedBy has no dates); once per student per offer, never throws
+    await recordSafe("offer.claimed", `${offer._id}:${req.userId}`, { actor: req.userId, subject: { kind: "Offer", id: offer._id } });
 
     // Clear this student's claimed list AND the brand/summary lists (claimedBy changed)
     await clearBrandCaches(offer.brand, req.userId);

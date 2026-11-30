@@ -345,6 +345,8 @@ async function checkReceiptsFor(okPairs, userId, tag = '[push]') {
 // remove exactly these tokens (from this user if known, else from whoever has them)
 async function removeDeadTokens(tokens, userId, tag = '[push]') {
   if (!tokens.length) return;
+  // feat/app-growth: one PushTokenRemoval row per token (who, platform, when) for the uninstall estimate; never throws
+  await require('../services/pushTokenRemovals').recordRemovals(tokens, { userId, source: 'send' });
   try {
     const filter = userId ? { _id: userId } : { 'pushTokens.token': { $in: tokens } };
     await User.updateMany(filter, { $pull: { pushTokens: { token: { $in: tokens } } } });

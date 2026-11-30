@@ -626,11 +626,22 @@ const funnelLimit = require('../utils/userRateLimit').perUser('funnel_events');
 const limitFunnel = (req, res, next) =>
   (!req.isGuest && funnelEvents.isFunnelEvent(req.body?.name) ? funnelLimit(req, res, next) : next());
 
+const installMeta = (meta) => {
+  const out = {};
+  if (meta && typeof meta === 'object') {
+    if (/^[A-Za-z0-9-]{16,64}$/.test(String(meta.installId || ''))) out.installId = String(meta.installId);
+    if (['ios', 'android'].includes(meta.platform)) out.platform = meta.platform;
+    if (/^\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(String(meta.appVersion || ''))) out.appVersion = String(meta.appVersion);
+  }
+  return out;
+};
 router.post('/events', auth, limitFunnel, async (req, res) => {
   try {
     const { name, meta } = req.body || {};
     const ALLOWED = new Set([
       'app_open', 'tour_completed', 'card_snoozed', 'popup_seen', 'push_opened',
+      // feat/app-growth: a reply from the AI chat (the app sends it once per Karachi day)
+      'ai_chat_used',
     ]);
     const funnel = funnelEvents.isFunnelEvent(name);
     if (!ALLOWED.has(name) && !funnel)
@@ -638,7 +649,9 @@ router.post('/events', auth, limitFunnel, async (req, res) => {
 
     if (!req.isGuest) {
       // funnel events: small plain meta only; meta.refId (if any) makes each occurrence its own row
-      const m = funnel ? funnelEvents.cleanMeta(meta) : meta;
+      // feat/app-growth: app_open / ai_chat_used keep only the anonymous install fields (random install id, platform,
+      // app version); anything else the phone sends is dropped
+      const m = funnel ? funnelEvents.cleanMeta(meta) : ['app_open', 'ai_chat_used'].includes(name) ? installMeta(meta) : meta;
       await track(req.userId, name, { meta: m, source: 'client' });
     }
     res.status(204).end();
