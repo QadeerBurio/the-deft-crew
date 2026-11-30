@@ -4,6 +4,9 @@
 //   GET /admin/metrics?preset|from&to  admin: the metrics + overview pages (Karachi days, vs previous period)
 //   GET /admin/resume-metrics      admin: resume templates, applications, interviews, hires, public pages (P3d)
 //   GET /admin/app-growth?preset|from&to  admin: downloads, uninstalls, funnel, accounts, active, features (feat/app-growth)
+//   GET /admin/breakdown?by=university|city|campus_city&preset|from&to[&university=&city=]  admin: students and feature
+//                                  use by university / city (feat/admin-breakdown; read only, cached 60 s)
+//   /admin/metrics also takes ?university= / ?city= (every student figure narrowed to those students)
 //   GET /brands/me?from&to         brand: its own redemptions, repeat customers, loyalty, Surprise Box
 //   GET /employers/me?from&to      employer: its own hiring funnel (+ First Hire Free summary when piloted)
 // Each is limited per user (RATE_LIMIT_ANALYTICS_MAX / _WINDOW_MIN, default 60 per 10 minutes): 429 RATE_LIMITED.
@@ -41,6 +44,8 @@ router.get("/admin/metrics", auth, role("admin"), limit, handle(async (req, res)
 router.get("/admin/resume-metrics", auth, role("admin"), limit, handle(async (req, res) => ok(req, res, await require("../services/analytics/resumeMetrics").resumeMetrics())));
 // feat/app-growth: the app growth page (services/analytics/appGrowth.js; read only)
 router.get("/admin/app-growth", auth, role("admin"), limit, handle(async (req, res) => ok(req, res, await require("../services/analytics/appGrowth").appGrowth(req.query))));
+// feat/admin-breakdown: students and feature use by university / city (services/analytics/breakdown.js; read only)
+router.get("/admin/breakdown", auth, role("admin"), limit, handle(async (req, res) => ok(req, res, await require("../services/analytics/breakdown").breakdown(req.query))));
 router.get("/brands/me", auth, role("brand"), limit, handle(async (req, res) => ok(req, res, await analytics.brandInsights(req.userId, req.query))));
 router.get("/employers/me", auth, role("employee"), limit, handle(async (req, res) => {
   ok(req, res, await analytics.employerResults(req.userId, req.query, { trialService: require("../services/career/trialService") }));
@@ -53,6 +58,7 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "GET /admin/metrics": "analytics.view",
   "GET /admin/resume-metrics": "analytics.view",
   "GET /admin/app-growth": "analytics.view",
+  "GET /admin/breakdown": "analytics.view",
 }, "analytics.routes.js");
 
 module.exports = router;

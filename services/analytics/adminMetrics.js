@@ -12,6 +12,11 @@
 //   - test accounts: identified by Railway variables (no schema field): METRICS_TEST_EMAILS (comma list),
 //     METRICS_TEST_EMAIL_DOMAINS (e.g. "tdc.test,example.com"), METRICS_TEST_USER_IDS. Not set = nobody excluded.
 //
+// Filter (feat/admin-breakdown): ?university=<id|none|unmatched> and / or ?city=<a city on the list | not_set | other |
+// karachi_old_default> narrow every STUDENT figure to those students (services/analytics/studentGroups.js); figures about
+// brands and employers (approved / newly approved brands, live offers, boxes listed, jobs posted) and "needs your action"
+// aren't about students and stay as they are (listed in notFiltered).
+//
 // Builds on businessAnalytics (redemptions = brand-confirmed bills, loyalty from the ledger, Surprise Box orders,
 // the hiring funnel from timeline events) so the numbers agree with the rest of the portal.
 const mongoose = require("mongoose");
@@ -70,42 +75,48 @@ const metric = (value, previous, definition, opts = {}) => ({ value, previous: p
 const snapshot = (value, definition) => ({ value, previous: null, change: null, definition, snapshot: true });
 
 // ---------- the figures for one window (the current one, then the previous one) ----------
-async function windowFigures(r, rule) {
+async function windowFigures(r, rule, scope = null) {
   const within = { $gte: r.from, $lte: r.to };
+  const inScope = (id) => !scope || scope.has(String(id?._id || id || ""));
   // students
-  const signups = await User.countDocuments({ role: "student", createdAt: within, ...realUserFilter(rule) });
+  const signups = scope
+    ? (await User.find({ role: "student", createdAt: within, ...realUserFilter(rule) }).select("_id").lean()).filter((u) => inScope(u._id)).length
+    : await User.countDocuments({ role: "student", createdAt: within, ...realUserFilter(rule) });
   // sales (services/brandSales.js, the same list as admin "brand revenue" and the brand portal): brand-confirmed
   // redemptions, older used promo codes no redemption points to, deleted brands' archived redemptions; a store
   // order once; test accounts left out, deleted students' sales kept (they happened)
   const rows = (await require("../brandSales").salesRows({ from: r.from, to: r.to, includeArchived: true, rule }))
-    .map((x) => ({ brand: x.brand, student: x.studentId, bill: x.bill, saved: x.saved, at: x.at }));
+    .map((x) => ({ brand: x.brand, student: x.studentId, bill: x.bill, saved: x.saved, at: x.at }))
+    .filter((x) => inScope(x.student));
   const newlyApproved = await User.countDocuments({ role: "brand", brandApprovedAt: within, ...realUserFilter(rule) });
   // loyalty (the ledger)
   const ledger = await LoyaltyLedger.find({ effectiveAt: within }).select("brand student type visitsDelta").lean();
   const ledgerLive = await liveIds(ledger.map((x) => x.student), rule);
-  const counted = ledger.filter((x) => ledgerLive.has(String(x.student)) && x.type === "CREDIT" && x.visitsDelta > 0);
-  const reversed = ledger.filter((x) => ledgerLive.has(String(x.student)) && x.type === "REVERSAL" && x.visitsDelta < 0);
-  const rewardsEarnedRows = await LoyaltyReward.find({ earnedAt: within, status: { $ne: "void" } }).select("student").lean();
-  const rewardsUsedRows = await LoyaltyReward.find({ usedAt: within, status: "used" }).select("student").lean();
+  const counted = ledger.filter((x) => ledgerLive.has(String(x.student)) && inScope(x.student) && x.type === "CREDIT" && x.visitsDelta > 0);
+  const reversed = ledger.filter((x) => ledgerLive.has(String(x.student)) && inScope(x.student) && x.type === "REVERSAL" && x.visitsDelta < 0);
+  const rewardsEarnedRows = (await LoyaltyReward.find({ earnedAt: within, status: { $ne: "void" } }).select("student").lean()).filter((x) => inScope(x.student));
+  const rewardsUsedRows = (await LoyaltyReward.find({ usedAt: within, status: "used" }).select("student").lean()).filter((x) => inScope(x.student));
   const rewardLive = await liveIds([...rewardsEarnedRows, ...rewardsUsedRows].map((x) => x.student), rule);
   // Surprise Box
   const listings = await SurplusListing.find({ createdAt: within }).select("brand quantityTotal").lean();
   const listingLive = await liveIds(listings.map((x) => x.brand), rule);
   const orders = await SurplusOrder.find({ createdAt: within }).select("student qty state stateBeforeDispute pickupCodeUsedAt").lean();
   const orderLive = await liveIds(orders.map((x) => x.student), rule);
-  const realOrders = orders.filter((o) => orderLive.has(String(o.student)));
+  const realOrders = orders.filter((o) => orderLive.has(String(o.student)) && inScope(o.student));
   const was = (o, s) => o.state === s || o.stateBeforeDispute === s;
   // careers
   const jobs = await Job.find({ createdAt: within }).select("postedBy isExternal").lean();
   const jobPosters = await liveIds(jobs.map((j) => j.postedBy).filter(Boolean), rule);
   const realJobs = jobs.filter((j) => j.isExternal || !j.postedBy || jobPosters.has(String(j.postedBy)));
-  const apps = await JobApplication.find({ appliedAt: within }).select("userId").lean();
+  const apps = (await JobApplication.find({ appliedAt: within }).select("userId").lean()).filter((a) => inScope(a.userId));
   const appLive = await liveIds(apps.map((a) => a.userId), rule);
-  const funnel = (await require("../career/careerAnalyticsService").funnel({ from: r.from, to: r.to })).counts || {};
+  // with a filter: only the scope's students' applications in the hiring funnel (interviews, hires)
+  const scopedApps = scope ? new Set((await JobApplication.find({ userId: { $in: [...scope] } }).select("_id").lean()).map((a) => String(a._id))) : null;
+  const funnel = (await require("../career/careerAnalyticsService").funnel({ from: r.from, to: r.to, applications: scopedApps })).counts || {};
   // engagement
-  const posts = await Post.find({ createdAt: within }).select("user").lean();
-  const confessions = await Confession.find({ createdAt: within }).select("user").lean();
-  const opens = await PushLog.find({ openedAt: within }).select("user").lean();
+  const posts = (await Post.find({ createdAt: within }).select("user").lean()).filter((x) => inScope(x.user));
+  const confessions = (await Confession.find({ createdAt: within }).select("user").lean()).filter((x) => inScope(x.user));
+  const opens = (await PushLog.find({ openedAt: within }).select("user").lean()).filter((x) => inScope(x.user));
   const engLive = await liveIds([...posts, ...confessions, ...opens].map((x) => x.user), rule);
   return {
     students: { signups },
@@ -118,17 +129,25 @@ async function windowFigures(r, rule) {
 }
 
 // ---------- as of now (snapshots) ----------
-async function snapshotFigures(rule, now = new Date()) {
+async function snapshotFigures(rule, now = new Date(), scope = null, index = null) {
   const real = realUserFilter(rule);
   const activeSince = (days) => new Date(now.getTime() - days * DAY);
   const { activeStudents, userCounts } = require("./activity");
-  const active = await activeStudents({ since: activeSince(30), rule });
+  const active = (await activeStudents({ since: activeSince(30), rule })).filter((p) => !scope || scope.has(String(p.user)));
+  const users = await userCounts(rule);
+  // with a filter, the students card counts the scope's students (the other roles aren't about a university or city)
+  if (scope && index) {
+    const inside = [...scope].map((id) => index.byId.get(id)).filter(Boolean);
+    users.student = { active: inside.filter((s) => s.active).length, suspended: inside.filter((s) => !s.active).length, includingSuspended: inside.length };
+  }
   return {
-    verified: await User.countDocuments({ role: "student", status: "Verified", ...real }),
+    verified: scope
+      ? (await User.find({ role: "student", status: "Verified", ...real }).select("_id").lean()).filter((u) => scope.has(String(u._id))).length
+      : await User.countDocuments({ role: "student", status: "Verified", ...real }),
     active7: active.filter((p) => p.lastActiveAt >= activeSince(7)).length,
     active30: active.length,
     activeByUniversity: active.reduce((m, p) => { if (p.university) m.set(String(p.university), (m.get(String(p.university)) || 0) + 1); return m; }, new Map()),
-    users: await userCounts(rule),
+    users,
     approvedBrands: await User.countDocuments({ role: "brand", brandApprovalStatus: "approved", ...real }),
     activeOffers: await Offer.countDocuments({ status: "active", archivedAt: null }),
   };
@@ -160,10 +179,10 @@ async function needsAction(rule, now = new Date()) {
 }
 
 // ---------- per day (charts) ----------
-async function series(r, rows, rule) {
+async function series(r, rows, rule, scope = null) {
   const days = [];
   for (let t = r.from.getTime(); t <= r.to.getTime(); t += DAY) days.push(dayKey(new Date(t + 1)));
-  const signups = await User.find({ role: "student", createdAt: { $gte: r.from, $lte: r.to }, ...realUserFilter(rule) }).select("createdAt").lean();
+  const signups = (await User.find({ role: "student", createdAt: { $gte: r.from, $lte: r.to }, ...realUserFilter(rule) }).select("_id createdAt").lean()).filter((u) => !scope || scope.has(String(u._id)));
   const by = (list, at) => { const m = new Map(days.map((d) => [d, 0])); for (const x of list) { const k = dayKey(new Date(at(x))); if (m.has(k)) m.set(k, m.get(k) + 1); } return days.map((d) => ({ day: d, count: m.get(d) })); };
   return { signups: by(signups, (x) => x.createdAt), redemptions: by(rows, (x) => x.at) };
 }
@@ -172,7 +191,12 @@ async function series(r, rows, rule) {
 async function adminMetrics(q = {}, { now = new Date() } = {}) {
   const r = rangeOf(q, now);
   const rule = testRule();
-  const [cur, prev, snap, action] = await Promise.all([windowFigures(r, rule), windowFigures(r.previous, rule), snapshotFigures(rule, now), needsAction(rule, now)]);
+  // the university / city filter (feat/admin-breakdown)
+  const groups_ = require("./studentGroups");
+  const index = q.university || q.city ? await groups_.studentIndex(rule) : null;
+  const sc = index ? groups_.scopeOf(q, index) : null;
+  const scope = sc ? sc.ids : null;
+  const [cur, prev, snap, action] = await Promise.all([windowFigures(r, rule, scope), windowFigures(r.previous, rule, scope), snapshotFigures(rule, now, scope, index), needsAction(rule, now)]);
   // top 5 brands by redemptions (brands with at least MIN_COHORT distinct students), top 5 universities by active students
   const byBrand = new Map();
   for (const x of cur.brands.rows) if (x.brand !== "deleted") { const b = byBrand.get(x.brand) || { redemptions: 0, students: new Set() }; b.redemptions += 1; b.students.add(x.student); byBrand.set(x.brand, b); }
@@ -234,13 +258,18 @@ async function adminMetrics(q = {}, { now = new Date() } = {}) {
     timeZone: "Asia/Karachi",
     exclusions: { deleted: "accounts whose user record no longer exists", test: { configured: rule.emails.size + rule.domains.length + rule.ids.size > 0, how: "Railway variables METRICS_TEST_EMAILS, METRICS_TEST_EMAIL_DOMAINS, METRICS_TEST_USER_IDS" } },
     groups,
-    series: await series(r, cur.brands.rows, rule),
+    series: await series(r, cur.brands.rows, rule, scope),
     topBrands, topUniversities, minCohort: MIN_COHORT,
     funnel: { applications: f.applications || 0, shortlisted: f.shortlisted || 0, interviews: f.interviewsCompleted || 0, offers: f.offersAccepted || 0, hires: f.verifiedHires || 0 },
     needsAction: action,
+    // feat/admin-breakdown: the filter in force, and the figures it doesn't narrow (about brands / employers, not students)
+    filter: sc ? { university: sc.university, city: sc.city, label: sc.label, students: sc.ids.size } : null,
+    notFiltered: sc ? NOT_FILTERED : [],
     // accounts now (the dashboard cards): not suspended / banned / deactivated, never test accounts
     users: { ...snap.users, definition: "accounts now, not suspended, banned or deactivated, not test accounts; includingSuspended adds those" },
   };
 }
 
-module.exports = { adminMetrics, rangeOf, karachiMidnight, endOfKarachiDay, testRule, isTestUser, realUserFilter, PRESETS, MIN_COHORT };
+const NOT_FILTERED = ["approvedBrands", "newlyApproved", "activeOffers", "boxesListed", "jobs", "needsAction", "users.brand", "users.employee", "users.traveler"];
+
+module.exports = { adminMetrics, NOT_FILTERED, rangeOf, karachiMidnight, endOfKarachiDay, testRule, isTestUser, realUserFilter, PRESETS, MIN_COHORT };
