@@ -334,6 +334,8 @@ async function checkReceipts() {
 
     if (deadTokens.size > 0) {
       const tokensArr = Array.from(deadTokens);
+      // feat/app-growth: remember who lost a token (no token text) before it's removed; never throws
+      await require('../pushTokenRemovals').recordRemovals(tokensArr, { source: 'receipts' });
       await User.updateMany(
         { 'pushTokens.token': { $in: tokensArr } },
         { $pull: { pushTokens: { token: { $in: tokensArr } } } }

@@ -144,6 +144,12 @@ connectDB().then(() => {
     require("./services/surplus/sweep").start();
   }
 
+  // feat/app-growth: Google Play + App Store figures, daily at 02:00 Karachi (each store "not connected" until its
+  // Railway variables are set)
+  if (jobEnabled("storeImport")) {
+    require("./services/storeStats/importer").start();
+  }
+
   // career data retention: daily; counts only (dry run) unless CAREER_RETENTION_MODE=apply
   if (jobEnabled("careerRetention")) {
     require("./services/career/careerRetentionJob").start();
@@ -207,6 +213,7 @@ app.use("/api/social", require("./routes/social.routes"));
 app.use("/api/safety", require("./routes/safetyActions.routes")); // one-time links in the safety e-mail (plan P4-1b)
 app.use("/api/events", require("./routes/event.routes"));
 app.use("/api/app", require("./routes/appFlags.routes")); // public app switches (Meta events kill switch)
+app.use("/api/app", require("./routes/appInstall.routes")); // feat/app-growth: anonymous first open of an install
 app.use("/api/invites", require("./routes/invites.routes")); // the invite page reports opens (P1-2, public, rate-limited)
 app.use("/api/jobs", require("./routes/jobs.routes"));
 app.use("/api/traveler", require("./routes/traveler.routes"));

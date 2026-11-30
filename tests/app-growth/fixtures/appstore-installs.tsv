@@ -1,0 +1,4 @@
+Date	App Name	App Apple Identifier	Event	Download Type	App Version	Device	Platform Version	Source Type	Page Type	App Download Date	Territory	Counts	Unique Devices
+2026-11-11	tdc	6765877675	Delete	First-time download	1.2.1	iPhone	iOS 18.1				PK	1	1
+2026-11-11	tdc	6765877675	Install	First-time download	1.2.1	iPhone	iOS 18.1			2026-11-11	PK	5	5
+2026-11-12	tdc	6765877675	Delete	Redownload	1.2.1	iPad	iPadOS 18.1				AE	1	1

@@ -995,11 +995,10 @@ router.post("/approve-user/:id", authMiddleware, async (req, res) => {
     if (!(await isAdminUser(req.userId, "students.verify"))) {
       return res.status(403).json({ message: "Admin access required" });
     }
-    const user = await User.findByIdAndUpdate(
-      req.params.id,
-      { status: "Verified" },
-      { new: true }
-    );
+    // verifiedAt (feat/app-growth): only the first time; re-approving an already verified account keeps its date
+    const before = await User.findById(req.params.id).select("status verifiedAt").lean();
+    const set = { status: "Verified", ...(before && !before.verifiedAt && before.status !== "Verified" ? { verifiedAt: new Date() } : {}) };
+    const user = await User.findByIdAndUpdate(req.params.id, set, { new: true });
     res.json({ message: "User Verified", user });
   } catch (err) {
     res.status(500).json({ error: err.message });

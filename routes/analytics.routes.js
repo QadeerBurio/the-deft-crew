@@ -3,6 +3,7 @@
 //   GET /admin/overview?from&to    admin: discounts, loyalty, Surprise Box, hiring, employers
 //   GET /admin/metrics?preset|from&to  admin: the metrics + overview pages (Karachi days, vs previous period)
 //   GET /admin/resume-metrics      admin: resume templates, applications, interviews, hires, public pages (P3d)
+//   GET /admin/app-growth?preset|from&to  admin: downloads, uninstalls, funnel, accounts, active, features (feat/app-growth)
 //   GET /brands/me?from&to         brand: its own redemptions, repeat customers, loyalty, Surprise Box
 //   GET /employers/me?from&to      employer: its own hiring funnel (+ First Hire Free summary when piloted)
 // Each is limited per user (RATE_LIMIT_ANALYTICS_MAX / _WINDOW_MIN, default 60 per 10 minutes): 429 RATE_LIMITED.
@@ -38,6 +39,8 @@ router.get("/admin/overview", auth, role("admin"), limit, handle(async (req, res
 router.get("/admin/metrics", auth, role("admin"), limit, handle(async (req, res) => ok(req, res, await require("../services/analytics/adminMetrics").adminMetrics(req.query))));
 // P3d: the resume metrics table (templates, applications with "my tdc resume", interviews, hires, public pages)
 router.get("/admin/resume-metrics", auth, role("admin"), limit, handle(async (req, res) => ok(req, res, await require("../services/analytics/resumeMetrics").resumeMetrics())));
+// feat/app-growth: the app growth page (services/analytics/appGrowth.js; read only)
+router.get("/admin/app-growth", auth, role("admin"), limit, handle(async (req, res) => ok(req, res, await require("../services/analytics/appGrowth").appGrowth(req.query))));
 router.get("/brands/me", auth, role("brand"), limit, handle(async (req, res) => ok(req, res, await analytics.brandInsights(req.userId, req.query))));
 router.get("/employers/me", auth, role("employee"), limit, handle(async (req, res) => {
   ok(req, res, await analytics.employerResults(req.userId, req.query, { trialService: require("../services/career/trialService") }));
@@ -49,6 +52,7 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "GET /admin/overview": "analytics.view",
   "GET /admin/metrics": "analytics.view",
   "GET /admin/resume-metrics": "analytics.view",
+  "GET /admin/app-growth": "analytics.view",
 }, "analytics.routes.js");
 
 module.exports = router;

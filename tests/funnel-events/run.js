@@ -25,7 +25,11 @@ const events = (f = () => true) => rows("EngagementEvent", f);
   let r = await ev(T.S, "app_open", { screen: "Home", nested: { a: 1 } });
   check("older event app_open → 204", r.status === 204, r.text);
   const ao = events((e) => e.name === "app_open");
-  check("…stored once, source client, meta exactly as sent (unchanged behaviour)", ao.length === 1 && ao[0].source === "client" && ao[0].meta?.nested?.a === 1, JSON.stringify(ao));
+  // feat/app-growth: app_open keeps only the anonymous install fields (install id, platform, app version)
+  check("…stored once, source client, only the anonymous install fields kept (feat/app-growth)", ao.length === 1 && ao[0].source === "client" && JSON.stringify(ao[0].meta || {}) === "{}", JSON.stringify(ao));
+  r = await ev(T.S, "popup_seen", { screen: "Home", nested: { a: 1 } });
+  const ps = events((e) => e.name === "popup_seen");
+  check("the other older events: meta exactly as sent (unchanged behaviour)", r.status === 204 && ps.length === 1 && ps[0].meta?.nested?.a === 1, JSON.stringify(ps));
 
   r = await ev(T.S, "invite_code_prefilled", { channel: "wa", deep: { x: 1 }, long: "y".repeat(300), n: 3, ok: true, "bad key": 1 });
   check("funnel event invite_code_prefilled → 204", r.status === 204, r.text);

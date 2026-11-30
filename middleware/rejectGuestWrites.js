@@ -22,6 +22,8 @@ const ALLOW = [
   ["POST", /^\/shopify-app\/(link-shop|link-shop\/start|discount|order-webhook)\/?$/i], // ("compliance" removed: no such route; the webhook is /webhooks/compliance, outside /api)
   // the app at launch, before sign-in: which build it is (no user data), and app-open style events (a no-op for guests)
   ["POST", /^\/app\/meta-build\/?$/i],
+  // feat/app-growth: the first open of an install (anonymous: random install id, platform, app version; rate limited)
+  ["POST", /^\/app\/first-open\/?$/i],
   ["POST", /^\/engagement\/events\/?$/i],
   // the daily streak warnings: a scheduled job with CRON_SECRET (or an admin)
   ["POST", /^\/engagement\/streak\/expiry-warnings\/send\/?$/i],
