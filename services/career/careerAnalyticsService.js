@@ -18,7 +18,8 @@ const median = (xs) => {
 const ratio = (a, b) => (b ? Math.round((a / b) * 1000) / 10 : null); // percent, 1 decimal
 
 // jobId (optional): one job's funnel (the caller checks the job is theirs)
-async function funnel({ employerId = null, jobId = null, from = null, to = null } = {}) {
+// applications (optional): a Set of application ids to count (feat/admin-breakdown: the admin metrics' university / city filter)
+async function funnel({ employerId = null, jobId = null, from = null, to = null, applications = null } = {}) {
   const q = employerId ? { employer: employerId } : {};
   if (jobId) q.job = jobId;
   const events = await CareerApplicationEvent.find(q).sort({ application: 1, seq: 1 }).lean();
@@ -37,6 +38,7 @@ async function funnel({ employerId = null, jobId = null, from = null, to = null 
   const toInterviewHours = [];
   const toHireHours = [];
   for (const list of byApp.values()) {
+    if (applications && !applications.has(String(list[0].application))) continue;
     const first = list[0];
     const startedAt = new Date(first.occurredAt);
     if ((from && startedAt < from) || (to && startedAt > to)) continue;

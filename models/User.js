@@ -399,6 +399,8 @@ userSchema.index({ shopifyStoreUrl: 1 }, {
 });
 userSchema.index({ role: 1, status: 1 });
 userSchema.index({ university: 1, role: 1 });
+// feat/admin-breakdown: the admin overview's city filter (additive)
+userSchema.index({ role: 1, city: 1 });
 userSchema.index({ brandApprovalStatus: 1, role: 1 }); // For filtering brands
 userSchema.index({ accountStatus: 1 });
 userSchema.index({ blockedUsers: 1 });
