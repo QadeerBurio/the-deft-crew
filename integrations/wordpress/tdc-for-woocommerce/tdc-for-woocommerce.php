@@ -32,6 +32,10 @@ final class TDC_For_WooCommerce
         add_action('admin_post_tdc_wc_test', array(__CLASS__, 'send_test'));
         add_filter('woocommerce_get_shop_coupon_data', array(__CLASS__, 'virtual_coupon'), 10, 3);
         add_action('woocommerce_order_status_changed', array(__CLASS__, 'order_changed'), 10, 4);
+        // the moment an order is created (classic and block checkout): tdc holds the code for this order at once, so
+        // the same code can't be used on a second order before this one is paid
+        add_action('woocommerce_checkout_order_processed', array(__CLASS__, 'order_created'), 10, 3);
+        add_action('woocommerce_store_api_checkout_order_processed', array(__CLASS__, 'order_created_blocks'), 10, 1);
         add_action(self::RETRY_HOOK, array(__CLASS__, 'retry_order'), 10, 2);
     }
 
@@ -154,6 +158,25 @@ final class TDC_For_WooCommerce
             'createdAt' => $created ? $created->date('c') : null,
             'test' => $test,
         );
+    }
+
+    public static function order_created($order_id, $posted_data = array(), $order = null)
+    {
+        $order = $order ?: wc_get_order($order_id);
+        if (!$order || !self::creds() || !count($order->get_items('coupon'))) {
+            return;
+        }
+        foreach ($order->get_items('coupon') as $item) {
+            delete_transient('tdc_wc_code_' . md5(strtoupper($item->get_code()))); // the next check asks tdc again
+        }
+        self::send_order($order, 1); // idempotent on orderId: later status changes send the same order again
+    }
+
+    public static function order_created_blocks($order)
+    {
+        if ($order) {
+            self::order_created($order->get_id(), array(), $order);
+        }
     }
 
     public static function order_changed($order_id, $from, $to, $order = null)

@@ -68,10 +68,15 @@ function pageOn(req, res, next) {
   if (!sc.pageOn(req.user)) return res.status(404).json({ success: false, message: "Not found" });
   next();
 }
+// the WordPress plugin path: its own flag (storeConnectWooPlugin) on top of Store Connect
+function pluginOn(req, res, next) {
+  if (!sc.pluginOn(req.user)) return res.status(404).json({ success: false, message: "Not found" });
+  next();
+}
 const PLUGIN_HINT = " If your store can't be reached this way, use the tdc for WooCommerce plugin instead.";
 const fail = (req, res, err) => {
   if (err instanceof woo.StoreError) {
-    const hint = sc.pageOn(req.user) && [woo.MSG.unreachable, woo.MSG.notWoo].includes(err.message);
+    const hint = sc.pluginOn(req.user) && [woo.MSG.unreachable, woo.MSG.notWoo].includes(err.message);
     return res.status(err.status).json({ success: false, message: err.message + (hint ? PLUGIN_HINT : ""), ...(hint ? { fallback: "plugin" } : {}) });
   }
   if (err instanceof sc.ConnectError || err instanceof storeCodes.CodeError) return res.status(err.status).json({ success: false, message: err.message });
@@ -85,6 +90,7 @@ async function statusPayload(req, conn) {
   const out = { success: true, enabled: woo.enabled() && box.hasKey(), connection: conn ? sc.view(conn) : null, onlineOffers };
   if (sc.pageOn(req.user)) {
     out.storeConnect = true;
+    out.wooPlugin = sc.pluginOn(req.user); // the WordPress plugin path is offered
     out.shopifyInstallUrl = sc.installUrl(); // empty: the Shopify app is pending approval
     out.failedCodes = await PromoCode.countDocuments({ brand: brandId, "storeSync.status": "failed", status: "cancelled" });
   }
@@ -280,7 +286,7 @@ router.post("/custom/start", auth, brandOnly, pageOn, brandLimit, async (req, re
   }
 });
 
-router.post("/woocommerce/plugin", auth, brandOnly, pageOn, brandLimit, async (req, res) => {
+router.post("/woocommerce/plugin", auth, brandOnly, pluginOn, brandLimit, async (req, res) => {
   try {
     const out = await startSigned(req, res, { platform: "woocommerce", method: "plugin" });
     if (!out) return;
@@ -309,7 +315,7 @@ router.post("/custom/rotate", auth, brandOnly, pageOn, brandLimit, async (req, r
   }
 });
 
-router.get("/woocommerce/plugin.zip", auth, brandOnly, pageOn, (req, res) => {
+router.get("/woocommerce/plugin.zip", auth, brandOnly, pluginOn, (req, res) => {
   try {
     const buf = require("../services/wpPlugin").pluginZip();
     res.set("Content-Type", "application/zip");

@@ -31,6 +31,14 @@ externalDiscountId: { type: String, default: "" },
   // feat/store-connect: the code on the brand's connected store. created = it exists there (or the store checks it
   // with tdc: custom website, WooCommerce plugin); failed = the store refused it twice, so the code was not issued
   // (status cancelled) and the brand can retry it from Store Connect
+  // feat/store-connect: an unpaid order on a connected store (the WordPress plugin reports it at checkout) holds the
+  // code for that order: other orders and the checkout check see it as in use; it is counted when that order is paid,
+  // released if it is cancelled, and a hold older than 48 hours no longer counts
+  storeClaim: {
+    orderId: { type: String },
+    connection: { type: mongoose.Schema.Types.ObjectId, ref: "BrandStoreConnection" },
+    at: { type: Date },
+  },
   storeSync: {
     status: { type: String, enum: ["created", "failed"] },
     platform: { type: String },

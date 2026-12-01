@@ -16,6 +16,7 @@ require.cache[require.resolve("../../utils/mailer")] = {
 const User = require("../../models/User");
 const PromoCode = require("../../models/PromoCode");
 const Ticket = require("../../models/ShopifyLinkTicket");
+const BrandStoreConnection = require("../../models/BrandStoreConnection"); // feat/store-connect
 const { digest } = require("../../routes/shopifyLink");
 
 const prefix = "/api/shopify-app";
@@ -30,7 +31,7 @@ before(async () => {
   await mongoose.connect("mongodb://127.0.0.1:" + port + "/review149610_" + randomUUID().replace(/-/g, ""), {
     serverSelectionTimeoutMS: 8000,
   });
-  await Promise.all([User.init(), PromoCode.init(), Ticket.init()]);
+  await Promise.all([User.init(), PromoCode.init(), Ticket.init(), BrandStoreConnection.init()]);
   const hashed = await bcrypt.hash(password, 4);
   const seed = (name, role, brandApprovalStatus = "approved") =>
     User.create({ name, email: name.toLowerCase() + "@test.example", password: hashed, role, brandApprovalStatus, emailVerified: true });
@@ -153,4 +154,46 @@ test("concurrent discount saves return the same result and preserve redemption s
   await status(await send({ ...payload, discountValue: 20 }), 409);
   await status(await send({ ...payload, brandId: String(other._id) }), 409);
   await status(await send(payload, serviceHeaders), 400);
+});
+
+// feat/store-connect: the confirm step also writes the brand's one store connection, in the same transaction
+test("confirm writes the brand's Shopify store connection (in the link transaction)", async () => {
+  const conn = await BrandStoreConnection.findOne({ brand: owner._id }).lean();
+  assert.equal(conn.platform, "shopify");
+  assert.equal(conn.shopDomain, linkedShop);
+  assert.equal(conn.status, "connected");
+  assert.equal(conn.connectMethod, "shopify-app");
+  assert.equal((await User.findById(owner._id)).platform, "shopify");
+});
+
+test("a brand with WooCommerce connected in tdc can't link a shop: 409, and nothing of the link is saved", async () => {
+  const woo = await User.create({
+    name: "Woo Brand", email: "woo-brand@test.example", password: await bcrypt.hash(password, 4),
+    role: "brand", brandApprovalStatus: "approved", emailVerified: true,
+  });
+  await BrandStoreConnection.create({ brand: woo._id, platform: "woocommerce", storeUrl: "https://woo.example", status: "connected", connectMethod: "manual" });
+  const shop = "woo-brand-review.myshopify.com";
+  const connection = await start(shop);
+  const headers = await signIn(woo, connection);
+  await status(await request(connection.path + "/session", headers, {}), 200);
+  const text = await status(await request(connection.path + "/confirm", headers, { brandId: String(woo._id) }), 409);
+  assert.match(text, /Disconnect it first to switch platform/);
+  // the transaction rolled back: no shop on the brand, the ticket not redeemed, the WooCommerce connection untouched
+  assert.ok(!(await User.findById(woo._id)).shopifyStoreUrl);
+  assert.ok(!(await Ticket.findById(digest(connection.path.split("/").at(-1))).lean()).redeemedAt);
+  const conn = await BrandStoreConnection.findOne({ brand: woo._id }).lean();
+  assert.equal(conn.platform, "woocommerce");
+  assert.equal(conn.status, "connected");
+  assert.equal(await BrandStoreConnection.countDocuments({ shopDomain: shop }), 0);
+});
+
+test("the race for one shop leaves exactly one connection; uninstall frees the shop for a new link", async () => {
+  assert.equal(await BrandStoreConnection.countDocuments({ shopDomain: "race-review.myshopify.com", status: "connected" }), 1);
+  await status(await request(prefix + "/uninstalled", serviceHeaders, { shop: linkedShop }), 200);
+  assert.equal((await BrandStoreConnection.findOne({ brand: owner._id }).lean()).status, "disconnected");
+  assert.ok(!(await User.findById(owner._id)).shopifyStoreUrl);
+  await status(await request(prefix + "/brand?shop=" + linkedShop, serviceHeaders), 404);
+  await status(await request(prefix + "/uninstalled", {}, { shop: linkedShop }), 401);
+  const again = await start(linkedShop); // the shop can be linked again
+  assert.ok(again.path);
 });

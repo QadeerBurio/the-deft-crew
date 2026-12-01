@@ -130,6 +130,9 @@ const FLAGS = {
   // works for connections made there). STORE_CONNECT_ENABLED stays the kill switch: off = all of it off. Per brand
   // (an admin forces it on for testing). Off = the older WooCommerce card in brand settings.
   storeConnectV1: { default: false, client: true, grant: { roles: ["brand"], label: "Store Connect" } },
+  // feat/store-connect: the "tdc for WooCommerce" WordPress plugin path (Connect Key + zip) on top of storeConnectV1.
+  // Off until the plugin is tested on a real WordPress.
+  storeConnectWooPlugin: { default: false, client: true, grant: { roles: ["brand"], label: "WooCommerce plugin" } },
   // N-5: simpler notification settings: three modes (everything / only important / quiet), a 6 pm campus digest,
   // the switches under "fine-tune". Modes and the digest act on every sender (services/pushBudget.js). Off = the
   // settings screen and pushes as today.

@@ -14,7 +14,7 @@ const SERVER = path.resolve(process.argv[2] || path.join(__dirname, "..", ".."))
 const reqS = Module.createRequire(path.join(SERVER, "server.js"));
 process.env.JWT_SECRET = "test-only";
 process.env.DISABLE_NOTIFICATION_PUSH = "true";
-for (const k of ["MONGO_URI", "MONGODB_URI", "REDIS_URL", "STORE_CONNECT_RATE_LIMIT", "STORE_CALLBACK_RATE_LIMIT", "STORE_WEBHOOK_RATE_LIMIT", "STORE_API_RATE_LIMIT", "FLAG_STORE_CONNECT_V1"]) delete process.env[k];
+for (const k of ["MONGO_URI", "MONGODB_URI", "REDIS_URL", "STORE_CONNECT_RATE_LIMIT", "STORE_CALLBACK_RATE_LIMIT", "STORE_WEBHOOK_RATE_LIMIT", "STORE_API_RATE_LIMIT", "FLAG_STORE_CONNECT_V1", "FLAG_STORE_CONNECT_WOO_PLUGIN"]) delete process.env[k];
 process.env.STORE_CONNECT_ENABLED = "true";
 process.env.STORE_CREDENTIALS_KEY = crypto.randomBytes(32).toString("base64");
 process.env.PUBLIC_BASE_URL = "https://api.test";
@@ -133,6 +133,7 @@ fake.seed("users", [
 const offer = (id, brand, extra = {}) => ({ _id: id, brand, title: `deal ${String(brand).slice(-4)}`, discountPercentage: 20, category: "Cafe & Coffee", isOnline: true, isInStore: false, claimedBy: [ids.S, ids.S2], redemptions: [], promoCodesGenerated: [], createdAt: new Date(), updatedAt: new Date(), ...extra });
 fake.seed("offers", [offer(ids.oSH, ids.SH), offer(ids.oWO, ids.WO), offer(ids.oCU, ids.CU), offer(ids.oPL, ids.PL), offer(ids.oLG, ids.LG), offer(ids.oX, ids.X)]);
 process.env.FLAG_STORE_CONNECT_V1 = `ids:${[ids.SH, ids.WO, ids.CU, ids.PL].join(",")}`;
+process.env.FLAG_STORE_CONNECT_WOO_PLUGIN = `ids:${ids.PL}`; // the plugin path has its own flag
 const token = (who, role) => jwt.sign({ id: String(ids[who]), role }, "test-only", { expiresIn: "1h" });
 
 let PORT;
@@ -294,7 +295,7 @@ const ONE_TIME = /\/(custom\/start|custom\/rotate|woocommerce\/plugin)$/;
   check("code sync table: now created", r.json.codes[0].status === "created");
 
   const hook = [...st.webhooks.values()].find((w) => w.delivery_url.endsWith(String(conn(ids.WO)._id)));
-  st.orders.set("777", { id: 777, status: "processing", total: "800.00", currency: "PKR", coupon_lines: [{ code: woCode, discount: "200.00" }], billing: { email: "buyer@example.com", first_name: "Ali" } });
+  st.orders.set("777", { id: 777, status: "processing", total: "850.00", currency: "PKR", discount_total: "200.00", line_items: [{ subtotal: "600.00" }, { subtotal: "400.00" }], shipping_total: "50.00", coupon_lines: [{ code: woCode, discount: "200.00" }], billing: { email: "buyer@example.com", first_name: "Ali" } });
   const wb = JSON.stringify({ id: 777, status: "processing", coupon_lines: [{ code: woCode }] });
   r = await call("POST", `/api/webhooks/woocommerce/${conn(ids.WO)._id}`, { raw: wb, headers: { "x-wc-webhook-topic": "order.updated", "x-wc-webhook-signature": b64("wrong", wb) } });
   check("WooCommerce webhook with a wrong X-WC-Webhook-Signature → 401", r.status === 401);
@@ -304,7 +305,7 @@ const ONE_TIME = /\/(custom\/start|custom\/rotate|woocommerce\/plugin)$/;
   r = await call("POST", `/api/webhooks/woocommerce/${conn(ids.WO)._id}`, { raw: wb, headers: { "x-wc-webhook-topic": "order.updated", "x-wc-webhook-signature": b64(hook.secret, wb) } });
   check("…delivered again → counted 0 (already counted)", r.json?.counted === 0 && offerDoc(ids.oWO).redemptions.length === 1);
   const woSales = await brandSales.salesRows({ brandIds: [ids.WO] });
-  check("brandSales: the WooCommerce sale (bill 800 + 200, saved 20%)", woSales.length === 1 && woSales[0].bill === 1000 && woSales[0].saved === 200 && woSales[0].provider === "woocommerce", JSON.stringify(woSales));
+  check("brandSales: the WooCommerce sale (bill = line items before discount 1000, saved = the coupon's 200)", woSales.length === 1 && woSales[0].bill === 1000 && woSales[0].saved === 200 && woSales[0].provider === "woocommerce", JSON.stringify(woSales));
 
   console.log("── Shopify");
   r = await call("POST", "/api/brand/store/shopify/start", { tok: T.SH });
@@ -339,7 +340,7 @@ const ONE_TIME = /\/(custom\/start|custom\/rotate|woocommerce\/plugin)$/;
   r = await call("POST", `/api/brand/store/codes/${shFailed._id}/retry`, { tok: T.SH });
   check("…Retry once Shopify works → created", r.status === 200 && promoByCode(shFailed.code).status === "active" && promoByCode(shFailed.code).externalProvider === "shopify", r.text);
 
-  const shopOrder = (id, fin, extra = {}) => ({ shop: "shoply.myshopify.com", topic: "ORDERS_UPDATED", order: { id, financial_status: fin, total_price: "1600.00", subtotal_price: "2000.00", total_discounts: "400.00", currency: "PKR", discount_codes: [{ code: shCode, amount: "400.00", type: "percentage" }], customer: { email: "c@example.com" }, ...extra } });
+  const shopOrder = (id, fin, extra = {}) => ({ shop: "shoply.myshopify.com", topic: "ORDERS_UPDATED", order: { id, financial_status: fin, total_price: "1600.00", total_line_items_price: "2000.00", subtotal_price: "1600.00", total_discounts: "400.00", currency: "PKR", discount_codes: [{ code: shCode, amount: "400.00", type: "percentage" }], customer: { email: "c@example.com" }, ...extra } });
   r = await appCall("/api/shopify-app/order-webhook", shopOrder(5001, "paid"), "wrong-key");
   check("order webhook without the app's X-API-KEY → 401", r.status === 401);
   r = await appCall("/api/shopify-app/order-webhook", shopOrder(5001, "pending"));
@@ -348,9 +349,14 @@ const ONE_TIME = /\/(custom\/start|custom\/rotate|woocommerce\/plugin)$/;
   check("partially_paid → still waiting (only 'paid' counts)", r.json?.outcome === "waiting" && promoByCode(shCode).status === "active", r.text);
   r = await appCall("/api/shopify-app/order-webhook", shopOrder(5001, "paid"));
   const shOffer = offerDoc(ids.oSH);
-  check("orders/updated, paid → counted once: bill 1600 + 400 = 2000, saved 20% = 400", r.json?.outcome === "counted" && r.json.processed === 1 && shOffer.redemptions.length === 1 && shOffer.redemptions[0].billAmount === 2000 && shOffer.redemptions[0].savedAmount === 400, r.text);
+  check("orders/updated, paid → counted once: bill = subtotal before discount 2000, saved = the order's discount 400", r.json?.outcome === "counted" && r.json.processed === 1 && shOffer.redemptions.length === 1 && shOffer.redemptions[0].billAmount === 2000 && shOffer.redemptions[0].savedAmount === 400, r.text);
   r = await appCall("/api/shopify-app/order-webhook", shopOrder(5001, "paid"));
-  check("Shopify retries the same order → duplicate, still one redemption", r.json?.duplicate === true && offerDoc(ids.oSH).redemptions.length === 1, r.text);
+  const shCode2 = promoByCode(shFailed.code).code;
+  r = await appCall("/api/shopify-app/order-webhook", { shop: "shoply.myshopify.com", order: { id: 5002, financial_status: "paid", total_price: "1700.00", total_line_items_price: "2000.00", total_discounts: "300.00", currency: "PKR", discount_codes: [{ code: shCode2, amount: "300.00" }] } });
+  const shR2 = offerDoc(ids.oSH).redemptions.find((x) => x.promoCode === shCode2);
+  check("Shopify: the store's actual discount (300) is the saving, not the code's 20% (400)", r.json?.outcome === "counted" && shR2?.billAmount === 2000 && shR2.savedAmount === 300, JSON.stringify(shR2));
+  r = await appCall("/api/shopify-app/order-webhook", shopOrder(5001, "paid"));
+  check("Shopify retries the same order → duplicate, still one redemption", r.json?.duplicate === true && offerDoc(ids.oSH).redemptions.length === 2, r.text);
   check("the Shopify event keeps no customer e-mail", !JSON.stringify(events(conn(ids.SH))).includes("c@example.com"));
 
   r = await appCall("/api/shopify-app/order-webhook", { shop: "legacy.myshopify.com", order: { id: 6001, financial_status: "paid", total_price: "100", discount_codes: [{ code: "NOTATDC", amount: "1" }] } });
@@ -370,6 +376,11 @@ const ONE_TIME = /\/(custom\/start|custom\/rotate|woocommerce\/plugin)$/;
   check("compliance customers/data_request → 200 (no customer data kept)", r.status === 200 && r.json.customerData === "none");
 
   console.log("── WooCommerce plugin");
+  r = await call("POST", "/api/brand/store/woocommerce/plugin", { tok: T.CU, body: { storeUrl: "https://x.example" } });
+  const cuStatus = await call("GET", "/api/brand/store", { tok: T.CU });
+  check("plugin path without storeConnectWooPlugin → 404, status says wooPlugin false", r.status === 404 && cuStatus.json.wooPlugin === false, r.text);
+  r = await call("GET", "/api/brand/store", { tok: T.PL });
+  check("…with it: status says wooPlugin true", r.json?.wooPlugin === true);
   r = await call("POST", "/api/brand/store/woocommerce/plugin", { tok: T.PL, body: { storeUrl: "http://plain-permalinks.example" } });
   const ck = r.json?.connectKey || "";
   const [v, plKey, plSecret, apiB64] = ck.split(".");
@@ -380,8 +391,28 @@ const ONE_TIME = /\/(custom\/start|custom\/rotate|woocommerce\/plugin)$/;
   r = await genCode(T.S, ids.oPL);
   const plCode = r.json?.promoCode?.code;
   check("a code at a plugin brand: no REST call (the plugin checks it with tdc), created", r.status === 200 && st.couponPosts === before2 && promoByCode(plCode).storeSync?.status === "created" && promoByCode(plCode).externalProvider === "woocommerce", r.text);
-  r = await signed("POST", "/api/v1/store/orders", { key: plKey, secret: plSecret, body: { orderId: "321", codes: [{ code: plCode, discount: 100 }], total: 400, status: "paid" } });
-  check("the plugin's paid order → counted", r.json?.outcome === "counted" && promoByCode(plCode).status === "used", r.text);
+  // the plugin reports the order at checkout (pending): the code is held for it at once
+  r = await signed("POST", "/api/v1/store/orders", { key: plKey, secret: plSecret, body: { orderId: "321", codes: [{ code: plCode, discount: 100 }], total: 400, subtotal: 500, status: "pending" } });
+  check("checkout (pending) → the order holds the code (claimed), the code stays active", r.json?.outcome === "waiting" && JSON.stringify(r.json.claimed) === JSON.stringify([plCode]) && promoByCode(plCode).status === "active" && promoByCode(plCode).storeClaim?.orderId === "321", r.text);
+  r = await signed("GET", `/api/v1/store/codes/validate?code=${plCode}`, { key: plKey, secret: plSecret });
+  check("…the checkout check now says in_use for any other order", r.json?.valid === false && r.json.reason === "in_use", r.text);
+  r = await signed("GET", `/api/v1/store/codes/validate?code=${plCode}&orderId=321`, { key: plKey, secret: plSecret });
+  check("…but still valid for its own order", r.json?.valid === true, r.text);
+  r = await signed("POST", "/api/v1/store/orders", { key: plKey, secret: plSecret, body: { orderId: "322", codes: [{ code: plCode, discount: 100 }], total: 400, status: "paid" } });
+  check("a second order with the same code, paid → not counted (no_code), the code still held by 321", r.json?.outcome === "no_code" && promoByCode(plCode).status === "active" && offerDoc(ids.oPL).redemptions.length === 0, r.text);
+  r = await signed("POST", "/api/v1/store/orders", { key: plKey, secret: plSecret, body: { orderId: "321", codes: [{ code: plCode, discount: 100 }], total: 400, subtotal: 500, status: "paid" } });
+  const plR = offerDoc(ids.oPL).redemptions[0];
+  check("the first order, now paid → counted: bill = subtotal 500, saved = its discount 100, hold cleared", r.json?.outcome === "counted" && promoByCode(plCode).status === "used" && !promoByCode(plCode).storeClaim?.orderId && plR?.billAmount === 500 && plR.savedAmount === 100, r.text);
+  // a cancelled order lets the code go
+  const plCode2 = (await genCode(T.S2, ids.oPL)).json?.promoCode?.code;
+  await signed("POST", "/api/v1/store/orders", { key: plKey, secret: plSecret, body: { orderId: "400", codes: [plCode2], total: 900, status: "pending" } });
+  r = await signed("POST", "/api/v1/store/orders", { key: plKey, secret: plSecret, body: { orderId: "400", codes: [plCode2], total: 900, status: "cancelled" } });
+  const v2 = await signed("GET", `/api/v1/store/codes/validate?code=${plCode2}`, { key: plKey, secret: plSecret });
+  check("cancelled → the hold is released, the code is valid again", r.json?.outcome === "cancelled" && !promoByCode(plCode2).storeClaim?.orderId && v2.json?.valid === true, v2.text);
+  // no discount data on the order: the code's % (fallback)
+  r = await signed("POST", "/api/v1/store/orders", { key: plKey, secret: plSecret, body: { orderId: "401", codes: [plCode2], total: 1000, status: "paid" } });
+  const plR2 = offerDoc(ids.oPL).redemptions.find((x) => x.promoCode === plCode2);
+  check("no discount data on the order → saved = the code's 20% of the bill (fallback)", r.json?.outcome === "counted" && plR2?.billAmount === 1000 && plR2.savedAmount === 200, JSON.stringify(plR2));
   r = await call("GET", "/api/brand/store/woocommerce/plugin.zip", { tok: T.PL });
   const zipOk = r.status === 200 && r.headers["content-type"] === "application/zip" && r.buf.slice(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])) && r.buf.includes(Buffer.from("tdc-for-woocommerce/tdc-for-woocommerce.php")) && r.buf.includes(Buffer.from("tdc-for-woocommerce/readme.txt"));
   let unzipped = "";
@@ -389,6 +420,8 @@ const ONE_TIME = /\/(custom\/start|custom\/rotate|woocommerce\/plugin)$/;
   check("plugin.zip: a valid zip (opens with a zip reader) with the plugin and its readme, no secret inside", zipOk && /Plugin Name: tdc for WooCommerce/.test(unzipped) && !r.buf.includes(Buffer.from(plSecret)), unzipped.slice(0, 80));
   r = await call("GET", "/api/brand/store/woocommerce/plugin.zip", { tok: T.X });
   check("plugin.zip without the flag → 404", r.status === 404);
+  r = await call("GET", "/api/brand/store/woocommerce/plugin.zip", { tok: T.CU });
+  check("plugin.zip with Store Connect but without the plugin flag → 404", r.status === 404);
 
   console.log("── admin");
   await mongoose.model("BrandStoreConnection").updateOne({ brand: ids.CU }, { $set: { lastEventAt: new Date(Date.now() - 8 * 86400000) } });

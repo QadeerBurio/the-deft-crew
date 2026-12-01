@@ -1,4 +1,5 @@
 // routes/shopifyApp.routes.js
+// Outside STORE_CONNECT_ENABLED (the Store Connect kill switch) on purpose: the Shopify app review depends on these.
 const express = require("express");
 const { timingSafeEqual } = require("node:crypto");
 const { registerShopifyLink, digest, shopPattern } = require("./shopifyLink");

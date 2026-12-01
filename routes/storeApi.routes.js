@@ -1,7 +1,8 @@
 // routes/storeApi.routes.js — the signed order API for a brand's own website and the "tdc for WooCommerce" plugin
 // (feat/store-connect). Mounted at /api/v1/store; no login: every request is signed with the connection's secret.
 //   POST /api/v1/store/orders                 an order (idempotent on orderId); counted once, when paid
-//   GET  /api/v1/store/codes/validate?code=   is this one of the brand's usable tdc codes? (checkout)
+//   GET  /api/v1/store/codes/validate?code=[&orderId=]   is this one of the brand's usable tdc codes? (checkout)
+//        A code an unpaid order holds (reported at checkout) is "in_use" for every other order.
 // Headers: X-TDC-Key (public key), X-TDC-Timestamp (unix seconds; refused if more than 5 minutes off),
 //          X-TDC-Signature = hex HMAC-SHA256(secret, "<timestamp>.<METHOD>.<path with query>.<raw body>")
 // The first valid signed request turns a pending connection Connected. Test orders ("test": true) are kept, marked
@@ -12,7 +13,7 @@ const { rateLimit } = require("express-rate-limit");
 const PromoCode = require("../models/PromoCode");
 const BrandStoreConnection = require("../models/BrandStoreConnection");
 const sc = require("../services/storeConnect");
-const { record, normalizeCustom } = require("../services/storeOrders");
+const { record, normalizeCustom, heldByOther } = require("../services/storeOrders");
 
 const router = express.Router();
 const clientIp = (req) => String(req.headers["x-forwarded-for"] || "").split(",").pop().trim() || req.ip || "unknown";
@@ -65,6 +66,7 @@ router.post("/orders", keyLimit, switchedOn, signed, async (req, res) => {
       outcome: out.outcome, // counted | waiting | no_code | cancelled | test
       counted: out.counted,
       codes: out.codes,
+      claimed: out.claimed || [], // codes this unpaid order now holds
       duplicate: !!out.duplicate,
       ...(n.test ? { wouldMatch: out.wouldMatch } : {}),
     });
@@ -80,13 +82,15 @@ router.get("/codes/validate", keyLimit, switchedOn, signed, async (req, res) => 
     const code = String(req.query.code || "").toUpperCase().trim();
     if (!/^[A-Z0-9_-]{1,40}$/.test(code)) return res.status(400).json({ success: false, message: "code is 1-40 letters, digits, _ or -" });
     await markConnected(conn);
-    const p = await PromoCode.findOne({ code, brand: conn.brand }).select("code status discountPercentage expiresAt offer").lean();
+    const p = await PromoCode.findOne({ code, brand: conn.brand }).select("code status discountPercentage expiresAt offer storeClaim").lean();
+    const orderId = String(req.query.orderId || "");
     const now = new Date();
     let reason = "";
     if (!p || !p.offer) reason = "not_found";
     else if (p.status === "used") reason = "used";
     else if (p.status !== "active") reason = "not_active";
     else if (p.expiresAt && new Date(p.expiresAt) <= now) reason = "expired";
+    else if (heldByOther(p, orderId, conn._id, now)) reason = "in_use";
     if (reason) return res.json({ success: true, valid: false, code, reason });
     res.json({ success: true, valid: true, code, discountPercent: p.discountPercentage, expiresAt: p.expiresAt || null, singleUse: true });
   } catch (err) {

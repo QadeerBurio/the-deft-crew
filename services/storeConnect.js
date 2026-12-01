@@ -21,9 +21,13 @@ const REPLAY_WINDOW_S = 5 * 60;
 const API_KEY_RE = /^tdc_pk_[a-f0-9]{32}$/;
 const ACTIVE = ["pending", "connected", "error"];
 
+// The kill switch does NOT cover the tdc Shopify app's server-to-server routes (/api/shopify-app/*: link, orders,
+// discounts, uninstall, compliance): the Shopify app review (149610) depends on them working at all times.
 const killSwitchOn = () => woo.enabled() && box.hasKey();
 const flagOn = (user) => !!user && flags.isEnabled(FLAG, { id: String(user._id || user.id), role: user.role });
 const pageOn = (user) => killSwitchOn() && flagOn(user);
+const PLUGIN_FLAG = "storeConnectWooPlugin";
+const pluginOn = (user) => pageOn(user) && flags.isEnabled(PLUGIN_FLAG, { id: String(user._id || user.id), role: user.role });
 const installUrl = () => {
   const raw = String(process.env.SHOPIFY_INSTALL_URL || "").trim();
   try {
@@ -216,7 +220,7 @@ async function disconnect(conn, { by = "brand", now = new Date() } = {}) {
 
 module.exports = {
   FLAG, HEALTH_DAYS, REPLAY_WINDOW_S, API_KEY_RE, ACTIVE, CLEAR_PLATFORM, PLATFORM_NAME, ConnectError,
-  killSwitchOn, flagOn, pageOn, installUrl, health, view, active, blocks, switchMessage,
+  killSwitchOn, flagOn, pageOn, pluginOn, PLUGIN_FLAG, installUrl, health, view, active, blocks, switchMessage,
   linkShopify, unlinkShopify, shopifyConnFor, shopForBrand,
   newApiCredentials, connectKeyFor, sign, verifySigned, noteRejection, disconnect,
 };
