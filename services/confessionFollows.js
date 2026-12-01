@@ -28,17 +28,42 @@ async function followingSet(userId, confessionIds) {
   return new Set(rows.map((r) => String(r.confession)));
 }
 
+// fix/social-notifications: the reply also shows in each follower's Social notifications list (type
+// confession_reply, the anonymous sender, the same wording as the push, the confession id to open). One unread row per
+// confession: a newer reply replaces it, so the list doesn't fill up with "new reply" rows. Not throttled (the list
+// is quiet; only the push is limited to one per 30 minutes).
+const REPLY_TEXT = "new reply on a confession you follow";
+async function listReply(confessionId, userIds) {
+  if (!userIds.length) return;
+  const SocialNotification = require("../models/SocialNotification");
+  const { ANON_CONFESSION_SENDER_ID } = require("../config/notificationCategories");
+  const cid = String(confessionId);
+  for (const uid of userIds) {
+    try {
+      await SocialNotification.deleteMany({ recipient: uid, type: "confession_reply", "metadata.confessionId": cid, readBy: { $ne: uid } });
+      await SocialNotification.create({
+        recipient: uid, sender: ANON_CONFESSION_SENDER_ID, type: "confession_reply", text: REPLY_TEXT,
+        mood: "cheeky", metadata: { confessionId: cid }, status: "accepted", readBy: [],
+      });
+    } catch (e) {
+      console.warn("[confession-follow] list row failed:", e.message);
+    }
+  }
+}
+
 async function notifyReply({ confessionId, commenterId, send }) {
   const followers = await ConfessionFollow.find({ confession: confessionId, on: true }).select("user lastPushAt").lean();
   const now = Date.now();
-  const due = followers.filter((f) => String(f.user) !== String(commenterId) && (!f.lastPushAt || now - new Date(f.lastPushAt).getTime() >= THROTTLE) && flagOn(f.user));
-  if (!due.length) return { sent: 0 };
+  const eligible = followers.filter((f) => String(f.user) !== String(commenterId) && flagOn(f.user));
+  if (!eligible.length) return { sent: 0 };
   const EngagementProfile = require("../models/EngagementProfile");
-  const off = new Set((await EngagementProfile.find({ user: { $in: due.map((f) => f.user) }, "notifPrefs.confessions": false }).select("user").lean()).map((p) => String(p.user)));
+  const off = new Set((await EngagementProfile.find({ user: { $in: eligible.map((f) => f.user) }, "notifPrefs.confessions": false }).select("user").lean()).map((p) => String(p.user)));
+  const listed = eligible.filter((f) => !off.has(String(f.user)));
+  await listReply(confessionId, listed.map((f) => f.user));
+  const due = listed.filter((f) => !f.lastPushAt || now - new Date(f.lastPushAt).getTime() >= THROTTLE);
   const push = send || require("../utils/pushNotification").sendToUser;
   let sent = 0;
   for (const f of due) {
-    if (off.has(String(f.user))) continue;
     // claimed before sending, so two replies at once give one push
     const claimed = await ConfessionFollow.updateOne(
       { _id: f._id, $or: [{ lastPushAt: null }, { lastPushAt: { $lte: new Date(now - THROTTLE) } }] },
@@ -46,7 +71,7 @@ async function notifyReply({ confessionId, commenterId, send }) {
     );
     if (!(claimed.modifiedCount || claimed.nModified)) continue;
     try {
-      const r = await push(f.user, "new reply on a confession you follow", "", {
+      const r = await push(f.user, REPLY_TEXT, "", {
         type: "confession_follow",
         route: "FeedScreen",
         params: { tab: "Confession", postId: String(confessionId) },

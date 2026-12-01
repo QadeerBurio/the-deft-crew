@@ -1422,7 +1422,7 @@ const myIdOf = (req) => (isGuestReq(req) ? '' : String(req.user?._id || req.user
 const commentVisible = (c, meId) => Confession.isLive(c) || (!!meId && String(c?.user?._id || c?.user || '') === meId);
 // the confessions a viewer may see: live ones, plus their own held ("under review") ones
 // the sender of confession mention notifications: no real account, so nobody learns who commented
-const ANON_CONFESSION_SENDER = new mongoose.Types.ObjectId('000000000000000000000a00');
+const ANON_CONFESSION_SENDER = new mongoose.Types.ObjectId(require('../config/notificationCategories').ANON_CONFESSION_SENDER_ID);
 const confessionCheck = require('../services/confessionCheck');
 const confessionStrikes = require('../services/confessionStrikes');
 const safetyAlerts = require('../services/safetyAlerts');
@@ -1745,13 +1745,19 @@ router.post('/confessions/comment/:id', auth, limitIfSafety('confession_comment'
     if (validMentions.length > 0 && !held) {
       for (const mentionedId of validMentions) {
         try {
-          await createNotification(
+          const n = await createNotification(
             mentionedId,
             ANON_CONFESSION_SENDER,
             'mention',
             `someone mentioned you in a confession: "${previewText}"`,
             null // No postId since it's a confession
           );
+          // fix/social-notifications: the confession to open from the Social notifications screen
+          if (n) {
+            n.metadata = { ...(n.metadata || {}), confessionId: String(confession._id) };
+            n.markModified?.('metadata');
+            await n.save();
+          }
         } catch (notifErr) {
           console.error("Mention notification error:", notifErr);
         }
@@ -2937,28 +2943,58 @@ router.post('/user/disconnect/:targetId', auth, async (req, res) => {
   }
 });
 
-// ?types=like,comment  → only these types (used by Social / SkillShare screens)
+// ?types=like,comment  → only these types (used by the SkillShare screen)
+// ?category=social     → the Social screen's types (config/notificationCategories.js; fix/social-notifications)
+// both → the types in both; neither → null (every type, as before, for older apps); an unknown category → false (400)
+const { CATEGORIES: NOTIF_CATEGORIES } = require('../config/notificationCategories');
 const typesFilter = (req) => {
   const raw = req.query?.types || req.body?.types;
+  const cat = req.query?.category || req.body?.category;
+  let list = null;
+  if (raw) {
+    list = (Array.isArray(raw) ? raw : String(raw).split(','))
+      .map((t) => String(t).trim())
+      .filter(Boolean);
+    if (!list.length) list = null;
+  }
+  if (cat) {
+    const key = String(cat).trim();
+    if (!Object.prototype.hasOwnProperty.call(NOTIF_CATEGORIES, key)) return false;
+    const allowed = NOTIF_CATEGORIES[key];
+    list = list ? list.filter((t) => allowed.includes(t)) : [...allowed];
+  }
+  return list ? { $in: list } : null;
+};
+const unknownCategory = (res) => res.status(400).json({ error: 'Unknown notification category' });
+
+// ?before=<createdAt ISO>|<id> of the last item already shown → only older items (newest first, ties by id)
+const notifCursor = (raw) => {
   if (!raw) return null;
-  const list = (Array.isArray(raw) ? raw : String(raw).split(','))
-    .map((t) => String(t).trim())
-    .filter(Boolean);
-  return list.length ? { $in: list } : null;
+  const [iso, id] = String(raw).split('|');
+  const at = new Date(iso);
+  if (!iso || Number.isNaN(at.getTime())) return false;
+  if (!id) return { createdAt: { $lt: at } };
+  if (!/^[0-9a-fA-F]{24}$/.test(id)) return false;
+  return { $or: [{ createdAt: { $lt: at } }, { createdAt: at, _id: { $lt: new mongoose.Types.ObjectId(id) } }] };
 };
 
-// 5. Get Notifications (latest 100, optional ?types=)
+// 5. Get Notifications (newest first; optional ?category= / ?types=, ?limit=1-100 (default 100), ?before= cursor)
 router.get('/notifications', auth, async (req, res) => {
   try {
     const q = { recipient: req.user._id };
     const types = typesFilter(req);
+    if (types === false) return unknownCategory(res);
     if (types) q.type = types;
+    const cursor = notifCursor(req.query.before);
+    if (cursor === false) return res.status(400).json({ error: 'Invalid cursor' });
+    if (cursor) Object.assign(q, cursor);
+    const limit = Math.max(1, Math.min(100, parseInt(req.query.limit, 10) || 100));
 
     const notifications = await Notification.find(q)
     .populate('sender', 'name profileImage username')
     .populate('postId', 'content')
-    .sort({ createdAt: -1 })
-    .limit(100)
+    .sort({ createdAt: -1, _id: -1 })
+    .limit(limit)
     .lean();
 
     const transformedNotifications = notifications.map(notification => {
@@ -3042,6 +3078,7 @@ router.put('/notifications/read-all', auth, async (req, res) => {
   try {
     const q = { recipient: req.user._id, readBy: { $ne: req.user._id } };
     const types = typesFilter(req);
+    if (types === false) return unknownCategory(res);
     if (types) q.type = types;
     await Notification.updateMany(q, { $addToSet: { readBy: req.user._id } });
     res.json({ success: true });
@@ -3059,6 +3096,7 @@ router.delete('/notifications/clear-all', auth, async (req, res) => {
     
     const q = { recipient: userId };
     const types = typesFilter(req);
+    if (types === false) return unknownCategory(res);
     if (types) q.type = types;
     const notifications = await Notification.find(q);
     
@@ -3099,13 +3137,14 @@ router.delete('/notifications/:id', auth, async (req, res) => {
   }
 });
 
-// 10. Get Unread Notification Count
+// 10. Get Unread Notification Count (optional ?category= / ?types=, as the list)
 router.get('/notifications/unread-count', auth, async (req, res) => {
   try {
-    const count = await Notification.countDocuments({
-      recipient: req.user._id,
-      readBy: { $ne: req.user._id }
-    });
+    const q = { recipient: req.user._id, readBy: { $ne: req.user._id } };
+    const types = typesFilter(req);
+    if (types === false) return unknownCategory(res);
+    if (types) q.type = types;
+    const count = await Notification.countDocuments(q);
     res.json({ unreadCount: count });
 
   } catch (err) {
