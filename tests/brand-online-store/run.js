@@ -318,7 +318,13 @@ const plainKeyAnywhere = () => [...fake.STORE].filter(([n]) => n !== "platformmi
   check("apply: M3's failing keys kept sealed with status error (brand can retest)", conn(ids.M3)?.status === "error" && conn(ids.M3).keyEnc.startsWith("v1:") && !m3.wooConsumerKey);
   check("no plain key left anywhere outside the migration log", plainKeyAnywhere().length === 0, plainKeyAnywhere().join());
   const log = rows("platformmigrationlogs");
-  check("migration log: one entry per brand, keys in it sealed", log.length === dry.rows.length && log.every((e) => e.runId === applied.runId) && !/c[ks]_[a-f0-9]{40}/.test(JSON.stringify(log)));
+  check("migration log: one entry per brand that changed, keys in it sealed", log.length === dry.rows.filter((x) => x.changes).length && log.length >= 4 && log.every((e) => e.runId === applied.runId) && !/c[ks]_[a-f0-9]{40}/.test(JSON.stringify(log)), `${log.length} of ${dry.rows.length}`);
+  // feat/store-connect: a Shopify link on the brand becomes its one store connection; running again changes nothing
+  check("apply: M4's Shopify link is now a connected Shopify connection (migrated)", conn(ids.M4)?.platform === "shopify" && conn(ids.M4).status === "connected" && conn(ids.M4).shopDomain === "one.myshopify.com" && conn(ids.M4).connectMethod === "migrated");
+  const again = await migration.plan({ mode: "dry-run", say: () => {} });
+  check("a second run finds nothing to change (safe to run again)", again.counts.changed === 0, JSON.stringify(again.rows.filter((x) => x.changes).map((x) => [x.name, x.before, x.after, x.reason])));
+  const againApplied = await migration.plan({ mode: "apply", say: () => {} });
+  check("…and a second --apply writes no log entry", rows("platformmigrationlogs", (e) => e.runId === againApplied.runId).length === 0);
   await migration.reverse(applied.runId, { say: () => {} });
   const r1 = userDoc(ids.M1), r2 = userDoc(ids.M2);
   check("reverse: platforms back (M1 not set again, M2 woocommerce), M2 keys back as before, its connection and webhook removed", !("platform" in r1) && r2.platform === "woocommerce" && r2.wooConsumerKey === KEY("e") && r2.webhookSecret === "whsec_old" && !conn(ids.M2) && !conn(ids.M3), JSON.stringify({ m1: r1.platform, m2: r2.platform }));

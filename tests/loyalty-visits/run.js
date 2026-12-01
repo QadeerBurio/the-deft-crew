@@ -289,9 +289,13 @@ const setDay = (n) => { if (n > 0) nextDay(); };
   r = await call("POST", "/api/promo-codes/confirm-redemption", { tok: T.M, body: { promoCode: "TDCLOY1", offerId: String(ids.oM), billAmount: 800 } });
   check("…the same request again (a retry): refused ('already used'), still one visit", [400, 409].includes(r.status) && (await me("M", "S1")).stamps.stamps === 1 && credits("M", "S1").length === 1, r.status);
   const read = (f) => fs.readFileSync(path.join(SERVER, f), "utf8");
-  const pushes = [["routes/offer.routes.js", "redeem-payment"], ["routes/promoCode.routes.js", "promo-verify"], ["routes/promoCode.routes.js", "promo-confirm"], ["routes/webhook.routes.js", "webhook-confirm"], ["routes/webhook.routes.js", "shopify-webhook"], ["routes/shopifyApp.routes.js", "shopify-app"], ["services/storeOrders.js", "woo-webhook"]];
-  check("every redemption path calls the counter, never behind a tier-only check: QR at the counter, promo verify, promo confirm, store webhook, Shopify webhook, Shopify app, WooCommerce",
-    pushes.every(([f, src]) => new RegExp(`creditSafe\\([^)]*source: ["']${src}["']`).test(read(f))) && !/quote\.applies \|\| quote\.mode === ["']reward["'] \? await loyalty\.creditSafe/.test(read("routes/offer.routes.js") + read("routes/promoCode.routes.js")));
+  const pushes = [["routes/offer.routes.js", "redeem-payment"], ["routes/promoCode.routes.js", "promo-verify"], ["routes/promoCode.routes.js", "promo-confirm"], ["routes/webhook.routes.js", "webhook-confirm"], ["routes/webhook.routes.js", "shopify-webhook"]];
+  // feat/store-connect: the Shopify app, WooCommerce and custom-website orders all go through services/storeOrders.js
+  // (one pipeline); it credits with the platform's own source name
+  const pipeline = read("services/storeOrders.js");
+  const pipelineCredits = /creditSafe\(redemptionId, \{ source: LOYALTY_SOURCE\[platform\]/.test(pipeline) && /LOYALTY_SOURCE = \{ woocommerce: "woo-webhook", shopify: "shopify-app", custom: "store-api" \}/.test(pipeline);
+  check("every redemption path calls the counter, never behind a tier-only check: QR at the counter, promo verify, promo confirm, store webhook, Shopify webhook, the store order pipeline (Shopify app, WooCommerce, custom)",
+    pipelineCredits && pushes.every(([f, src]) => new RegExp(`creditSafe\\([^)]*source: ["']${src}["']`).test(read(f))) && !/quote\.applies \|\| quote\.mode === ["']reward["'] \? await loyalty\.creditSafe/.test(read("routes/offer.routes.js") + read("routes/promoCode.routes.js")));
 
   console.log("── 6. outside the program: the brand sees why");
   r = await redeem("R", "oR2", "S2");

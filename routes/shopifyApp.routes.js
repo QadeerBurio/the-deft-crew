@@ -2,12 +2,14 @@
 const express = require("express");
 const { timingSafeEqual } = require("node:crypto");
 const { registerShopifyLink, digest, shopPattern } = require("./shopifyLink");
-const { creditSafe } = require("../services/loyalty");
 const router = express.Router();
 const User = require("../models/User");
 const PromoCode = require("../models/PromoCode");
 const Offer = require("../models/Offer");
-const Notification = require("../models/Notification");
+const BrandStoreConnection = require("../models/BrandStoreConnection");
+const StoreOrderEvent = require("../models/StoreOrderEvent");
+const storeConnect = require("../services/storeConnect");
+const { record, normalizeShopify } = require("../services/storeOrders");
 
 // ============================================================
 // API KEY MIDDLEWARE
@@ -163,219 +165,77 @@ router.post("/discount", verifyApiKey, async (req, res) => {
 });
 
 // ============================================================
-// POST /api/shopify-app/order-webhook
-// Body: { shop, order }
-// Called by Remix on ORDERS_CREATE / ORDERS_UPDATED.
-//
-// Guarantees:
-//  - Only marks PromoCode as used if it is currently "active"
-//  - Idempotent: same order ID → no duplicate redemption
-//  - Ignores voided / refunded / cancelled / draft orders
-//  - Atomic $inc on usedCount
-//  - Tolerant of Shopify webhook retries (Remix may call this 2+ times)
+// POST /api/shopify-app/order-webhook   Body: { shop, order, topic }
+// The tdc Shopify app forwards Shopify's orders/create and orders/updated (it checked Shopify's HMAC). Everything goes
+// through the one order pipeline (services/storeOrders.record): one event per shop + order id, counted once, and only
+// when financial_status is "paid" (an order that is paid later counts on its orders/updated). Amounts: bill = total +
+// the code's discount, saved = the code's own %. A shop with no tdc brand → 200 ignored (Shopify must not retry).
 // ============================================================
 router.post("/order-webhook", verifyApiKey, async (req, res) => {
   try {
-    const rawShop = req.body?.shop;
     const order = req.body?.order;
-    const idempotencyKey = req.headers["idempotency-key"]; // optional, from Remix
+    if (!order || typeof order !== "object") return res.status(400).json({ error: "order required" });
+    const shop = normalizeShop(req.body?.shop);
+    if (!shopPattern.test(shop)) return res.status(400).json({ error: "shop required" });
+    const n = normalizeShopify(order);
+    if (!n.externalOrderId) return res.status(400).json({ error: "order id required" });
+    console.log(`[order-webhook] shop=${shop} order=${n.externalOrderId} topic=${req.body?.topic || "unknown"} financial=${n.paymentStatus || "-"} codes=${n.codes.length}`);
+    if (!n.codes.length) return res.json({ success: true, processed: 0, reason: "no_discounts" });
 
-    if (!order) {
-      return res.status(400).json({ error: "order required" });
-    }
-
-    const cleanShop = normalizeShop(rawShop);
-    console.log(
-      `[order-webhook] shop=${cleanShop} order=${order.id || order.order_number} topic=${req.body?.topic || "unknown"} idem=${idempotencyKey || "-"}`
-    );
-
-    // ---- 1. Skip orders that shouldn't count toward ROI ----
-    const financialStatus = (order.financial_status || "").toLowerCase();
-    const IGNORED_FINANCIAL_STATUSES = new Set([
-      "voided",
-      "refunded",
-      "partially_refunded",
-      "expired",
-      "pending",
-      "authorized",
-    ]);
-    // "paid" and "partially_paid" are the only ones we count as revenue.
-    // If your store doesn't use those statuses consistently, adjust here.
-    const isCountedStatus =
-      financialStatus === "paid" || financialStatus === "partially_paid";
-
-    // Draft / cancelled orders should never count
-    const cancelledAt = order.cancelled_at;
-    const isCancelled = !!cancelledAt;
-
-    // ---- 2. Skip orders with no discount codes ----
-    const discountCodes = Array.isArray(order.discount_codes)
-      ? order.discount_codes
-      : [];
-    const codes = discountCodes
-      .map((d) => String(d.code || "").toUpperCase().trim())
-      .filter(Boolean);
-
-    if (codes.length === 0) {
-      return res.json({ success: true, processed: 0, reason: "no_discounts" });
-    }
-
-    // ---- 3. Find brand ----
-    const brand = await User.findOne({
-      shopifyStoreUrl: cleanShop,
-      role: "brand",
-    }).lean();
-    if (!brand) {
-      console.warn(`[order-webhook] No brand for shop ${cleanShop}`);
+    const conn = await storeConnect.shopifyConnFor(shop);
+    if (!conn) {
+      console.warn(`[order-webhook] No brand for shop ${shop}`);
       return res.json({ success: true, ignored: true, reason: "no_brand" });
     }
-
-    // If the order isn't in a counted state, still mark codes as used
-    // (they *were* redeemed), but don't push revenue into Offer.redemptions.
-    const countRevenue = isCountedStatus && !isCancelled;
-
-    const totalDiscount = discountCodes.reduce(
-      (s, d) => s + parseFloat(d.amount || 0),
-      0
-    );
-    const orderTotal = parseFloat(order.total_price || 0);
-    const orderId = String(order.id || order.order_number || "");
-
-    let processed = 0;
-    let skipped = 0;
-
-    for (const code of codes) {
-      // ---- 4. Load promo, but only active ones get transitioned ----
-      const promo = await PromoCode.findOne({
-        code,
-        brand: brand._id,
-      });
-
-      if (!promo) {
-        console.warn(
-          `[order-webhook] PromoCode not found for code=${code} brand=${brand._id}`
-        );
-        skipped++;
-        continue;
-      }
-
-      // ---- 5. Idempotency: same order already processed? ----
-      if (
-        promo.status === "used" &&
-        promo.externalOrderId &&
-        promo.externalOrderId === orderId
-      ) {
-        console.log(
-          `[order-webhook] ${code} already redeemed for order ${orderId} — skipping`
-        );
-        skipped++;
-        continue;
-      }
-
-      // ---- 6. Don't resurrect expired/cancelled codes ----
-      if (promo.status !== "active") {
-        console.warn(
-          `[order-webhook] ${code} status=${promo.status} — not marking as used`
-        );
-        skipped++;
-        continue;
-      }
-
-      // ---- 7. Atomic transition active → used ----
-      // Use findOneAndUpdate so two concurrent webhooks can't both mark it used.
-      const updated = await PromoCode.findOneAndUpdate(
-        {
-          _id: promo._id,
-          status: "active", // guard against race
-        },
-        {
-          $set: {
-            status: "used",
-            usedAt: new Date(),
-            usedBy: promo.student,
-            redeemedVia: "webhook",
-            externalOrderId: orderId,
-            externalAmount: orderTotal,
-          },
-          $inc: { usedCount: 1 },
-        },
-        { new: true }
-      );
-
-      if (!updated) {
-        // Someone else transitioned it between our read and write
-        console.log(
-          `[order-webhook] ${code} lost race — another process marked it used`
-        );
-        skipped++;
-        continue;
-      }
-
-      // ---- 8. Push redemption to Offer (only if revenue should count) ----
-      if (countRevenue) {
-        // Guard against duplicate redemption entries for the same order.
-        const offer = await Offer.findById(promo.offer);
-        if (offer) {
-          const alreadyPushed = (offer.redemptions || []).some(
-            (r) =>
-              String(r.promoCodeId) === String(promo._id) &&
-              String(r.externalOrderId || "") === orderId
-          );
-
-          if (!alreadyPushed) {
-            offer.redemptions.push({
-              student: promo.student,
-              billAmount: orderTotal,
-              savedAmount: Math.round(totalDiscount),
-              redeemedAt: new Date(),
-              promoCode: code,
-              promoCodeId: promo._id,
-              externalOrderId: orderId, // ← add this field to your schema
-            });
-            const pushed = offer.redemptions[offer.redemptions.length - 1];
-            await offer.save();
-            await require("../services/loyalty").useCarriedReward({ promoCodeId: promo._id, redemptionId: pushed._id, bill: orderTotal, saved: Math.round(totalDiscount) }); // a reward the code carries (feat/loyalty-control)
-            await creditSafe(pushed._id, { source: "shopify-app" }); // a loyalty visit (FLAG_LOYALTY_V2)
-          }
-        }
-      } else {
-        console.log(
-          `[order-webhook] ${code} redeemed but revenue skipped (financial_status=${financialStatus}, cancelled=${isCancelled})`
-        );
-      }
-
-      // ---- 9. Notify the brand ----
-      try {
-        await Notification.create({
-          recipient: brand._id,
-          title: "💰 Promo Code Redeemed on Shopify!",
-          description: `Code ${code} used on order #${
-            order.order_number || order.id
-          }. Saved: $${totalDiscount.toFixed(2)}`,
-          type: "System",
-          icon: "cash-outline",
-          data: {
-            promoCodeId: promo._id,
-            orderId,
-          },
-        });
-      } catch (nErr) {
-        console.warn("[order-webhook] Notification failed:", nErr.message);
-      }
-
-      processed++;
-    }
-
-    return res.json({
-      success: true,
-      processed,
-      skipped,
-      countedRevenue: countRevenue,
-      orderId,
-    });
+    const out = await record(conn, n);
+    return res.json({ success: true, processed: out.counted, outcome: out.outcome, duplicate: !!out.duplicate, countedRevenue: out.outcome === "counted", orderId: n.externalOrderId });
   } catch (err) {
-    console.error("[shopify-app] /order-webhook error:", err);
-    return res.status(500).json({ error: err.message });
+    console.error("[shopify-app] /order-webhook error:", err.message);
+    return res.status(500).json({ error: "Order processing failed" }); // Shopify retries through the app
+  }
+});
+
+// ============================================================
+// POST /api/shopify-app/uninstalled   Body: { shop }
+// The tdc Shopify app was uninstalled from a shop (the app checked Shopify's HMAC, then calls this with X-API-KEY).
+// The brand's connection is marked disconnected and no more codes are created for that shop.
+// ============================================================
+router.post("/uninstalled", verifyApiKey, async (req, res) => {
+  try {
+    const shop = normalizeShop(req.body?.shop);
+    if (!shopPattern.test(shop)) return res.status(400).json({ error: "shop required" });
+    const out = await storeConnect.unlinkShopify(shop, { by: "shopify-uninstall" });
+    console.log(`[shopify-app] uninstalled: ${shop} (${out.connections} connection, ${out.brands} brand link removed)`);
+    res.json({ success: true, ...out });
+  } catch (err) {
+    console.error("[shopify-app] /uninstalled error:", err.message);
+    res.status(500).json({ error: "Could not record the uninstall" });
+  }
+});
+
+// ============================================================
+// POST /api/shopify-app/compliance   Body: { shop, topic, payload }
+// Shopify's mandatory GDPR webhooks, forwarded by the tdc Shopify app. tdc keeps no Shopify customer data: order
+// events hold ids, totals and codes only. customers/data_request and customers/redact: nothing to export or erase.
+// shop/redact: the shop's link is removed and the trimmed order copies of that shop are dropped (the counted
+// sales on the offers stay: they are tdc's own records of a student's discount).
+// ============================================================
+router.post("/compliance", verifyApiKey, async (req, res) => {
+  try {
+    const shop = normalizeShop(req.body?.shop);
+    const topic = String(req.body?.topic || "").toUpperCase().replace("/", "_");
+    if (!shopPattern.test(shop)) return res.status(400).json({ error: "shop required" });
+    if (topic === "SHOP_REDACT") {
+      const conns = await BrandStoreConnection.find({ platform: "shopify", shopDomain: shop }).select("_id").lean();
+      await StoreOrderEvent.updateMany({ connection: { $in: conns.map((c) => c._id) } }, { $set: { raw: null } });
+      await storeConnect.unlinkShopify(shop, { by: "shopify-uninstall" });
+      await BrandStoreConnection.updateMany({ _id: { $in: conns.map((c) => c._id) } }, { $set: { shopDomain: "", storeUrl: "" } });
+    }
+    console.log(`[shopify-app] compliance ${topic || "?"} for ${shop}: tdc stores no Shopify customer data`);
+    res.json({ success: true, customerData: "none" });
+  } catch (err) {
+    console.error("[shopify-app] /compliance error:", err.message);
+    res.status(500).json({ error: "Compliance request failed" });
   }
 });
 

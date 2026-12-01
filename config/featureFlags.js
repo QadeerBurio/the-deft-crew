@@ -125,6 +125,11 @@ const FLAGS = {
   // feat/admissions: the admissions tracker in the app (list, detail, save, deadline reminders for saved admissions and
   // scholarships; routes/admissions.routes.js, services/admissions/). Off = 404 and no reminders. Per user only.
   admissionsV1: { default: false, client: true, grant: { roles: ["student"], label: "Admissions tracker" } },
+  // feat/store-connect: the brand portal's Store Connect page (Shopify / WooCommerce / custom website, one order
+  // pipeline, code sync, event log) and its routes (routes/brandStore.routes.js, the signed API routes/storeApi.routes.js
+  // works for connections made there). STORE_CONNECT_ENABLED stays the kill switch: off = all of it off. Per brand
+  // (an admin forces it on for testing). Off = the older WooCommerce card in brand settings.
+  storeConnectV1: { default: false, client: true, grant: { roles: ["brand"], label: "Store Connect" } },
   // N-5: simpler notification settings: three modes (everything / only important / quiet), a 6 pm campus digest,
   // the switches under "fine-tune". Modes and the digest act on every sender (services/pushBudget.js). Off = the
   // settings screen and pushes as today.

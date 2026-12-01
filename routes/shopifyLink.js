@@ -3,6 +3,8 @@ const mongoose = require("mongoose");
 const auth = require("../middleware/auth.middleware");
 const User = require("../models/User");
 const Ticket = require("../models/ShopifyLinkTicket");
+const BrandStoreConnection = require("../models/BrandStoreConnection");
+const storeConnect = require("../services/storeConnect");
 
 const shopPattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/;
 const opaquePattern = /^[a-f0-9]{64}$/;
@@ -100,7 +102,8 @@ function registerShopifyLink(router, verifyApiKey) {
     const shop = req.body?.shop;
     if (typeof shop !== "string" || !shopPattern.test(shop)) throw new LinkError(400, "Invalid Shopify shop.");
     const origin = browserOrigin();
-    if (await User.exists({ role: "brand", shopifyStoreUrl: shop })) {
+    if (await User.exists({ role: "brand", shopifyStoreUrl: shop }) ||
+        await BrandStoreConnection.exists({ platform: "shopify", shopDomain: shop, status: { $in: ["connected", "error"] } })) {
       throw new LinkError(409, "This Shopify store already has a brand connection.");
     }
     const ticket = random();
@@ -168,6 +171,13 @@ function registerShopifyLink(router, verifyApiKey) {
         shopifyStoreUrl: { $in: ["", null, ticket.shop] },
       }, { $set: { shopifyStoreUrl: ticket.shop } }, { session, returnDocument: "after" });
       if (!brand) throw new LinkError(409, "Your brand no longer has permission or is connected to another store.");
+      // the brand's one store connection (feat/store-connect); a WooCommerce or custom store connected in tdc → 409
+      try {
+        await storeConnect.linkShopify({ brandId: brand._id, shop: ticket.shop, by: brand._id, session });
+      } catch (error) {
+        if (error instanceof storeConnect.ConnectError) throw new LinkError(409, error.message);
+        throw error;
+      }
       const redeemed = await Ticket.updateOne({
         _id: ticket._id, redeemedAt: { $exists: false }, expiresAt: { $gt: new Date() },
       }, { $set: { redeemedAt: new Date() } }, { session });

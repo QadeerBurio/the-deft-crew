@@ -24,10 +24,20 @@ const promoSchema = new mongoose.Schema({
 
  externalProvider: {
   type: String,
-  enum: ['none', 'shopify', 'woocommerce'],
+  enum: ['none', 'shopify', 'woocommerce', 'custom'],
   default: 'none',
 },
 externalDiscountId: { type: String, default: "" },
+  // feat/store-connect: the code on the brand's connected store. created = it exists there (or the store checks it
+  // with tdc: custom website, WooCommerce plugin); failed = the store refused it twice, so the code was not issued
+  // (status cancelled) and the brand can retry it from Store Connect
+  storeSync: {
+    status: { type: String, enum: ["created", "failed"] },
+    platform: { type: String },
+    attempts: { type: Number, default: 0 },
+    lastError: { type: String, default: "" },
+    at: { type: Date },
+  },
   shopifySaveKey: String,
   shopifySaveFingerprint: String,
   shopifyDiscountType: { type: String, enum: ["percentage", "fixed_amount"] },

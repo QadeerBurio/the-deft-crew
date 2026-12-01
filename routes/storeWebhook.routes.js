@@ -11,7 +11,7 @@ const { rateLimit } = require("express-rate-limit");
 const BrandStoreConnection = require("../models/BrandStoreConnection");
 const box = require("../utils/secretBox");
 const woo = require("../services/wooStore");
-const { recordWooOrder } = require("../services/storeOrders");
+const { record, normalizeWoo } = require("../services/storeOrders");
 
 const router = express.Router();
 const NOT_ACCEPTED = { success: false, message: "Not accepted" };
@@ -41,7 +41,7 @@ router.post("/:connectionId", hookLimit, async (req, res) => {
     if (!woo.configured()) return res.status(503).json({ success: false, message: "Not available" });
     if (!/^[a-f0-9]{24}$/.test(req.params.connectionId)) return res.status(401).json(NOT_ACCEPTED);
 
-    const conn = await BrandStoreConnection.findOne({ _id: req.params.connectionId, status: { $in: ["connected", "error"] } }).select("+webhookSecretEnc +keyEnc +secretEnc");
+    const conn = await BrandStoreConnection.findOne({ _id: req.params.connectionId, platform: "woocommerce", status: { $in: ["connected", "error"] } }).select("+webhookSecretEnc +keyEnc +secretEnc");
     if (!conn || !conn.webhookSecretEnc) return res.status(401).json(NOT_ACCEPTED);
     if (!signatureMatches(req.rawBody, box.open(conn.webhookSecretEnc), req.headers["x-wc-webhook-signature"])) {
       return res.status(401).json(NOT_ACCEPTED);
@@ -60,8 +60,9 @@ router.post("/:connectionId", hookLimit, async (req, res) => {
       order = null;
     }
     if (!order) return res.status(502).json({ success: false, message: "Could not read the order from the store" });
-    const out = await recordWooOrder(conn.brand, order);
-    res.json({ success: true, counted: out.counted, ...(out.ignored ? { ignored: out.ignored } : {}) });
+    // the one order pipeline (services/storeOrders): one event per order, counted once when paid
+    const out = await record(conn, normalizeWoo(order));
+    res.json({ success: true, counted: out.counted, outcome: out.outcome, ...(out.duplicate ? { ignored: "already counted" } : {}) });
   } catch (err) {
     console.error("[store webhook] error:", err.message);
     res.status(500).json({ success: false, message: "Webhook processing failed" });
