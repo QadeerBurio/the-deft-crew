@@ -140,7 +140,10 @@ final class TDC_For_WooCommerce
     private static function payload($order, $test = false)
     {
         $status = $order->get_status();
-        $paid = in_array($status, array('processing', 'completed'), true);
+        $method = (string) $order->get_payment_method();
+        // cash on delivery: "processing" only means accepted; tdc counts it at "completed" (delivered and paid)
+        $cod = $method === 'cod';
+        $paid = $cod ? $status === 'completed' : in_array($status, array('processing', 'completed'), true);
         $cancelled = in_array($status, array('cancelled', 'refunded', 'failed'), true);
         $codes = array();
         foreach ($order->get_items('coupon') as $item) {
@@ -154,7 +157,9 @@ final class TDC_For_WooCommerce
             'subtotal' => (float) $order->get_subtotal(),
             'discount' => (float) $order->get_discount_total(),
             'currency' => $order->get_currency(),
-            'status' => $paid ? 'paid' : ($cancelled ? 'cancelled' : 'pending'),
+            'paymentMethod' => $method,
+            // refunded after it counted: tdc reverses the sale
+            'status' => $status === 'refunded' ? 'refunded' : ($cancelled ? 'cancelled' : ($paid ? ($status === 'completed' ? 'completed' : 'paid') : 'pending')),
             'createdAt' => $created ? $created->date('c') : null,
             'test' => $test,
         );

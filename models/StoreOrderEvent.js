@@ -7,6 +7,7 @@
 //             no_code    no tdc code of this brand on the order
 //             test       a test (sandbox) order: never counted, never in analytics
 //             cancelled  cancelled / refunded / voided before it counted
+//             reversed   cancelled / refunded AFTER it counted: kept, its redemptions marked reversed (out of revenue)
 const mongoose = require("mongoose");
 
 const schema = new mongoose.Schema(
@@ -23,7 +24,8 @@ const schema = new mongoose.Schema(
     discountTotal: { type: Number, default: null },
     currency: { type: String, default: "" },
     paymentStatus: { type: String, default: "" }, // the store's own word (paid, processing, pending ...)
-    outcome: { type: String, enum: ["counted", "waiting", "no_code", "test", "cancelled"], default: "waiting" },
+    outcome: { type: String, enum: ["counted", "waiting", "no_code", "test", "cancelled", "reversed"], default: "waiting" },
+    reversedAt: { type: Date, default: null },
     orderCreatedAt: { type: Date, default: null },
     countedAt: { type: Date, default: null },
     updates: { type: Number }, // how many times the store sent this order ($inc on every delivery; no default)

@@ -33,11 +33,12 @@ externalDiscountId: { type: String, default: "" },
   // (status cancelled) and the brand can retry it from Store Connect
   // feat/store-connect: an unpaid order on a connected store (the WordPress plugin reports it at checkout) holds the
   // code for that order: other orders and the checkout check see it as in use; it is counted when that order is paid,
-  // released if it is cancelled, and a hold older than 48 hours no longer counts
+  // released if it is cancelled, and a hold older than 48 hours (COD: 7 days) no longer blocks other orders
   storeClaim: {
     orderId: { type: String },
     connection: { type: mongoose.Schema.Types.ObjectId, ref: "BrandStoreConnection" },
     at: { type: Date },
+    cod: { type: Boolean }, // a cash-on-delivery order holds the code 7 days (others 48 hours)
   },
   storeSync: {
     status: { type: String, enum: ["created", "failed"] },

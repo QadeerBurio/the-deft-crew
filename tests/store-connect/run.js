@@ -117,7 +117,7 @@ app.use("/api/admin/store-connections", reqS("./routes/adminStoreConnections.rou
 // ---------- seed ----------
 const oid = () => new mongoose.Types.ObjectId();
 const ids = {};
-for (const k of ["SH", "WO", "CU", "PL", "LG", "X", "S", "S2", "admin", "oSH", "oWO", "oCU", "oPL", "oLG", "oX"]) ids[k] = oid();
+for (const k of ["SH", "WO", "CU", "PL", "LG", "X", "S", "S2", "S3", "admin", "oSH", "oWO", "oCU", "oPL", "oLG", "oX"]) ids[k] = oid();
 const user = (id, role, name, extra = {}) => ({ _id: id, name, email: `${name}@test.local`, password: "$2a$04$seedhashseedhashseedhashseedhashseedhashseedhashseedha", role, status: "Verified", accountStatus: "active", brandApprovalStatus: role === "brand" ? "approved" : undefined, createdAt: new Date(), updatedAt: new Date(), ...extra });
 fake.seed("users", [
   user(ids.SH, "brand", "shopbrand", { brandName: "Shoply" }),
@@ -128,9 +128,10 @@ fake.seed("users", [
   user(ids.X, "brand", "otherbrand", { brandName: "Other" }),
   user(ids.S, "student", "sana"),
   user(ids.S2, "student", "sara"),
+  user(ids.S3, "student", "sadia"),
   user(ids.admin, "admin", "admin"),
 ]);
-const offer = (id, brand, extra = {}) => ({ _id: id, brand, title: `deal ${String(brand).slice(-4)}`, discountPercentage: 20, category: "Cafe & Coffee", isOnline: true, isInStore: false, claimedBy: [ids.S, ids.S2], redemptions: [], promoCodesGenerated: [], createdAt: new Date(), updatedAt: new Date(), ...extra });
+const offer = (id, brand, extra = {}) => ({ _id: id, brand, title: `deal ${String(brand).slice(-4)}`, discountPercentage: 20, category: "Cafe & Coffee", isOnline: true, isInStore: false, claimedBy: [ids.S, ids.S2, ids.S3], redemptions: [], promoCodesGenerated: [], createdAt: new Date(), updatedAt: new Date(), ...extra });
 fake.seed("offers", [offer(ids.oSH, ids.SH), offer(ids.oWO, ids.WO), offer(ids.oCU, ids.CU), offer(ids.oPL, ids.PL), offer(ids.oLG, ids.LG), offer(ids.oX, ids.X)]);
 process.env.FLAG_STORE_CONNECT_V1 = `ids:${[ids.SH, ids.WO, ids.CU, ids.PL].join(",")}`;
 process.env.FLAG_STORE_CONNECT_WOO_PLUGIN = `ids:${ids.PL}`; // the plugin path has its own flag
@@ -170,12 +171,14 @@ const promoByCode = (code) => rows("promocodes", (p) => p.code === code)[0];
 const offerDoc = (id) => rows("offers", (o) => same(o._id, id))[0];
 const events = (c) => rows("storeorderevents", (e) => same(e.connection, c._id));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const DAY = 86400000;
+const ageClaim = (code, days) => { const p = promoByCode(code); p.storeClaim.at = new Date(Date.now() - days * DAY); };
 const b64 = (secret, rawBody) => crypto.createHmac("sha256", secret).update(rawBody).digest("base64");
 const ONE_TIME = /\/(custom\/start|custom\/rotate|woocommerce\/plugin)$/;
 
 (async () => {
   const server = app.listen(0); PORT = server.address().port;
-  const T = { SH: token("SH", "brand"), WO: token("WO", "brand"), CU: token("CU", "brand"), PL: token("PL", "brand"), X: token("X", "brand"), S: token("S", "student"), S2: token("S2", "student"), A: token("admin", "admin") };
+  const T = { SH: token("SH", "brand"), WO: token("WO", "brand"), CU: token("CU", "brand"), PL: token("PL", "brand"), X: token("X", "brand"), S: token("S", "student"), S2: token("S2", "student"), S3: token("S3", "student"), A: token("admin", "admin") };
   const genCode = async (tok, offerId) => call("POST", "/api/promo-codes/generate", { tok, body: { offerId: String(offerId) } });
 
   console.log("── units");
@@ -268,6 +271,12 @@ const ONE_TIME = /\/(custom\/start|custom\/rotate|woocommerce\/plugin)$/;
   const oldSecret = await signed("POST", "/api/v1/store/orders", { key: cuK, secret: cuS, body: orderBody("o4") });
   const newSecret = await signed("POST", "/api/v1/store/orders", { key: cuK, secret: cuS2, body: orderBody("o4") });
   check("rotate: a new secret (once); the old one stops working, the new one works", /^tdc_sk_/.test(cuS2 || "") && cuS2 !== cuS && oldSecret.status === 401 && newSecret.status === 200, `${oldSecret.status} ${newSecret.status}`);
+  // custom API, cash on delivery: "paid" isn't enough, "completed" counts
+  const cuCod = (await genCode(T.S2, ids.oCU)).json?.promoCode?.code;
+  r = await signed("POST", "/api/v1/store/orders", { key: cuK, secret: cuS2, body: { orderId: "cod-1", codes: [{ code: cuCod, discount: 200 }], total: 800, subtotal: 1000, paymentMethod: "cod", status: "paid" } });
+  check("custom COD: status paid → not counted yet (waiting), the code held for 7 days", r.json?.outcome === "waiting" && promoByCode(cuCod).status === "active" && promoByCode(cuCod).storeClaim?.cod === true, r.text);
+  r = await signed("POST", "/api/v1/store/orders", { key: cuK, secret: cuS2, body: { orderId: "cod-1", codes: [{ code: cuCod, discount: 200 }], total: 800, subtotal: 1000, paymentMethod: "cod", status: "completed" } });
+  check("custom COD: status completed → counted (bill 1000, saved 200)", r.json?.outcome === "counted" && offerDoc(ids.oCU).redemptions.some((x) => x.promoCode === cuCod && x.billAmount === 1000 && x.savedAmount === 200), r.text);
 
   console.log("── WooCommerce (REST keys): code creation, retry, pipeline");
   r = await call("POST", "/api/brand/store/woocommerce/manual", { tok: T.WO, body: { storeUrl: "https://woo.example", consumerKey: KEY, consumerSecret: SEC } });
@@ -306,6 +315,60 @@ const ONE_TIME = /\/(custom\/start|custom\/rotate|woocommerce\/plugin)$/;
   check("…delivered again → counted 0 (already counted)", r.json?.counted === 0 && offerDoc(ids.oWO).redemptions.length === 1);
   const woSales = await brandSales.salesRows({ brandIds: [ids.WO] });
   check("brandSales: the WooCommerce sale (bill = line items before discount 1000, saved = the coupon's 200)", woSales.length === 1 && woSales[0].bill === 1000 && woSales[0].saved === 200 && woSales[0].provider === "woocommerce", JSON.stringify(woSales));
+
+  console.log("── WooCommerce cash on delivery, holds, refunds");
+  const woHook = (id) => { const body = JSON.stringify({ id, status: "x", coupon_lines: [{ code: "X" }] }); return call("POST", `/api/webhooks/woocommerce/${conn(ids.WO)._id}`, { raw: body, headers: { "x-wc-webhook-topic": "order.updated", "x-wc-webhook-signature": b64(hook.secret, body) } }); };
+  const wooOrder = (id, code, status, extra = {}) => st.orders.set(String(id), { id, status, payment_method: "cod", total: "900.00", currency: "PKR", discount_total: "100.00", line_items: [{ subtotal: "1000.00" }], coupon_lines: [{ code, discount: "100.00" }], ...extra });
+  const codA = (await genCode(T.S2, ids.oWO)).json?.promoCode?.code;
+  wooOrder(801, codA, "processing");
+  r = await woHook(801);
+  check("Woo COD at processing → not counted, the code held (COD, 7 days)", r.json?.outcome === "waiting" && promoByCode(codA).status === "active" && promoByCode(codA).storeClaim?.orderId === "801" && promoByCode(codA).storeClaim.cod === true, r.text);
+  ageClaim(codA, 6);
+  wooOrder(801, codA, "completed");
+  r = await woHook(801);
+  check("Woo COD completed on day 6 → counted once (bill 1000, saved 100)", r.json?.counted === 1 && promoByCode(codA).status === "used" && offerDoc(ids.oWO).redemptions.some((x) => x.promoCode === codA && x.billAmount === 1000 && x.savedAmount === 100), r.text);
+  r = await woHook(801);
+  check("…delivered again → not counted twice", r.json?.counted === 0 && offerDoc(ids.oWO).redemptions.filter((x) => x.promoCode === codA).length === 1);
+  // a hold that ran out: the same order still counts later if nobody else used the code
+  const codB = (await genCode(T.S3, ids.oWO)).json?.promoCode?.code;
+  wooOrder(802, codB, "processing");
+  await woHook(802);
+  ageClaim(codB, 9);
+  wooOrder(802, codB, "completed");
+  r = await woHook(802);
+  check("COD hold ran out (day 9), no other order used the code → the original order still counts", r.json?.counted === 1 && promoByCode(codB).status === "used", r.text);
+  // only a DIFFERENT order is blocked by a hold (and allowed once it ran out); the holding order then can't count
+  const codC = (await genCode(T.S3, ids.oWO)).json?.promoCode?.code;
+  wooOrder(803, codC, "processing");
+  await woHook(803);
+  wooOrder(804, codC, "processing", { payment_method: "card" });
+  r = await woHook(804);
+  check("within the COD hold (day 0), another order (card, processing = paid) with the same code → not counted", r.json?.outcome === "no_code" && promoByCode(codC).status === "active", r.text);
+  ageClaim(codC, 8);
+  wooOrder(805, codC, "processing", { payment_method: "card" });
+  r = await woHook(805);
+  check("after the COD hold ran out (day 8), a different order with the same code → counted", r.json?.counted === 1 && promoByCode(codC).externalOrderId === "805", r.text);
+  wooOrder(803, codC, "completed");
+  r = await woHook(803);
+  check("…the original COD order completing later → not counted (the code was used by 805)", r.json?.outcome === "no_code" && offerDoc(ids.oWO).redemptions.filter((x) => x.promoCode === codC).length === 1, r.text);
+  // refund after counting: kept, marked reversed, out of revenue
+  const before777 = (await brandSales.salesRows({ brandIds: [ids.WO] })).length;
+  st.orders.set("777", { ...st.orders.get("777"), status: "refunded" });
+  r = await woHook(777);
+  const ev777 = events(conn(ids.WO)).find((e) => e.externalOrderId === "777");
+  const after777 = await brandSales.salesRows({ brandIds: [ids.WO] });
+  check("a refund after counting → the event is kept, marked reversed; brandSales drops the sale", r.json?.outcome === "reversed" && ev777.outcome === "reversed" && !!ev777.reversedAt && after777.length === before777 - 1 && !after777.some((x) => x.externalOrderId === "777"), `${r.text} ${before777} → ${after777.length}`);
+  check("…the redemption is kept with reversedAt (history), the code stays used", offerDoc(ids.oWO).redemptions.some((x) => x.externalOrderId === "777" && x.reversedAt) && promoByCode(woCode).status === "used");
+  r = await woHook(777);
+  check("…the refund delivered again → nothing more", offerDoc(ids.oWO).redemptions.filter((x) => x.externalOrderId === "777" && x.reversedAt).length === 1 && r.json?.counted === 0);
+  // cancelled before it counted → never counted
+  await mongoose.model("PromoCode").updateMany({ brand: ids.WO, student: ids.S, status: "active" }, { $set: { status: "cancelled" } });
+  const codD = (await genCode(T.S, ids.oWO)).json?.promoCode?.code;
+  wooOrder(806, codD, "processing");
+  await woHook(806);
+  wooOrder(806, codD, "cancelled");
+  r = await woHook(806);
+  check("Woo COD cancelled before it counted → cancelled, the hold released, the code active", r.json?.outcome === "cancelled" && !promoByCode(codD).storeClaim?.orderId && promoByCode(codD).status === "active" && !offerDoc(ids.oWO).redemptions.some((x) => x.promoCode === codD), r.text);
 
   console.log("── Shopify");
   r = await call("POST", "/api/brand/store/shopify/start", { tok: T.SH });
@@ -374,6 +437,30 @@ const ONE_TIME = /\/(custom\/start|custom\/rotate|woocommerce\/plugin)$/;
   check("compliance shop/redact → 200, the shop's order copies dropped", r.status === 200 && events(conn(ids.SH)).every((e) => e.raw === null), r.text);
   r = await appCall("/api/shopify-app/compliance", { shop: "shoply.myshopify.com", topic: "customers/data_request", payload: {} });
   check("compliance customers/data_request → 200 (no customer data kept)", r.status === 200 && r.json.customerData === "none");
+
+  console.log("── Shopify cash on delivery");
+  remix.mode = "ok";
+  const lgCode = (await genCode(T.S, ids.oLG)).json?.promoCode?.code;
+  const lgOrder = (id, code, extra = {}) => ({ shop: "legacy.myshopify.com", topic: "ORDERS_UPDATED", order: { id, financial_status: "pending", fulfillment_status: null, payment_gateway_names: ["Cash on Delivery (COD)"], total_price: "1500.00", total_line_items_price: "1800.00", total_discounts: "300.00", currency: "PKR", discount_codes: [{ code, amount: "300.00" }], ...extra } });
+  r = await appCall("/api/shopify-app/order-webhook", lgOrder(7001, lgCode));
+  check("Shopify COD, pending and unfulfilled → waiting, the code held 7 days", r.json?.outcome === "waiting" && promoByCode(lgCode).storeClaim?.cod === true, r.text);
+  r = await appCall("/api/shopify-app/order-webhook", lgOrder(7001, lgCode, { fulfillment_status: "fulfilled" }));
+  check("…fulfilled (still pending payment) → counted once: bill 1800, saved 300", r.json?.outcome === "counted" && offerDoc(ids.oLG).redemptions.filter((x) => x.promoCode === lgCode).length === 1 && offerDoc(ids.oLG).redemptions.find((x) => x.promoCode === lgCode).savedAmount === 300 && offerDoc(ids.oLG).redemptions.find((x) => x.promoCode === lgCode).billAmount === 1800, r.text);
+  r = await appCall("/api/shopify-app/order-webhook", lgOrder(7001, lgCode, { fulfillment_status: "fulfilled", financial_status: "paid" }));
+  check("…then marked paid → still counted once", r.json?.duplicate === true && offerDoc(ids.oLG).redemptions.filter((x) => x.promoCode === lgCode).length === 1, r.text);
+  r = await appCall("/api/shopify-app/order-webhook", lgOrder(7001, lgCode, { fulfillment_status: "fulfilled", financial_status: "refunded" }));
+  const lgSales = await brandSales.salesRows({ brandIds: [ids.LG] });
+  check("Shopify refund after counting → reversed, out of brandSales", r.json?.outcome === "reversed" && !lgSales.some((x) => x.externalOrderId === "7001"), r.text);
+  const lgCode2 = (await genCode(T.S2, ids.oLG)).json?.promoCode?.code;
+  r = await appCall("/api/shopify-app/order-webhook", lgOrder(7002, lgCode2));
+  const cancelledAt = "2026-12-01T10:00:00Z";
+  r = await appCall("/api/shopify-app/order-webhook", lgOrder(7002, lgCode2, { cancelled_at: cancelledAt }));
+  const r2 = await appCall("/api/shopify-app/order-webhook", lgOrder(7002, lgCode2, { cancelled_at: cancelledAt, fulfillment_status: "fulfilled" }));
+  check("Shopify COD pending then cancelled → never counted (also if marked fulfilled afterwards)", r.json?.outcome === "cancelled" && r2.json?.outcome === "cancelled" && promoByCode(lgCode2).status === "active" && !offerDoc(ids.oLG).redemptions.some((x) => x.promoCode === lgCode2), `${r.text} ${r2.text}`);
+  r = await appCall("/api/shopify-app/order-webhook", lgOrder(7003, lgCode2, { payment_gateway_names: ["manual"], fulfillment_status: "fulfilled" }));
+  check("Shopify 'manual' gateway counts as COD: fulfilled → counted", r.json?.outcome === "counted", r.text);
+  r = await appCall("/api/shopify-app/order-webhook", { shop: "legacy.myshopify.com", order: { id: 7004, financial_status: "partially_paid", payment_gateway_names: ["shopify_payments"], fulfillment_status: "fulfilled", total_price: "10", discount_codes: [{ code: "ZZZ", amount: "1" }] } });
+  check("a card order fulfilled but only partially paid → not counted", r.json?.outcome === "waiting", r.text);
 
   console.log("── WooCommerce plugin");
   r = await call("POST", "/api/brand/store/woocommerce/plugin", { tok: T.CU, body: { storeUrl: "https://x.example" } });

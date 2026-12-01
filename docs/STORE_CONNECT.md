@@ -26,10 +26,17 @@ WooCommerce or a custom website. To switch platform the brand disconnects first.
 ## The one order pipeline (`services/storeOrders.js`)
 
 - One `StoreOrderEvent` per connection + order id (unique): retries and resends never count twice.
-- Counted once, only when paid (WooCommerce processing / completed; Shopify `financial_status` "paid" only, not
-  "partially_paid"; the API's `status: "paid"`). Test orders are kept, marked test, never counted.
+- Counted once, when the money is in. Cash on delivery (COD) is the main way to pay in Pakistan:
+  - Shopify: `financial_status` "paid" (not "partially_paid"), or a COD order (`payment_gateway_names` has cash on
+    delivery / cod / manual) once `fulfillment_status` is "fulfilled" (orders/updated brings it).
+  - WooCommerce: processing or completed; a COD order (`payment_method` "cod") only at completed.
+  - API: `status` "paid" or "completed"; with `paymentMethod: "cod"` only "completed".
+- Cancelled / refunded before it counted: never counted. Cancelled / refunded after: the event is kept with
+  `outcome: "reversed"`, its offer redemptions get `reversedAt` (brandSales, business analytics and the Shopify app's
+  ROI leave them out), a loyalty visit it earned is reversed, the code stays used. Test orders are kept, never counted.
 - An unpaid order holds its codes (`PromoCode.storeClaim`): other orders and `codes/validate` see them as `in_use`;
-  counted when that order is paid; released when it is cancelled; a hold older than 48 hours no longer counts.
+  counted when that order is paid; released when it is cancelled. A hold lasts 48 hours, a COD hold 7 days; after
+  that a DIFFERENT order may use the code, and the original order still counts later if nobody did.
 - A sale: **bill** = the order subtotal before any discount (WooCommerce line items' subtotals, Shopify
   `total_line_items_price`, the API's `subtotal`), else total + the code's discount. **Saved** = the actual discount
   for the code on the order; the code's % of the bill only when the order has no discount data for it.
@@ -43,7 +50,7 @@ and the code sync table offers Retry.
 
 ## Signed order API (`/api/v1/store`)
 
-- `POST /orders` `{ orderId, codes: ["X"] | [{ code, discount }], total, subtotal?, discount?, currency?, status? (paid|pending|cancelled|refunded), createdAt?, test? }`
+- `POST /orders` `{ orderId, codes: ["X"] | [{ code, discount }], total, subtotal?, discount?, currency?, status? (paid|completed|pending|cancelled|refunded), paymentMethod? ("cod": counts at completed), createdAt?, test? }`
 - `GET /codes/validate?code=X[&orderId=]` → `{ valid, discountPercent, expiresAt }` or `{ valid: false, reason }`
 - Headers `X-TDC-Key`, `X-TDC-Timestamp` (unix seconds, within 5 minutes), `X-TDC-Signature` = hex
   HMAC-SHA256(secret, `"<timestamp>.<METHOD>.<path with query>.<raw body>"`). Rate limited per key

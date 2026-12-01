@@ -44,7 +44,7 @@ function rangeOf(q = {}) {
 async function redemptionsIn(r, brandId = null) {
   const offers = await Offer.find({ ...(brandId ? { brand: brandId } : {}), "redemptions.redeemedAt": { $gte: r.from, $lte: r.to } }).select("brand redemptions").lean();
   const rows = [];
-  for (const o of offers) for (const x of o.redemptions || []) if (inRange(x.redeemedAt, r)) rows.push({ brand: String(o.brand), student: String(x.student), bill: x.billAmount || 0, saved: x.savedAmount || 0, at: x.redeemedAt });
+  for (const o of offers) for (const x of o.redemptions || []) if (inRange(x.redeemedAt, r) && !x.reversedAt) rows.push({ brand: String(o.brand), student: String(x.student), bill: x.billAmount || 0, saved: x.savedAmount || 0, at: x.redeemedAt });
   return rows;
 }
 function discountFigures(rows) {

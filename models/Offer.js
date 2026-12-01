@@ -81,6 +81,9 @@ const offerSchema = new mongoose.Schema({
     externalOrderId: { type: String, default: "" },
       // a loyalty reward applied to this bill (savedAmount then includes it); the breakdown is on the reward
       loyaltyRewardId: { type: mongoose.Schema.Types.ObjectId, default: undefined },
+      // feat/store-connect: a store order cancelled or refunded after it counted; left out of revenue (brandSales)
+      reversedAt: { type: Date, default: undefined },
+      reversedReason: { type: String, default: undefined },
     }
   ],
   

@@ -13,8 +13,14 @@
 //           total_line_items_price; custom: "subtotal"), or, when the order has none, total + this code's discount
 //   saved = the actual discount the store gave for this code (WooCommerce coupon line, Shopify discount code amount,
 //           custom "discount"); the code's own % of the bill only when the order has no discount data for it
-// Shopify counts only financial_status "paid" (partially_paid stays out). Test (sandbox) orders are kept as events
-// marked test and never touch codes, offers or analytics.
+// When an order counts (cash on delivery, COD, is the main way to pay in Pakistan):
+//   Shopify      financial_status "paid" (partially_paid stays out), or a COD order (payment_gateway_names: cash on
+//                delivery / cod / manual) once fulfillment_status is "fulfilled" (orders/updated brings it)
+//   WooCommerce  processing or completed; a COD order (payment_method "cod") only at completed
+//   custom API   status "paid" or "completed"; with paymentMethod "cod", only "completed"
+// Cancelled / refunded before it counted: never counted. Cancelled / refunded after: the event is kept and marked
+// reversed, and its redemptions are marked reversed (brandSales leaves them out of revenue). Test (sandbox) orders
+// are kept as events marked test and never touch codes, offers or analytics.
 const mongoose = require("mongoose");
 const PromoCode = require("../models/PromoCode");
 const Offer = require("../models/Offer");
@@ -29,12 +35,20 @@ const SHOPIFY_CANCELLED = new Set(["voided", "refunded"]);
 const PAID = WOO_PAID; // (older name, kept for callers)
 const MAX_AMOUNT = 10000000;
 const LOYALTY_SOURCE = { woocommerce: "woo-webhook", shopify: "shopify-app", custom: "store-api" };
-const CLAIM_MS = 48 * 60 * 60 * 1000; // an unpaid order holds its codes this long
+// how long an unpaid order holds its codes: COD orders wait for delivery, so longer
+const CLAIM_MS = 48 * 60 * 60 * 1000;
+const COD_CLAIM_MS = 7 * 24 * 60 * 60 * 1000;
+const claimMs = (c) => (c?.cod ? COD_CLAIM_MS : CLAIM_MS);
+const COD_RE = /cash[\s_-]*on[\s_-]*delivery|^cod$|\bcod\b|^manual$/i;
 
-/** is this code held by another order (an unpaid order that claimed it less than 48 hours ago)? */
+/**
+ * is this code held by ANOTHER order (an unpaid order whose hold hasn't run out: 48 hours, COD 7 days)? The order
+ * that holds it is never blocked by its own hold, also after the hold ran out (it still counts later if no other
+ * order used the code in between).
+ */
 function heldByOther(promo, orderId, connId, now = new Date()) {
   const c = promo?.storeClaim;
-  if (!c || !c.orderId || !c.at || now - new Date(c.at) > CLAIM_MS) return false;
+  if (!c || !c.orderId || !c.at || now - new Date(c.at) > claimMs(c)) return false;
   return !(String(c.orderId) === String(orderId) && (!connId || String(c.connection) === String(connId)));
 }
 
@@ -52,6 +66,8 @@ const day = (v) => {
 /** a WooCommerce order (REST JSON, read back from the store) → the one order shape */
 function normalizeWoo(o) {
   const status = String(o?.status || "").toLowerCase();
+  const method = String(o?.payment_method || "").toLowerCase();
+  const cod = method === "cod";
   const codes = (o?.coupon_lines || []).map((l) => ({ code: upper(l.code), discount: num(l.discount) || 0 })).filter((c) => c.code);
   const items = Array.isArray(o?.line_items) ? o.line_items.map((i) => num(i.subtotal)).filter((v) => v != null) : [];
   const discountTotal = num(o?.discount_total);
@@ -65,15 +81,22 @@ function normalizeWoo(o) {
     discountTotal: num(o?.discount_total),
     currency: String(o?.currency || "").toUpperCase().slice(0, 3),
     paymentStatus: status,
-    paid: WOO_PAID.has(status),
+    paymentMethod: method,
+    cod,
+    // COD: processing only means "accepted"; the money comes at delivery (completed)
+    paid: cod ? status === "completed" : WOO_PAID.has(status),
     cancelled: WOO_CANCELLED.has(status),
     createdAt: day(o?.date_created_gmt ? `${o.date_created_gmt}Z` : o?.date_created),
   };
 }
 
-/** a Shopify order (webhook JSON) → the one order shape. Counted only when financial_status is "paid". */
+/** a Shopify order (webhook JSON) → the one order shape. Counted when paid, or COD and fulfilled. */
 function normalizeShopify(o) {
   const fin = String(o?.financial_status || "").toLowerCase();
+  const gateways = (Array.isArray(o?.payment_gateway_names) ? o.payment_gateway_names : []).map((g) => String(g || ""));
+  const cod = gateways.some((g) => COD_RE.test(g.trim()));
+  const fulfilled = String(o?.fulfillment_status || "").toLowerCase() === "fulfilled";
+  const cancelled = !!o?.cancelled_at || SHOPIFY_CANCELLED.has(fin);
   const codes = (Array.isArray(o?.discount_codes) ? o.discount_codes : []).map((d) => ({ code: upper(d.code), discount: num(d.amount) || 0 })).filter((c) => c.code);
   return {
     externalOrderId: String(o?.id ?? o?.order_number ?? ""),
@@ -83,18 +106,21 @@ function normalizeShopify(o) {
     total: num(o?.total_price),
     discountTotal: num(o?.total_discounts),
     currency: String(o?.currency || "").toUpperCase().slice(0, 3),
-    paymentStatus: fin,
-    paid: fin === "paid" && !o?.cancelled_at,
-    cancelled: !!o?.cancelled_at || SHOPIFY_CANCELLED.has(fin),
+    paymentStatus: fin + (cod ? ` (COD${fulfilled ? ", fulfilled" : ""})` : ""),
+    paymentMethod: gateways.join(", ").slice(0, 80),
+    cod,
+    paid: !cancelled && (fin === "paid" || (cod && fulfilled)),
+    cancelled,
     createdAt: day(o?.created_at),
   };
 }
 
 const ORDER_ID_RE = /^[A-Za-z0-9._:#-]{1,64}$/;
-const CUSTOM_STATUS = new Set(["paid", "pending", "cancelled", "refunded"]);
+const CUSTOM_STATUS = new Set(["paid", "completed", "pending", "cancelled", "refunded"]);
 /**
  * the signed order API body (custom website, WooCommerce plugin) → { order } or { error }
- * { orderId, codes: ["X"] | [{ code, discount }] (or code: "X"), total, subtotal? (before discount), discount?, currency?, status?, createdAt?, test? }
+ * { orderId, codes: ["X"] | [{ code, discount }] (or code: "X"), total, subtotal? (before discount), discount?, currency?,
+ *   status? (paid | completed | pending | cancelled | refunded), paymentMethod? ("cod" counts only at completed), createdAt?, test? }
  */
 function normalizeCustom(b) {
   if (!b || typeof b !== "object" || Array.isArray(b)) return { error: "the body must be a JSON object" };
@@ -113,7 +139,10 @@ function normalizeCustom(b) {
   const total = num(b.total);
   if (total == null || total < 0 || total > MAX_AMOUNT) return { error: "total is required (a number, 0 or more)" };
   const status = String(b.status || "paid").toLowerCase();
-  if (!CUSTOM_STATUS.has(status)) return { error: "status is paid, pending, cancelled or refunded" };
+  if (!CUSTOM_STATUS.has(status)) return { error: "status is paid, completed, pending, cancelled or refunded" };
+  if (b.paymentMethod != null && (typeof b.paymentMethod !== "string" || b.paymentMethod.length > 40)) return { error: "paymentMethod is a short text (cod, card ...)" };
+  const method = String(b.paymentMethod || "").toLowerCase().trim();
+  const cod = COD_RE.test(method);
   const currency = String(b.currency || "").toUpperCase();
   if (currency && !/^[A-Z]{3}$/.test(currency)) return { error: "currency is a 3-letter code (PKR)" };
   if (b.test != null && typeof b.test !== "boolean") return { error: "test is true or false" };
@@ -126,7 +155,10 @@ function normalizeCustom(b) {
       discountTotal: num(b.discount),
       currency,
       paymentStatus: status,
-      paid: status === "paid",
+      paymentMethod: method,
+      cod,
+      // COD counts when the site says the order is completed (delivered and paid)
+      paid: cod ? status === "completed" : status === "paid" || status === "completed",
       cancelled: status === "cancelled" || status === "refunded",
       createdAt: day(b.createdAt),
     },
@@ -135,7 +167,7 @@ function normalizeCustom(b) {
 }
 
 /** what is stored of an order: ids, status, totals, codes. Never a customer field. */
-const trimmed = (o) => ({ id: o.externalOrderId, status: o.paymentStatus, total: o.total, subtotal: o.subtotal, discount: o.discountTotal, currency: o.currency, codes: o.codes.map((c) => ({ code: c.code, discount: c.discount })) });
+const trimmed = (o) => ({ id: o.externalOrderId, status: o.paymentStatus, method: o.paymentMethod || "", cod: !!o.cod, total: o.total, subtotal: o.subtotal, discount: o.discountTotal, currency: o.currency, codes: o.codes.map((c) => ({ code: c.code, discount: c.discount })) });
 
 /**
  * The brand's active tdc codes on a paid order: each marked used (once: only an active code changes), a
@@ -217,12 +249,19 @@ async function record(conn, order, { test = false, now = new Date() } = {}) {
     { $setOnInsert: { brand: brandId, platform: conn.platform, test: false }, $set: { codes, subtotal: order.subtotal, total: order.total, discountTotal: order.discountTotal, currency: order.currency, paymentStatus: order.paymentStatus, orderCreatedAt: order.createdAt, raw: trimmed(order) }, $inc: { updates: 1 } },
     { upsert: true, new: true }
   ).lean();
-  if (event.countedAt) return { outcome: event.outcome, counted: 0, codes: [], duplicate: true, event };
+  if (event.countedAt) {
+    // cancelled / refunded after it counted: the sale is reversed (kept, marked, out of revenue)
+    if (order.cancelled && !event.reversedAt) {
+      const rev = await reverseOrder(conn, event, now);
+      return { outcome: rev.reversed ? "reversed" : event.outcome, counted: 0, codes: [], reversed: rev.codes, duplicate: !rev.reversed, event: { ...event, outcome: rev.reversed ? "reversed" : event.outcome } };
+    }
+    return { outcome: event.outcome, counted: 0, codes: [], duplicate: true, event };
+  }
 
   if (!order.paid) {
     const outcome = order.cancelled ? "cancelled" : "waiting";
     await StoreOrderEvent.updateOne({ _id: event._id, countedAt: null }, { $set: { outcome } });
-    const held = order.cancelled ? await releaseCodes(conn, order) : await claimCodes(conn, order, now);
+    const held = order.cancelled ? await releaseCodes(conn, order) : await claimCodes(conn, order, now, { cod: !!order.cod });
     return { outcome, counted: 0, codes: [], claimed: held, duplicate: false, event: { ...event, outcome } };
   }
 
@@ -240,8 +279,41 @@ async function record(conn, order, { test = false, now = new Date() } = {}) {
   return { outcome, counted: out.counted, codes: out.codes, duplicate: false, event: { ...claimed, outcome, countedCodes: out.codes } };
 }
 
-/** an unpaid order holds its codes (so the same code can't be used on another order before this one is paid) */
-async function claimCodes(conn, order, now = new Date()) {
+/**
+ * A counted order was cancelled or refunded: the event is marked reversed, each of its redemptions is marked
+ * reversed (services/brandSales.js leaves reversed redemptions out of revenue), a loyalty visit it earned is reversed.
+ * The code stays used (it was spent on that order). Once only (reversedAt). → { reversed, codes }
+ */
+async function reverseOrder(conn, event, now = new Date()) {
+  const ev = await StoreOrderEvent.findOneAndUpdate({ _id: event._id, countedAt: { $ne: null }, reversedAt: null }, { $set: { reversedAt: now, outcome: "reversed" } }, { new: true }).lean();
+  if (!ev) return { reversed: false, codes: [] };
+  const orderId = String(event.externalOrderId);
+  const codes = [];
+  for (const code of event.countedCodes || []) {
+    const promo = await PromoCode.findOne({ code, brand: conn.brand }).select("_id offer code").lean();
+    if (!promo?.offer) continue;
+    const offer = await Offer.findById(promo.offer);
+    const red = (offer?.redemptions || []).find((r) => String(r.promoCodeId) === String(promo._id) && String(r.externalOrderId || "") === orderId && !r.reversedAt);
+    if (!red) continue;
+    red.reversedAt = now;
+    red.reversedReason = "store order cancelled or refunded";
+    await offer.save();
+    codes.push(promo.code);
+    try {
+      await require("./loyalty").reverseRedemption({ redemptionId: String(red._id), reason: "store order cancelled or refunded", actor: null });
+    } catch (e) {
+      if (!["NOT_CREDITED", "NOT_COUNTED"].includes(e?.code)) console.error(`[store orders] loyalty reversal failed: ${e.message}`);
+    }
+  }
+  console.log(`[store orders] order ${orderId} reversed (${codes.length} redemption${codes.length === 1 ? "" : "s"})`);
+  return { reversed: true, codes };
+}
+
+/**
+ * an unpaid order holds its codes (so the same code can't be used on another order before this one is paid):
+ * 48 hours, a COD order 7 days
+ */
+async function claimCodes(conn, order, now = new Date(), { cod = false } = {}) {
   const held = [];
   const orderId = String(order.externalOrderId);
   for (const line of order.codes) {
@@ -252,10 +324,11 @@ async function claimCodes(conn, order, now = new Date()) {
           { "storeClaim.orderId": { $exists: false } },
           { "storeClaim.orderId": null },
           { "storeClaim.orderId": orderId, "storeClaim.connection": conn._id },
-          { "storeClaim.at": { $lt: new Date(now.getTime() - CLAIM_MS) } },
+          { "storeClaim.cod": { $ne: true }, "storeClaim.at": { $lt: new Date(now.getTime() - CLAIM_MS) } },
+          { "storeClaim.at": { $lt: new Date(now.getTime() - COD_CLAIM_MS) } },
         ],
       },
-      { $set: { storeClaim: { orderId, connection: conn._id, at: now } } }
+      { $set: { storeClaim: { orderId, connection: conn._id, at: now, cod } } }
     );
     if (r.matchedCount || r.n) held.push(line.code);
   }
@@ -282,4 +355,4 @@ async function recordWooOrder(brandId, wooOrder, { conn = null } = {}) {
   return countCodes(brandId, order, { platform: "woocommerce" });
 }
 
-module.exports = { record, countCodes, recordWooOrder, normalizeWoo, normalizeShopify, normalizeCustom, trimmed, heldByOther, claimCodes, PAID, MAX_AMOUNT, CLAIM_MS };
+module.exports = { record, countCodes, recordWooOrder, reverseOrder, normalizeWoo, normalizeShopify, normalizeCustom, trimmed, heldByOther, claimCodes, PAID, MAX_AMOUNT, CLAIM_MS, COD_CLAIM_MS };

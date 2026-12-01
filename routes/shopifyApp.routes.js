@@ -60,7 +60,7 @@ router.get("/brand", verifyApiKey, async (req, res) => {
     const codes = await PromoCode.find({ brand: brand._id }).lean();
     const offers = await Offer.find({ brand: brand._id }).lean();
 
-    const redemptions = offers.flatMap((o) => o.redemptions || []);
+    const redemptions = offers.flatMap((o) => o.redemptions || []).filter((r) => !r.reversedAt); // reversed store orders aren't sales
     const recent = redemptions.filter((r) => {
       const t = new Date(r.redeemedAt).getTime();
       return t >= thirtyDaysAgo.getTime() && t <= now.getTime();
