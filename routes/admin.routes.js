@@ -550,20 +550,8 @@ router.post("/exchange/add", auth, isAdmin, async (req, res) => {
       await newProgram.save();
     }
 
-    try {
-      if (req.user?._id) {
-        await Notification.create({
-          recipient: req.user._id,
-          title: `🌍 New Exchange Program: ${title}`,
-          description: `${university} is now accepting applications! Deadline: ${new Date(deadline).toLocaleDateString()}`,
-          type: "Exchange",
-          icon: "globe",
-          link: newProgram._id.toString()
-        });
-      }
-    } catch (nError) {
-      console.error("Notification failed:", nError);
-    }
+    // feat/admissions (owner): no notification here. It used to go to the admin who added the programme (not to
+    // students); nobody is notified until a proper student notification is designed.
 
     res.status(201).json({ 
       message: "Program published successfully!", 
@@ -593,20 +581,7 @@ router.post("/exchange/bulk-import", auth, isAdmin, bulkUploadMulter.single("fil
       return res.status(400).json({ success: false, message: "Uploaded file has no data rows." });
     }
 
-    const getVal = (row, ...keys) => {
-      for (const k of keys) {
-        if (row[k] !== undefined && row[k] !== null && String(row[k]).trim() !== '') {
-          return String(row[k]).trim();
-        }
-        const lowerKey = k.toLowerCase();
-        for (const rowKey of Object.keys(row)) {
-          if (rowKey.toLowerCase() === lowerKey && row[rowKey] !== undefined && row[rowKey] !== null && String(row[rowKey]).trim() !== '') {
-            return String(row[rowKey]).trim();
-          }
-        }
-      }
-      return '';
-    };
+    const { getVal } = require('../utils/importRows'); // shared with the admissions import
 
     const detectDegree = (val) => {
       if (!val) return 'Bachelors';
@@ -618,30 +593,8 @@ router.post("/exchange/bulk-import", auth, isAdmin, bulkUploadMulter.single("fil
       return 'Bachelors';
     };
 
-    const parseReqs = (val) => {
-      if (!val) return [];
-      if (Array.isArray(val)) return val.map(s => String(s).trim()).filter(Boolean);
-      return String(val).split(/;|\n|,/).map(s => s.trim()).filter(Boolean);
-    };
-
-    const formatDate = (val) => {
-      if (!val) return '';
-
-      if (/^\d{5,7}(?:\.\d+)?$/.test(val)) {
-        const parsed = XLSX.SSF.parse_date_code(Number(val), {
-          date1904: workbook.Workbook?.WBProps?.date1904,
-        });
-        if (parsed) {
-          const year = String(parsed.y).padStart(4, '0');
-          const month = String(parsed.m).padStart(2, '0');
-          const day = String(parsed.d).padStart(2, '0');
-          return `${year}-${month}-${day}`;
-        }
-      }
-
-      const date = new Date(val);
-      return Number.isNaN(date.getTime()) ? val : date.toISOString().slice(0, 10);
-    };
+    const { parseList: parseReqs } = require('../utils/importRows');
+    const formatDate = (val) => require('../utils/importRows').formatDate(val, workbook.Workbook?.WBProps?.date1904);
 
     let createdCount = 0;
     let skippedCount = 0;

@@ -39,6 +39,8 @@ const RELEVANT = [
   // about you, but not something you're waiting for
   "badge_earned", "tier_unlocked", "card_sorted", "fully_sorted", "streak_milestone", "freeze_used", "freeze_reset",
   "Alert", "Reminder",
+  // feat/admissions: a saved deadline 14 / 7 days away (the 1-day reminder is sent as personal by its sender)
+  "admission_deadline",
 ];
 const BROADCAST = [
   "social_post", "social_confession", "skillshare_listing", "daily_drop", "new_offer", "app_update", "Update",

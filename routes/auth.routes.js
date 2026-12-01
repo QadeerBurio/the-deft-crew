@@ -275,6 +275,8 @@ router.post("/signup", async (req, res) => {
         uni = (await universities.bestMatch(typed, cityPart)) || (await universities.unmatchedEntry(typed));
         if (!uni) return res.status(400).json({ error: "Pick your university from the list", code: "UNIVERSITY_NOT_AVAILABLE" });
       }
+      // feat/admissions: a foreign university (admissions tracker) is never a student's university
+      if (!universities.isLocal(uni)) return res.status(400).json({ error: "Pick your university from the list", code: "UNIVERSITY_NOT_AVAILABLE" });
       universityId = uni._id;
       universityDisplay = uni.name;
     } else if (role === "brand") {
