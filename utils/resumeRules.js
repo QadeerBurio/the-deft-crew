@@ -344,11 +344,11 @@ function resumeStrengthV2(resume, page) {
       let nStrong = ls.length > 0 && ls.every(strongLine);
       let nResult = ls.some(resultIn);
       expChecks.push(nBul, nStrong, nResult, hasDates(w));
-      if (!nBul) gap('experience_bullets', 'experience', true, 'add ' + plural(2 - ls.length, 'more line', 'more lines') + ' to ' + name, { need: 2 - ls.length, entry: name, short: 'add ' + plural(2 - ls.length, 'more line', 'more lines') });
-      else if (!nStrong) gap('experience_strong', 'experience', true, 'start each line at ' + name + ' with what you did (a verb like built, led, handled)', { entry: name, short: 'start each line with a verb' });
-      if (ls.length && !nResult) gap('experience_result', 'experience', true, 'add a result or a number to one line at ' + name, { entry: name, short: 'add a result or a number' });
-      if (!hasDates(w)) gap('experience_dates', 'experience', true, 'add dates to ' + name, { entry: name, short: 'add dates' });
-      if (ls.length > 4) gap('experience_trim', 'experience', false, 'keep 2–4 lines at ' + name + ' (it has ' + ls.length + ')', { entry: name, short: 'keep 2–4 lines (it has ' + ls.length + ')' });
+      if (!nBul) gap('experience_bullets', 'experience', true, 'add ' + plural(2 - ls.length, 'more line', 'more lines') + ' to ' + name, { need: 2 - ls.length, entry: name, entryId: w._id ? String(w._id) : undefined, short: 'add ' + plural(2 - ls.length, 'more line', 'more lines') });
+      else if (!nStrong) gap('experience_strong', 'experience', true, 'start each line at ' + name + ' with what you did (a verb like built, led, handled)', { entry: name, entryId: w._id ? String(w._id) : undefined, short: 'start each line with a verb' });
+      if (ls.length && !nResult) gap('experience_result', 'experience', true, 'add a result or a number to one line at ' + name, { entry: name, entryId: w._id ? String(w._id) : undefined, short: 'add a result or a number' });
+      if (!hasDates(w)) gap('experience_dates', 'experience', true, 'add dates to ' + name, { entry: name, entryId: w._id ? String(w._id) : undefined, short: 'add dates' });
+      if (ls.length > 4) gap('experience_trim', 'experience', false, 'keep 2–4 lines at ' + name + ' (it has ' + ls.length + ')', { entry: name, entryId: w._id ? String(w._id) : undefined, short: 'keep 2–4 lines (it has ' + ls.length + ')' });
     });
   }
   if (W.experience) sec('experience', 'experience', W.experience, expChecks.length ? expChecks : [false]);
@@ -367,7 +367,7 @@ function resumeStrengthV2(resume, page) {
     if (!ok) {
       let miss = [d.length < 30 ? 'what it is' : '', tools ? '' : 'the tools you used', resultIn(d) ? '' : 'a result'].filter(Boolean);
       let shortMiss = [d.length < 30 ? 'what it is' : '', tools ? '' : 'tools', resultIn(d) ? '' : 'a result'].filter(Boolean);
-      gap('project_detail', 'projects', true, 'add ' + miss.join(', ').replace(/, ([^,]*)$/, ' and $1') + ' to "' + label(p) + '"', { entry: label(p), short: 'add ' + shortMiss.join(', ').replace(/, ([^,]*)$/, ' and $1') });
+      gap('project_detail', 'projects', true, 'add ' + miss.join(', ').replace(/, ([^,]*)$/, ' and $1') + ' to "' + label(p) + '"', { entry: label(p), entryId: p._id ? String(p._id) : undefined, short: 'add ' + shortMiss.join(', ').replace(/, ([^,]*)$/, ' and $1') });
     }
   });
   if (proj.length + stand < need) {

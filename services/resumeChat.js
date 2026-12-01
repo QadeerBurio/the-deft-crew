@@ -18,7 +18,7 @@
 //     → { messages (new ones), all? , cards, suggestions, state, gaps, done }
 const { askJson, coach, corpusOf } = require("./resumeCoach");
 const { numbersIn } = require("./resumeStudio/validator");
-const { resumeStrengthV2, trackOf } = require("../utils/resumeRules");
+const { resumeStrengthV2, trackOf, linesOf } = require("../utils/resumeRules");
 
 class ChatError extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }
 const str = (v, max = 600) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, max);
@@ -258,24 +258,67 @@ function nextTopic(st) { if (st.focus) st.focus = false; else if (st.topic !== "
 
 // the gap check sends the chat to one gap ("help me write this"): the right topic and phase
 function focusGap(st, resume, g, out) {
-  const back = (topic, phase, msg, extra = {}) => { Object.assign(st, { topic, phase, facts: {}, originals: [], tries: 0, asked: 1, focus: true }, extra); if (msg) out.messages.push(msg); return true; };
-  const byName = (field, name) => list(resume[field]).find((e) => [e.name, e.company, e.position, e.organisation, e.role].some((x) => str(x) && name && name.includes(str(x))));
+  const back = (topic, phase, msg, extra = {}) => { Object.assign(st, { topic, phase, facts: {}, originals: [], tries: 0, asked: 1, askedTools: false, askedResult: false, entryId: null, focus: true }, extra); if (msg) out.messages.push(msg); return true; };
+  const findEntry = (field) => list(resume[field]).find((e) => g.entryId
+    ? String(e._id) === g.entryId
+    : [e.name, e.company, e.position, e.organisation, e.role].some((x) => str(x) && g.entry && g.entry.includes(str(x))));
   switch (g.key) {
-    case "name": case "email": case "phone": case "city": Object.assign(st, { topic: "contact", phase: null, focus: true }); return "advance";
+    case "name": case "email": case "phone": case "city": case "linkedin": return back("contact", g.key, QUESTIONS[`contact_${g.key}`]);
     case "summary": case "summary_role": return back("summary", "write", null, { rewrite: true }) && ((out.needSummary = true));
     case "education": return back("education", "study", QUESTIONS.education_study);
-    case "education_degree": case "education_dates": { const e = list(resume.education)[0]; return back("education", g.key === "education_dates" ? "years" : "study", g.key === "education_dates" ? QUESTIONS.education_years : QUESTIONS.education_study, { entryId: e ? String(e._id) : null }); }
+    case "education_degree": case "education_dates": case "education_grade": {
+      const schools = list(resume.education);
+      const phase = g.key === "education_dates" ? "years" : g.key === "education_grade" ? "grade" : "study";
+      const school = (phase === "years" ? schools.find((e) => !e.startDate && !e.endDate && !e.current)
+        : phase === "study" ? schools.find((e) => !str(e.institution) || (!str(e.degree) && !str(e.fieldOfStudy))) : schools[0]) || schools[0];
+      return back("education", phase, QUESTIONS[`education_${phase}`], { entryId: school ? String(school._id) : null });
+    }
     case "education_extra": { const e = list(resume.education)[0]; return back("education", "extra", st.alt ? `no problem. ${require("../utils/resumeRules").ALTERNATIVES.education_extra} works too. which do you have?` : QUESTIONS.education_extra, { entryId: e ? String(e._id) : null }); }
     case "projects": return back("projects", "entry", ENTRY.projects.ask);
+    case "activities": return back("activities", "entry", ENTRY.activities.ask);
+    case "extras": return back("certifications", "ask", QUESTIONS.certifications);
     case "experience": return back("experience", "entry", ENTRY.experience.ask);
-    case "project_detail": { const p = byName("projects", g.entry); if (!p) return back("projects", "entry", ENTRY.projects.ask); return back("projects", list(p.technologies).length ? "result" : "tools", list(p.technologies).length ? QUESTIONS.result : QUESTIONS.tools, { entryId: String(p._id), field: "projects" }); }
-    case "experience_bullets": case "experience_strong": case "experience_result": { const w = byName("workExperience", g.entry); if (!w) return back("experience", "entry", ENTRY.experience.ask); return back("experience", g.key === "experience_result" ? "result" : "did", g.key === "experience_result" ? QUESTIONS.result : QUESTIONS.did, { entryId: String(w._id), field: "workExperience", facts: { organisation: str(w.company), role: str(w.position) } }); }
-    case "experience_dates": { const w = byName("workExperience", g.entry); return back("experience", "dates", QUESTIONS.dates, { entryId: w ? String(w._id) : null, field: "workExperience" }); }
+    case "project_detail": {
+      const p = findEntry("projects");
+      if (!p) return back("projects", "entry", ENTRY.projects.ask);
+      const phase = !str(p.description) ? "did" : list(p.technologies).length ? "result" : "tools";
+      return back("projects", phase, phase === "did" ? QUESTIONS.did_project : QUESTIONS[phase], {
+        entryId: String(p._id), field: "projects",
+        facts: { name: str(p.name), did: str(p.description) ? [str(p.description)] : [], tools: list(p.technologies) },
+      });
+    }
+    case "experience_bullets": case "experience_strong": case "experience_result": {
+      const w = findEntry("workExperience");
+      if (!w) return back("experience", "entry", ENTRY.experience.ask);
+      const result = g.key === "experience_result";
+      return back("experience", result ? "result" : "did", result ? QUESTIONS.result : QUESTIONS.did, {
+        entryId: String(w._id), field: "workExperience",
+        facts: { organisation: str(w.company), role: str(w.position), did: result ? linesOf(w, "achievements") : [] },
+      });
+    }
+    case "experience_dates": { const w = findEntry("workExperience"); return back("experience", "dates", QUESTIONS.dates, { entryId: w ? String(w._id) : null, field: "workExperience" }); }
     case "skills": return back("skills", list(resume.skills).length ? "more" : "list", list(resume.skills).length ? QUESTIONS.skills_more : QUESTIONS.skills);
     case "skills_groups": return back("skills", "more", "let's group your skills. which tools or software do you use, and which soft skills (teamwork, presenting…)?");
     case "skills_backed": return back("projects", "entry", "your skills need backing: a project or a job where you used them. tell me about one: what was it, and which skills did you use?");
     default: return false;
   }
+}
+
+function gapQuestion(st, gap, question) {
+  const example = gap.example?.[st.track];
+  const forEntry = gap.entry ? ` For ${gap.entry}.` : "";
+  if (st.topic === "experience" && st.phase === "did") {
+    return `Give me 1?2 short lines about what you did for ${gap.entry || "this role"}. Include who you helped or what changed, if you know. I'll turn your details into resume bullets you can review.${example ? ` Example reply: "${example}".` : ""}`;
+  }
+  if (st.phase === "result") {
+    return `${question}${forEntry} Tell me what changed or who benefited. A real number helps if you have one. I'll suggest a line from what you share.`;
+  }
+  if (st.phase === "dates") return `${question}${forEntry} Send the start and end month and year, or say if it's ongoing.`;
+  if (st.topic === "projects" && st.phase === "did") {
+    return `Give me 1?2 short lines about ${gap.entry || "your project"}: what it does and what you personally built or contributed. I'll help turn that into a resume bullet.`;
+  }
+  if (st.phase === "tools") return `${question}${forEntry} Send a comma-separated list of the tools you actually used.`;
+  return example ? `${question} Example reply: "${example}".` : question;
 }
 
 // ---------- one answer ----------
@@ -298,12 +341,19 @@ async function handleAnswer(st, doc, text, original, out) {
     st.phase = null; return;
   }
   if (t === "target") {
-    if (skip) { nextTopic(st); return; }
+    if (skip) { delete st.summaryAfterTarget; nextTopic(st); return; }
     const f = await pull(["targetRole"], "pull out the job or internship the student wants next.", text, original);
     if (!f.targetRole) return askAgain(st, out, "which job or internship? one or two words is fine (e.g. \"HR intern\")");
     doc.set("targetJob.jobTitle", f.targetRole);
     doc.targetJobs = [{ jobTitle: f.targetRole }];
     out.cards.push({ section: "target", field: "targetJob", entryId: null, title: `aiming for: ${f.targetRole}`, lines: [] });
+    if (st.summaryAfterTarget) {
+      delete st.summaryAfterTarget;
+      st.topic = "summary";
+      st.phase = "write";
+      out.needSummary = true;
+      return;
+    }
     nextTopic(st); return;
   }
   if (t === "education") {
@@ -311,8 +361,8 @@ async function handleAnswer(st, doc, text, original, out) {
       if (skip) { out.messages.push("education is the first thing a recruiter checks, so we need it."); return askAgain(st, out, QUESTIONS.education_study); }
       const f = await pull(["programme", "university", "year"], "pull out the programme (degree / subject), the university or college, and the year or semester.", text, original, ["university"]);
       if (!f.programme && !f.university) return askAgain(st, out, "what is the degree, and which university or college? (e.g. \"BS Computer Science at FAST\")");
-      const same = list(doc.education).find((e) => f.university && str(e.institution).toLowerCase() === f.university.toLowerCase());
-      if (same) { if (!str(same.degree) && f.programme) same.degree = f.programme; st.entryId = String(same._id); }
+      const same = (st.focus && entryOf(doc, "education", st.entryId)) || list(doc.education).find((e) => f.university && str(e.institution).toLowerCase() === f.university.toLowerCase());
+      if (same) { if (!str(same.institution) && f.university) same.institution = f.university; if (!str(same.degree) && f.programme) same.degree = f.programme; st.entryId = String(same._id); }
       else { doc.education.push({ institution: f.university || "", degree: f.programme || "" }); st.entryId = String(doc.education[doc.education.length - 1]._id); } // no "current" unless they say so
       Object.assign(doc.education.find((e) => String(e._id) === st.entryId) || {}, datesIn(text, original));
       out.cards.push(cardOf("education", entryOf(doc, "education", st.entryId)));
@@ -469,11 +519,18 @@ async function writeSummary(st, doc, out) {
   const r = plainOf(doc);
   const e = list(r.education)[0] || {};
   const role = str((r.targetJob && r.targetJob.jobTitle) || (list(r.targetJobs)[0] || {}).jobTitle);
-  if (!role) { st.topic = "target"; st.phase = "ask"; out.messages.push(QUESTIONS.target); out.waiting = true; return; }
-  const strengths = [...list(r.workExperience).flatMap((w) => list(w.achievements)), ...list(r.activities).flatMap((a) => list(a.bullets)), ...list(r.projects).map((p) => str(p.description))].filter(Boolean).slice(0, 6);
+  if (!role) { st.topic = "target"; st.phase = "ask"; st.summaryAfterTarget = true; out.messages.push(QUESTIONS.target); out.waiting = true; return; }
+  if (st.collectSummaryFacts) {
+    delete st.collectSummaryFacts;
+    st.phase = "summary_facts";
+    out.messages.push(`Give me 1?2 short lines about your background and a skill or achievement relevant to ${role}. I'll draft a short summary for you to review. Example reply: "Final-year BBA student. Managed my society's Instagram and organised two events."`);
+    out.waiting = true;
+    return;
+  }
+  const strengths = [...list(st.facts.strengths), ...list(r.workExperience).flatMap((w) => list(w.achievements)), ...list(r.activities).flatMap((a) => list(a.bullets)), ...list(r.projects).map((p) => str(p.description))].filter(Boolean).slice(0, 6);
   let s = {};
   try { s = await coach({ action: "summary", facts: { programme: [str(e.degree), str(e.fieldOfStudy)].filter(Boolean).join(", "), university: str(e.institution), targetRole: role, strengths, skills: list(r.skills).map((x) => x.name) } }); } catch (err) { s = {}; }
-  const items = keepOriginal(list(s.suggestions), [JSON.stringify(r)]).filter((x) => x.length >= 100);
+  const items = keepOriginal(list(s.suggestions), [JSON.stringify(r), ...list(st.originals)], list(st.facts.strengths).join(" ")).filter((x) => x.length >= 100);
   if (!items.length) { out.messages.push("i couldn't write a summary from what we have without guessing. tell me in a line or two what you're good at."); st.phase = "summary_facts"; out.waiting = true; return; }
   st.phase = "keep_summary";
   out.suggestions = { kind: "summary", section: "summary", field: "professionalSummary", entryId: null, items, single: true };
@@ -509,20 +566,37 @@ async function finish(doc, session, st, out) {
 
 /** open the chat (first question, or where it left off); topic: a gap key from the gap check ("help me write this"),
  *  alt: the student said "I really don't have this" for that gap (the coach offers the fresher alternative) */
-async function start(userId, resumeId, { topic, alt } = {}) {
+async function start(userId, resumeId, { topic, entryId, alt } = {}) {
   const { doc, session } = await load(userId, resumeId);
   const st = { ...initialState(plainOf(doc)), ...(session.state || {}) };
   const out = { messages: [], cards: [], suggestions: null };
   if (topic) {
-    const g = resumeStrengthV2(plainOf(doc), null).gaps.find((x) => x.key === topic) || { key: topic, text: topic };
+    const report = resumeStrengthV2(plainOf(doc), null);
+    const gap = [...report.gaps, ...report.suggestions].find((x) => x.key === topic && (!entryId || x.entryId === entryId));
+    if (entryId && !gap) throw new ChatError(404, "GAP_NOT_FOUND", "this missing item has changed. go back and choose an item from the updated list.");
+    const g = gap || { key: topic };
     st.alt = !!alt;
+    delete st.summaryAfterTarget;
+    delete st.collectSummaryFacts;
     if (alt && ["experience", "projects"].includes(topic)) {
       Object.assign(st, { topic: "alt", phase: "which", facts: {}, originals: [], tries: 0 });
       out.messages.push(`no problem. ${require("../utils/resumeRules").ALTERNATIVES[topic]} all count. which one do you have? tell me about it.`);
       out.waiting = true;
     } else {
       const fr = focusGap(st, plainOf(doc), g, out);
-      if (fr === true) out.waiting = !out.needSummary;
+      if (fr === true) {
+        out.waiting = !out.needSummary;
+        if (gap) {
+          if (st.topic === "summary") st.collectSummaryFacts = true;
+          else if (out.messages.length) out.messages[out.messages.length - 1] = gapQuestion(st, gap, out.messages[out.messages.length - 1]);
+          const text = `Help me with this missing item: ${gap.text}`;
+          const messages = list(session.messages);
+          const latestRequest = [...messages].reverse().find((m) => m.from === "me");
+          if (latestRequest?.text !== text || (session.state || {}).entryId !== st.entryId) {
+            session.messages = [...messages, { from: "me", text, at: new Date() }];
+          }
+        }
+      }
     }
   }
   if (!list(session.messages).length || topic) {
@@ -564,7 +638,13 @@ async function say(userId, resumeId, raw) {
       Object.assign(st, { topic: section, phase: "entry", facts: {}, originals: [], tries: 0, asked: 1 });
       await entryAnswer(st, doc, tri.english, original, out, false, nameIn(original, tri.english));
     } else if (st.phase === "summary_facts") {
-      st.facts.strengths = [tri.english]; st.phase = "write"; await writeSummary(st, doc, out);
+      if (SKIP_RE.test(original)) nextTopic(st);
+      else {
+        st.facts.strengths = [...list(st.facts.strengths), tri.english];
+        st.originals = [...list(st.originals), original];
+        st.phase = "write";
+        await writeSummary(st, doc, out);
+      }
     } else {
       if (!st.topic) advance(st, plainOf(doc), { messages: [], cards: [] });
       await handleAnswer(st, doc, tri.english || original, original, out);

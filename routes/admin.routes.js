@@ -541,7 +541,7 @@ router.post("/exchange/add", auth, isAdmin, async (req, res) => {
         amount: scholarship.amount || '',
         currency: scholarship.currency || 'USD',
         description: scholarship.description || '',
-        deadline: scholarship.deadline || newProgram.deadline,
+        deadline: scholarship.deadline || undefined,
         requirements: scholarship.requirements || [],
         active: true
       });
@@ -582,7 +582,7 @@ router.post("/exchange/bulk-import", auth, isAdmin, bulkUploadMulter.single("fil
       return res.status(400).json({ success: false, message: "No file uploaded. Please attach a .csv or .xlsx file." });
     }
 
-    const workbook = XLSX.read(req.file.buffer, { type: "buffer" });
+    const workbook = XLSX.read(req.file.buffer, { type: "buffer", raw: true });
     const sheetName = workbook.SheetNames[0];
     if (!sheetName) {
       return res.status(400).json({ success: false, message: "Uploaded file has no sheets." });
@@ -657,10 +657,10 @@ router.post("/exchange/bulk-import", auth, isAdmin, bulkUploadMulter.single("fil
       if (!title || !university) {
         skippedCount++;
         skippedRows.push({
-          row: i + 1,
+          row: (row.__rowNum__ ?? i + 1) + 1,
           title: title || 'N/A',
           university: university || 'N/A',
-          reason: 'Missing mandatory field: Program Title or University is required'
+          reason: 'Program Title and University are required'
         });
         continue;
       }
@@ -674,7 +674,7 @@ router.post("/exchange/bulk-import", auth, isAdmin, bulkUploadMulter.single("fil
       if (existing) {
         skippedCount++;
         skippedRows.push({
-          row: i + 1,
+          row: (row.__rowNum__ ?? i + 1) + 1,
           title,
           university,
           reason: 'Duplicate program already exists'
@@ -718,7 +718,7 @@ router.post("/exchange/bulk-import", auth, isAdmin, bulkUploadMulter.single("fil
         const currency = getVal(row, 'Currency', 'currency') || 'USD';
         const description = getVal(row, 'Scholarship Description', 'Description', 'scholarshipDescription', 'description');
         const rawScholarshipDeadline = getVal(row, 'Scholarship Deadline', 'scholarshipDeadline');
-        const scholarshipDeadlineStr = rawScholarshipDeadline ? formatDate(rawScholarshipDeadline) : (deadline !== 'TBA' ? deadline : '');
+        const scholarshipDeadlineStr = formatDate(rawScholarshipDeadline);
 
         let parsedScholarshipDeadline = undefined;
         if (scholarshipDeadlineStr) {
@@ -827,7 +827,7 @@ router.put("/exchange/update/:id", auth, isAdmin, async (req, res) => {
         existingScholarship.amount = scholarship.amount || '';
         existingScholarship.currency = scholarship.currency || 'USD';
         existingScholarship.description = scholarship.description || '';
-        existingScholarship.deadline = scholarship.deadline || program.deadline;
+        existingScholarship.deadline = scholarship.deadline || undefined;
         existingScholarship.requirements = scholarship.requirements || [];
         await existingScholarship.save();
       } else {
@@ -837,7 +837,7 @@ router.put("/exchange/update/:id", auth, isAdmin, async (req, res) => {
           amount: scholarship.amount || '',
           currency: scholarship.currency || 'USD',
           description: scholarship.description || '',
-          deadline: scholarship.deadline || program.deadline,
+          deadline: scholarship.deadline || undefined,
           requirements: scholarship.requirements || [],
           active: true
         });

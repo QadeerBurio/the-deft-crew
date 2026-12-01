@@ -62,7 +62,7 @@ reqS("./services/resumeCoach")._setClient({
     if (/Say what kind it is/.test(sys)) out = TRIAGE[u.answer] || { kind: "answer", language: "en", english: u.answer };
     else if (/From a student's answer/.test(sys)) out = PULL[u.answer] || {};
     else if (/Write 2 or 3 resume bullets/.test(sys)) { const did = (u.did || []).join(" "); out = { bullets: (BULLETS.find(([re]) => re.test(did)) || [null, []])[1] }; }
-    else if (/resume summaries/.test(sys)) out = { summaries: ["BBA student at IBA Karachi who researched campus demand for a cafe business plan. Looking for a marketing internship to grow brand pages and campaigns."] };
+    else if (/resume summaries/.test(sys)) out = { summaries: (u.strengths || []).some((fact) => fact.includes("newsletter")) ? ["Software developer candidate with experience organising a college newsletter and preparing content for a college audience."] : ["BBA student at IBA Karachi who researched campus demand for a cafe business plan. Looking for a marketing internship to grow brand pages and campaigns."] };
     return { choices: [{ message: { content: JSON.stringify(out) } }] };
   } } },
   audio: { transcriptions: { create: async (req) => { asked.push({ audio: true, language: req.language }); return { text: "a quiz app" }; } } },
@@ -202,6 +202,21 @@ const fresh = async (id) => JSON.parse(JSON.stringify(await Resume.findById(id).
   check("'help me write this' from the gap check opens the chat on that gap (skills)", /skills/.test(last(r)));
   r = await call("GET", `/api/resume/ai/chat/${R3}?topic=projects&alt=1`, { tok: T.X });
   check("'I really don't have this': the coach offers the fresher alternatives", /society role|freelance|tuition|hackathon/.test(last(r)));
+
+  const dateRole = doc.workExperience[1];
+  r = await call("GET", `/api/resume/ai/chat/${R3}?topic=experience_dates&entryId=${dateRole._id}`, { tok: T.X });
+  check("help sends a missing-dates prompt for the selected role", r.status === 200 && r.json.data.state.entryId === String(dateRole._id) && /when was it.*start and end month and year/.test(last(r)) && r.json.data.all.some((m) => m.from === "me" && /Help me with this missing item: add dates/.test(m.text)));
+  r = await call("GET", `/api/resume/ai/chat/${R3}?topic=experience_dates&entryId=${oid()}`, { tok: T.X });
+  check("a stale item cannot switch the chat to another role", r.status === 404 && r.json.code === "GAP_NOT_FOUND");
+
+  r = await call("GET", `/api/resume/ai/chat/${R3}?topic=summary`, { tok: T.X });
+  check("summary help asks for short, relevant facts before writing", r.json.data.state.phase === "summary_facts" && /short lines.*Example reply/.test(last(r)) && !r.json.data.suggestions);
+  const summaryFact = "I organised a newsletter for my college";
+  const beforeSummary = asked.length;
+  r = await say(T.X, R3, summaryFact);
+  check("the summary draft uses the user's new facts", asked.slice(beforeSummary).some(({ user }) => user?.strengths?.includes(summaryFact)));
+
+  check("the coach offers a reviewable summary based on the reply", r.json.data.suggestions?.kind === "summary" && r.json.data.suggestions.items.some((line) => line.includes("newsletter")));
 
   console.log("-- speak mode");
   const b = "----tdc" + Math.random().toString(16).slice(2);
