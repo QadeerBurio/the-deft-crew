@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const User = require('../models/User');
+const { syncProfessionalIdentity } = require('../services/profileIdentity');
 const { upload } = require('../config/cloudinary'); 
 const authMiddleware = require('../middleware/auth.middleware'); 
 
@@ -55,13 +56,21 @@ const authMiddleware = require('../middleware/auth.middleware');
 // });
 router.post("/update-profile", authMiddleware, async (req, res) => {
   try {
-    const { profileImage } = req.body;
+    const { profileImage } = req.body || {};
+    const userId = req.userId;
+    if (!userId || req.isGuest) return res.status(401).json({ error: 'Sign in to update your profile' });
+    if (typeof profileImage !== 'string' || !/^https:\/\//i.test(profileImage)) {
+      return res.status(400).json({ error: 'Upload a valid profile photo' });
+    }
 
+    const changes = { profileImage };
     const updatedUser = await User.findByIdAndUpdate(
-      req.userId,
-      { profileImage },
-      { new: true }
-    );
+      userId,
+      { $set: changes },
+      { new: true, runValidators: true }
+    ).select('profileImage');
+    if (!updatedUser) return res.status(404).json({ error: 'User not found' });
+    await syncProfessionalIdentity(userId, updatedUser, changes);
 
     res.json({
       success: true,

@@ -8,6 +8,7 @@ const REPORTS_PERMISSION = { GET: "safety.view", PUT: "safety.act", POST: "safet
 const Post = require('../models/Post');
 const Confession = require('../models/Confession');
 const User = require('../models/User');
+const { syncProfessionalIdentity } = require('../services/profileIdentity');
 const Story = require('../models/Story');
 const Report = require('../models/Report');
 const BlockedUser = require('../models/BlockedUser');
@@ -1518,27 +1519,38 @@ router.get('/confessions/likes/:id', auth, async (req, res) => {
 // --- Update Profile ---
 router.put('/profile/update', auth, async (req, res) => {
   try {
-    const { name, headline, bio, school, degree, rollNo } = req.body;
+    const userId = req.userId;
+    if (!userId || req.isGuest) return res.status(401).json({ error: 'Sign in to update your profile' });
+    const { school, degree, ...body } = req.body || {};
+    const update = {};
+    for (const field of ['name', 'headline', 'bio', 'rollNo', 'profileImage']) {
+      if (typeof body[field] === 'string') update[field] = body[field].trim();
+    }
+    if (update.name === '') return res.status(400).json({ error: 'Name is required' });
+    if (update.profileImage && !/^https:\/\//i.test(update.profileImage)) {
+      return res.status(400).json({ error: 'Upload a valid profile photo' });
+    }
 
-    const updatedUser = await User.findByIdAndUpdate(
-      req.user.id,
-      {
-        $set: {
-          name,
-          headline,
-          bio,
-          rollNo,
-          education: [{ school, degree }]
-        }
-      },
-      { new: true, runValidators: true }
-    )
-    .populate('university', 'name')
-    .select('-password');
+    if (typeof school === 'string' || typeof degree === 'string') {
+      const existing = await User.findById(userId).select('education').lean();
+      if (!existing) return res.status(404).json({ error: 'User not found' });
+      const [first, ...rest] = existing.education || [];
+      update.education = [{
+        ...first,
+        ...(typeof school === 'string' && { school: school.trim() }),
+        ...(typeof degree === 'string' && { degree: degree.trim() }),
+      }, ...rest];
+    }
+
+    const updatedUser = await User.findByIdAndUpdate(userId, { $set: update }, { new: true, runValidators: true })
+      .populate('university', 'name shortName city')
+      .select('-password');
 
     if (!updatedUser) {
       return res.status(404).json({ error: "User not found" });
     }
+
+    await syncProfessionalIdentity(userId, updatedUser, update);
 
     res.status(200).json({
       success: true,

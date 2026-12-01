@@ -2,6 +2,8 @@ const express = require('express');
 const router = express.Router();
 const ProfessionalProfile = require('../models/ProfessionalProfile');
 const auth = require('../middleware/auth.middleware');
+const User = require('../models/User');
+const { accountFields } = require('../services/profileIdentity');
 
 const getUserId = (req) => {
   return req.userId || req.user?._id || req.user?.id;
@@ -68,12 +70,26 @@ router.post('/', auth, async (req, res) => {
       ...(typeof discoverable === "boolean" && { discoverable }),
     };
 
+    if (req.isGuest) return res.status(401).json({ error: 'Sign in to update your profile' });
+    if (fullName !== undefined && (typeof fullName !== 'string' || !fullName.trim())) {
+      return res.status(400).json({ error: 'Name is required' });
+    }
+    // Older app builds sent a device-local image URI. Keep the existing server photo in that case.
+    if (typeof photoUrl === 'string' && photoUrl && !/^https:\/\//i.test(photoUrl)) delete update.photoUrl;
+
     const profile = await ProfessionalProfile.findOneAndUpdate(
       { userId },
       { $set: update, $setOnInsert: { userId } },
       { new: true, upsert: true, runValidators: true }
     );
 
+    const identity = accountFields(profile, update);
+    if (Object.keys(identity).length) {
+      const account = await User.findByIdAndUpdate(userId, { $set: identity }, { new: true, runValidators: true })
+        .select('name headline bio profileImage');
+      if (!account) return res.status(404).json({ error: 'User not found' });
+      return res.json({ profile, hasProfile: true, account });
+    }
     res.json({ profile, hasProfile: true });
   } catch (err) {
     console.error('Error saving professional profile:', err);
