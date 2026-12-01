@@ -1371,15 +1371,38 @@ router.post('/drops/:dayKey/react', auth, requireAuth, async (req, res) => {
 // ============================================================
 router.post('/saved/:kind/:id', auth, requireAuth, async (req, res) => {
   const { kind, id } = req.params;
-  if (!['scholarship', 'trip'].includes(kind))
+  if (!['scholarship', 'trip', 'admission'].includes(kind))
     return res.status(400).json({ message: 'invalid kind' });
 
+  // feat/admissions: an admission (flag admissionsV1) or a scholarship programme is saved with its deadline, for the
+  // 14 / 7 / 1-day reminders (services/admissions/reminders.js)
+  let deadline = null;
+  if (kind === 'admission' || kind === 'scholarship') {
+    if (!mongoose.Types.ObjectId.isValid(String(id)) || !/^[0-9a-f]{24}$/i.test(String(id)))
+      return res.status(404).json({ message: 'not found' });
+    if (kind === 'admission') {
+      const flags = require('../config/featureFlags');
+      if (!flags.isEnabled('admissionsV1', { id: String(req.userId), role: req.userRole }))
+        return res.status(404).json({ message: 'not found' });
+      const a = await require('../models/Admission').findOne({ _id: id, state: 'published' }).select('deadline isEstimate').lean();
+      if (!a) return res.status(404).json({ message: 'not found' });
+      if (a.deadline && !a.isEstimate) deadline = new Date(`${a.deadline}T00:00:00Z`);
+    } else {
+      const p = await require('../models/Exchange').findOne({ _id: id, active: true }).populate('scholarship').lean();
+      if (!p) return res.status(404).json({ message: 'not found' });
+      const t = require('../services/admissions/reminders').scholarshipTarget(p, new Date());
+      if (t) deadline = new Date(`${t.deadline}T00:00:00Z`);
+    }
+  }
+
   try {
-    await SavedItem.create({ user: req.userId, kind, refId: id });
+    await SavedItem.create({ user: req.userId, kind, refId: id, deadline });
   } catch (err) {
     if (err.code !== 11000)
       return res.status(500).json({ message: err.message });
   }
+
+  if (kind === 'admission') return res.json({ saved: true });
 
   const eventName =
     kind === 'scholarship' ? 'scholarship_saved' : 'trip_saved';

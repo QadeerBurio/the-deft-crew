@@ -4,6 +4,7 @@
 //   status   approved (searchable) | pending (a student's request) | hidden (not offered: merged, rejected, closed)
 //            missing = an old signup entry, unmatched
 //   key      the name normalised for matching (lower case, "&" = "and", no punctuation / "the" / campus words)
+//   country  ISO code; blank = Pakistan. officialDomains: its own web domains (admissions links, feat/admissions)
 //   source   seed (HEC list, scripts/seed-universities.js) | admin | student (a request) | signup (old entries)
 // Students point at it with User.university (+ User.universityName, the name shown). Matching never reads it.
 const mongoose = require("mongoose");
@@ -13,6 +14,11 @@ const universitySchema = new mongoose.Schema({
   shortName: { type: String, default: "", trim: true },
   city: { type: String, default: "", trim: true },
   province: { type: String, default: "", trim: true },
+  // feat/admissions (additive): blank = Pakistan (every entry before this). Signup, a student's university and the
+  // app / portal dropdowns list Pakistan only; foreign universities are for the admissions tracker.
+  country: { type: String, default: "", uppercase: true, trim: true },
+  // the university's own web domains (e.g. "unibo.it"): admissions links must be on one of them (or a government one)
+  officialDomains: { type: [String], default: [] },
   sector: { type: String, default: "", trim: true },
   aliases: { type: [String], default: [] },
   key: { type: String, default: "", index: true },

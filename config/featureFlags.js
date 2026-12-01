@@ -122,6 +122,9 @@ const FLAGS = {
   // N-4: one inbox for the bell and social notifications (GET /api/notification/unified, tabs for you / campus /
   // system, one unread count). Off = the two lists as today (the new route answers 404).
   unifiedInbox: { default: false, client: true, grant: { roles: ["student"], label: "One inbox" } },
+  // feat/admissions: the admissions tracker in the app (list, detail, save, deadline reminders for saved admissions and
+  // scholarships; routes/admissions.routes.js, services/admissions/). Off = 404 and no reminders. Per user only.
+  admissionsV1: { default: false, client: true, grant: { roles: ["student"], label: "Admissions tracker" } },
   // N-5: simpler notification settings: three modes (everything / only important / quiet), a 6 pm campus digest,
   // the switches under "fine-tune". Modes and the digest act on every sender (services/pushBudget.js). Off = the
   // settings screen and pushes as today.
@@ -233,6 +236,7 @@ const JOBS = {
   surplusSweep: "surplus/sweep: Surprise Box holds expiry, listing close, no-shows, pickup reminders, notifications, every minute",
   careerRetention: "career/careerRetentionJob: daily, anonymises hiring-timeline data 2 years after an application's last event (a dry run unless CAREER_RETENTION_MODE=apply)",
   pushReceipts: "engagement/pushGateway.checkReceipts: every 30 minutes, push receipts for logged pushes (delivered / failed) and dead tokens removed",
+  admissionsDaily: "admissions/job: daily at 10:00 Karachi, next-intake estimates (drafts) and saved-deadline reminders (14 / 7 / 1 days)",
   storeImport: "storeStats/importer: daily at 02:00 Karachi, Google Play installs CSVs + App Store analytics into StoreStat (not connected until the variables are set)",
 };
 

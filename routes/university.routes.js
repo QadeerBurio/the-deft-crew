@@ -36,7 +36,7 @@ router.put("/mine", auth, async (req, res) => {
     const id = req.body?.universityId;
     if (!isId(id)) return fail(res, 400, "UNIVERSITY_REQUIRED", "Pick your university");
     const u = await University.findById(id).lean();
-    if (!u || u.status !== "approved") return fail(res, 400, "UNIVERSITY_NOT_AVAILABLE", "Pick a university from the list");
+    if (!u || u.status !== "approved" || !unis.isLocal(u)) return fail(res, 400, "UNIVERSITY_NOT_AVAILABLE", "Pick a university from the list");
     const me = await User.findById(req.userId).select("role university").lean();
     if (!me || me.role !== "student") return fail(res, 403, "STUDENTS_ONLY", "Only students have a university");
     await User.updateOne({ _id: req.userId }, { $set: { university: u._id, universityName: u.name } });

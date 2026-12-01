@@ -33,6 +33,7 @@ var PERMISSIONS = [
   ["cards.manage", "users", "manage tdc cards and their payments"],
   ["jobs.manage", "student_app", "manage jobs"],
   ["scholarships.manage", "student_app", "manage scholarships, exchange programmes and courses"],
+  ["admissions.review", "student_app", "publish admissions and approve admission changes"],
   ["events.manage", "student_app", "manage events and tickets"],
   ["travel.manage", "student_app", "manage travel packages and bookings"],
   ["rewards.manage", "student_app", "manage rewards and redemptions"],

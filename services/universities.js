@@ -46,13 +46,19 @@ const jaccard = (a, b) => {
   return n / (A.length + B.length - n);
 };
 
+// feat/admissions: blank country = Pakistan (every entry before it). Signup, a student's university, the app / portal
+// dropdowns and matching list Pakistan only.
+const LOCAL = { $or: [{ country: { $exists: false } }, { country: null }, { country: "" }, { country: "PK" }] };
+const isLocal = (u) => !!u && (!u.country || String(u.country).toUpperCase() === "PK");
+
 // approved entries, in memory (a few hundred rows): search stays fast without a text index
 let cache = null;
 let cacheAt = 0;
 const TTL = 60 * 1000; // an admin's change shows within a minute everywhere (and at once on the server that made it)
 async function approved() {
   if (cache && Date.now() - cacheAt < TTL) return cache;
-  const rows = await University.find({ status: "approved" }).select("name shortName city province aliases key studentCount").lean();
+  // Pakistan only (feat/admissions: a foreign university, for the admissions tracker, has a country; blank = Pakistan)
+  const rows = await University.find({ status: "approved", ...LOCAL }).select("name shortName city province aliases key studentCount").lean();
   cache = rows.map((u) => ({ ...u, keys: [keyOf(u.name), keyOf(u.shortName), ...(u.aliases || []).map(keyOf)].filter(Boolean), compact: [u.name, u.shortName, ...(u.aliases || [])].map((x) => keyOf(x).replace(/ /g, "")) }));
   cacheAt = Date.now();
   return cache;
@@ -194,4 +200,4 @@ async function merge(fromId, toId) {
   return { from: view(from), to: view(to), moved };
 }
 
-module.exports = { keyOf, coreOf, all, search, bestMatch, unmatchedEntry, displayName, unmatched, unmatchedSummary, startOfTodayPK, merge, recount, countsFor, view, bust, approved };
+module.exports = { LOCAL, isLocal, keyOf, coreOf, all, search, bestMatch, unmatchedEntry, displayName, unmatched, unmatchedSummary, startOfTodayPK, merge, recount, countsFor, view, bust, approved };

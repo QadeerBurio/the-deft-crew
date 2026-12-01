@@ -150,6 +150,11 @@ connectDB().then(() => {
     require("./services/storeStats/importer").start();
   }
 
+  // feat/admissions: daily at 10:00 Karachi, next-intake estimates (drafts) and saved-deadline reminders
+  if (jobEnabled("admissionsDaily")) {
+    require("./services/admissions/job").start();
+  }
+
   // career data retention: daily; counts only (dry run) unless CAREER_RETENTION_MODE=apply
   if (jobEnabled("careerRetention")) {
     require("./services/career/careerRetentionJob").start();
@@ -190,6 +195,7 @@ app.use("/api/webhooks", require("./routes/webhook.routes"));
 app.use("/api/auth", require("./routes/auth.routes"));
 app.use("/api/me", require("./routes/meCity.routes")); // P5b: "is your city right?" (flag cityCheck; 404 otherwise)
 app.use("/api/universities", require("./routes/university.routes"));
+app.use("/api/admissions", require("./routes/admissions.routes")); // feat/admissions: the app's admissions tracker (flag admissionsV1; 404 otherwise)
 app.use("/api/offers", require("./routes/offer.routes"));
 app.use("/api/brands", require("./routes/brands.routes"));
 app.use("/api/brand/store", require("./routes/brandStore.routes")); // a brand's own online store (WooCommerce)
@@ -197,6 +203,7 @@ app.use("/api/notification", require("./routes/notification.routes"));
 app.use("/api/profile", require("./routes/profile.routes"));
 app.use("/api/admin/actions", require("./routes/adminActions.routes")); // the unified admin action log (read-only)
 app.use("/api/admin/universities", require("./routes/adminUniversities.routes")); // the shared university list (admin only, logged)
+app.use("/api/admin/admissions", require("./routes/adminAdmissions.routes")); // feat/admissions: admissions tracker (admin only, logged, review queue)
 app.use("/api/admin/features", require("./routes/adminFeatures.routes")); // features per account (admin only, logged)
 app.use("/api/safety", require("./routes/safetyReports.routes").intake);
 app.use("/api/admin/safety-reports", require("./routes/safetyReports.routes").moderation);

@@ -1,9 +1,13 @@
 // routes/adminUniversities.routes.js — /api/admin/universities: the admin's university list (admins only, checked
 // against the database). Every change is logged in AdminActionLog (action "university.*").
-//   GET    /?search=&city=&status=   every entry (approved / hidden / unmatched) with student counts
+//   GET    /?search=&city=&status=&country=   every entry (approved / hidden / unmatched) with student counts;
+//                                    country=PK: Pakistan (blank country too), any other code: that country (feat/admissions)
+//   GET    /countries                the countries in the list, [{ code, count }] (PK includes blank)
 //   GET    /cities                   cities in the list (filter); also tells the portal the page is available
-//   POST   /                         { name, shortName?, city, aliases? }  add (approved)
-//   PATCH  /:id                      { name?, shortName?, city?, aliases? } edit
+//   POST   /                         { name, shortName?, city, aliases?, country?, officialDomains? }  add (approved)
+//   PATCH  /:id                      { name?, shortName?, city?, aliases?, country?, officialDomains? } edit
+//                                    country: ISO code, blank / PK = Pakistan; a foreign university never shows at
+//                                    signup; officialDomains: its own web domains (admissions links must be on them)
 //   POST   /:id/hide | /:id/show
 // An addition or edit shows in the app and portal dropdowns within a minute (GET /api/universities is cached 60 s).
 //   POST   /merge                    { fromId, toId }  every student / offer / confession moves, the old name becomes an alias
@@ -48,10 +52,22 @@ const handle = (fn) => (req, res) => fn(req, res).catch((err) => {
 
 const clean = (s, max = 150) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 const cleanAliases = (a) => (Array.isArray(a) ? a : String(a || "").split(",")).map((x) => clean(x, 150)).filter(Boolean).slice(0, 60);
-const FIELDS = ["name", "shortName", "city", "aliases", "status", "rejectReason", "mergedInto"];
+const FIELDS = ["name", "shortName", "city", "aliases", "status", "rejectReason", "mergedInto", "country", "officialDomains"];
+// "https://www.Unibo.it/admissions" → "unibo.it"; "www." dropped; anything that isn't a domain → refused
+const cleanDomain = (d) => String(d || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "").replace(/\.$/, "");
+function cleanDomains(list) {
+  const out = [];
+  for (const raw of (Array.isArray(list) ? list : String(list || "").split(/[\s,;]+/)).filter((x) => String(x).trim())) {
+    const d = cleanDomain(raw);
+    if (!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(d)) throw Object.assign(new Error(`"${String(raw).slice(0, 60)}" isn't a web domain (e.g. unibo.it)`), { status: 400, code: "DOMAIN_INVALID" });
+    if (!out.includes(d)) out.push(d);
+  }
+  return out.slice(0, 20);
+}
 const snap = (u) => (u ? log.pick(u.toObject ? u.toObject() : u, FIELDS) : null);
 const row = (u, counts) => ({
   id: String(u._id), name: u.name, shortName: u.shortName || "", city: u.city || "", province: u.province || "", aliases: u.aliases || [],
+  country: u.country || "PK", officialDomains: u.officialDomains || [],
   status: u.status || "unmatched", source: u.source || "signup", students: counts.get(String(u._id)) || 0,
   rejectReason: u.rejectReason || "", mergedInto: u.mergedInto ? String(u.mergedInto) : null, requestedAt: u.createdAt || null,
 });
@@ -62,6 +78,12 @@ function applyFields(u, body) {
   if (body.shortName !== undefined) u.shortName = clean(body.shortName, 30);
   if (body.city !== undefined) u.city = clean(body.city, 80);
   if (body.aliases !== undefined) u.aliases = cleanAliases(body.aliases);
+  if (body.country !== undefined) {
+    const c = clean(body.country, 60).toUpperCase();
+    if (c && !/^[A-Z]{2}$/.test(c)) throw Object.assign(new Error("Country must be a 2-letter code like IT (blank = Pakistan)"), { status: 400, code: "COUNTRY_INVALID" });
+    u.country = c === "PK" ? "" : c;
+  }
+  if (body.officialDomains !== undefined) u.officialDomains = cleanDomains(body.officialDomains);
 }
 const load = async (id) => {
   if (!isId(id)) throw Object.assign(new Error("University not found"), { status: 404, code: "NOT_FOUND" });
@@ -77,11 +99,21 @@ router.get("/", handle(async (req, res) => {
   if (status === "unmatched") filter.$or = [{ status: { $exists: false } }, { status: null }];
   else if (["approved", "pending", "hidden"].includes(status)) filter.status = status;
   if (req.query.city) filter.city = String(req.query.city).slice(0, 80);
+  const country = String(req.query.country || "").toUpperCase().slice(0, 2);
+  if (country === "PK") {
+    if (filter.$or) { filter.$and = [{ $or: filter.$or }, unis.LOCAL]; delete filter.$or; } else Object.assign(filter, unis.LOCAL);
+  } else if (/^[A-Z]{2}$/.test(country)) filter.country = country;
   let list = await University.find(filter).lean();
   if (q) list = list.filter((u) => [u.name, u.shortName, ...(u.aliases || [])].some((x) => unis.keyOf(x).includes(q)) || unis.keyOf(u.city).startsWith(q));
   const counts = await unis.countsFor(list.map((u) => u._id));
   const order = { unmatched: 0, approved: 1, pending: 2, hidden: 3 };
   ok(req, res, list.map((u) => row(u, counts)).sort((a, b) => order[a.status] - order[b.status] || b.students - a.students || a.name.localeCompare(b.name)));
+}));
+
+router.get("/countries", handle(async (req, res) => {
+  const m = new Map();
+  for (const u of await University.find({}).select("country").lean()) { const c = u.country || "PK"; m.set(c, (m.get(c) || 0) + 1); }
+  ok(req, res, [...m].map(([code, count]) => ({ code, count })).sort((a, b) => (a.code === "PK" ? -1 : b.code === "PK" ? 1 : a.code.localeCompare(b.code))));
 }));
 
 router.get("/cities", handle(async (req, res) => ok(req, res, [...new Set((await University.find({ city: { $ne: "" } }).select("city").lean()).map((u) => u.city))].sort())));
@@ -187,6 +219,7 @@ router.post("/unmatched/:id/add", handle(async (req, res) => {
 require("../middleware/adminAccess").applyPermissions(router, {
   "GET /": "universities.manage",
   "GET /cities": "universities.manage",
+  "GET /countries": "universities.manage",
   "POST /": "universities.manage",
   "PATCH /:id": "universities.manage",
   "POST /:id/hide": "universities.manage",

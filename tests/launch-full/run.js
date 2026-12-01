@@ -15,7 +15,8 @@ const S = oid();
 fake.seed(coll("User"), [user(S, "student", "Sara Example")]);
 
 const RESUME_FIX = ["resumeV2", "resumeCoach", "resumeSpeak", "resumeTemplatesV2", "resumeFeedback", "resumeFinish", "resumeVerified", "resumeOutcomeStats", "resumeWriter"];
-const KEEP_OFF = ["launchLinks", "resumePublicPage", "confessionShare", "confessionsVoting", "accountStatusEnforce", "socketTokenRequired", "adminRbacEnforce", "adminSessionsV1", "referralVerifyGate"];
+const KEEP_OFF = ["launchLinks", "resumePublicPage", "confessionShare", "confessionsVoting", "accountStatusEnforce", "socketTokenRequired", "adminRbacEnforce", "adminSessionsV1", "referralVerifyGate",
+  "admissionsV1"]; // feat/admissions: off until the owner turns it on (not part of the launch switch)
 
 (async () => {
   F.setBuiltInDefaults(true); // production: role defaults with no row are on (opt-in switches excepted)
