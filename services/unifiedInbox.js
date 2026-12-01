@@ -17,8 +17,9 @@ const BELL_TAB = {
   System: "system", Welcome: "system", Security: "system", Alert: "system", Reminder: "system", Update: "system",
 };
 const bellTab = (type) => BELL_TAB[type] || "system";
-// chat messages have their own badge and screen (as in the app's social list today)
-const SOCIAL_EXCLUDED = ["message"];
+// chat messages have their own badge and screen (as in the app's social list today); followed-confession replies
+// (fix/social-notifications) are listed on the Social screen only, so this inbox stays as it was
+const SOCIAL_EXCLUDED = ["message", "confession_reply"];
 
 const isReadBy = (doc, uid) => Array.isArray(doc.readBy) && doc.readBy.some((id) => String(id) === String(uid));
 const firstName = (name) => String(name || "").trim().split(/\s+/)[0] || null;
