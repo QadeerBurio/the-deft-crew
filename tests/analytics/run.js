@@ -226,7 +226,10 @@ const check = (name, ok, detail = "") => { results.push(!!ok); console.log(`${ok
   check("approvals: 3 approved versions in range (2 students); the old one not", rsc.approvals === 3 && rsc.studentsApproved === 2);
   check("applications sent with a tailored version: 2 in range", rsc.applicationsWithTailoredVersion === 2);
   check("factual check: 2 of 6 suggestions blocked (33.3%), 1 needs confirmation; the old draft not counted", rsc.suggestions === 6 && rsc.factualCheckRejections === 2 && rsc.factualCheckRejectionPct === 33.3 && rsc.needsConfirmation === 1);
-  check("time to draft from completed requests only: p50 20 s, p95 120 s (the failed one isn't a time)", rsc.timeToDraftSeconds.p50 === 20 && rsc.timeToDraftSeconds.p95 === 120 && rsc.timeToDraftSeconds.count === 4, JSON.stringify(rsc.timeToDraftSeconds));
+  // fix/loyalty-visits-test-dates: the seeded jobs read the clock twice, so a busy machine adds a millisecond or two
+  // (it failed once at 20.001 s); within half a second is the same figure
+  const near = (v, want) => typeof v === "number" && Math.abs(v - want) < 0.5;
+  check("time to draft from completed requests only: p50 20 s, p95 120 s (the failed one isn't a time)", near(rsc.timeToDraftSeconds.p50, 20) && near(rsc.timeToDraftSeconds.p95, 120) && rsc.timeToDraftSeconds.count === 4, JSON.stringify(rsc.timeToDraftSeconds));
   check("every figure says what it counts", ["tailoringStarted", "approvals", "applicationsWithTailoredVersion", "factualCheckRejections", "timeToDraftSeconds"].every((k) => rsc.definitions[k]));
   const { percentile } = reqS("./services/analytics/businessAnalytics");
   check("percentile (nearest rank): empty → null; one value; 1..100 → p50 50, p95 95", percentile([], 50) === null && percentile([7], 95) === 7 && percentile(Array.from({ length: 100 }, (_, i) => i + 1), 50) === 50 && percentile(Array.from({ length: 100 }, (_, i) => i + 1), 95) === 95);

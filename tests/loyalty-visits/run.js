@@ -11,6 +11,22 @@ const fs = require("fs");
 const http = require("http");
 const Module = require("module");
 
+// fix/loyalty-visits-test-dates: the test's clock starts at a fixed Karachi mid-month day (15 Jun 2026, 12:00 PKT)
+// and keeps ticking from there, so "this month" never depends on today's date (it failed on the 1st of a month, when
+// visits a few days back fell in the month before). Every `new Date()` / `Date.now()` here and in the server code is
+// shifted the same way; dates built from a value are unchanged, and `instanceof Date` still holds for every date.
+{
+  const RealDate = Date;
+  const offset = RealDate.UTC(2026, 5, 15, 7, 0, 0) - RealDate.now();
+  class PinnedDate extends RealDate {
+    constructor(...args) { if (args.length === 0) super(RealDate.now() + offset); else super(...args); }
+    static now() { return RealDate.now() + offset; }
+    static [Symbol.hasInstance](x) { return x instanceof RealDate; }
+  }
+  Object.defineProperty(PinnedDate, "name", { value: "Date" }); // mongoose knows schema types by name
+  global.Date = PinnedDate;
+}
+
 const SERVER = path.resolve(process.argv[2] || path.join(__dirname, "..", ".."));
 const reqS = Module.createRequire(path.join(SERVER, "server.js"));
 process.env.JWT_SECRET = "test-only";
