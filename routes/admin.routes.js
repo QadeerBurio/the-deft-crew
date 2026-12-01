@@ -626,18 +626,23 @@ router.post("/exchange/bulk-import", auth, isAdmin, bulkUploadMulter.single("fil
 
     const formatDate = (val) => {
       if (!val) return '';
-      try {
-        const date = new Date(val);
-        if (!isNaN(date.getTime())) {
-          return date.toISOString().split('T')[0];
+
+      if (/^\d{5,7}(?:\.\d+)?$/.test(val)) {
+        const parsed = XLSX.SSF.parse_date_code(Number(val), {
+          date1904: workbook.Workbook?.WBProps?.date1904,
+        });
+        if (parsed) {
+          const year = String(parsed.y).padStart(4, '0');
+          const month = String(parsed.m).padStart(2, '0');
+          const day = String(parsed.d).padStart(2, '0');
+          return `${year}-${month}-${day}`;
         }
-        return String(val);
-      } catch {
-        return String(val);
       }
+
+      const date = new Date(val);
+      return Number.isNaN(date.getTime()) ? val : date.toISOString().slice(0, 10);
     };
 
-    const todayStr = new Date().toISOString().split('T')[0];
     let createdCount = 0;
     let skippedCount = 0;
     const skippedRows = [];
@@ -682,7 +687,7 @@ router.post("/exchange/bulk-import", auth, isAdmin, bulkUploadMulter.single("fil
       const degree = detectDegree(getVal(row, 'Degree', 'Program Type', 'degree'));
 
       const rawAppStart = getVal(row, 'Application Start', 'Start Date', 'appStart', 'start_date');
-      const appStart = rawAppStart ? formatDate(rawAppStart) : todayStr;
+      const appStart = rawAppStart ? formatDate(rawAppStart) : 'TBA';
 
       const rawDeadline = getVal(row, 'Application Deadline', 'Deadline', 'deadline', 'end_date');
       const deadline = rawDeadline ? formatDate(rawDeadline) : 'TBA';

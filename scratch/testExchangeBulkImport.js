@@ -138,8 +138,7 @@ async function runTest() {
     // Verify Row 2 in DB (checking fallback defaults)
     const doc2 = await Exchange.findOne({ title: testRows[1]['Program Title'] });
     if (!doc2) throw new Error('Doc 2 not found in database');
-    const todayStr = new Date().toISOString().split('T')[0];
-    if (doc2.appStart !== todayStr) throw new Error(`Doc 2 appStart fallback failed. Expected ${todayStr}, got ${doc2.appStart}`);
+    if (doc2.appStart !== 'TBA') throw new Error(`Doc 2 appStart fallback failed. Expected TBA, got ${doc2.appStart}`);
     if (doc2.deadline !== 'TBA') throw new Error(`Doc 2 deadline fallback failed. Expected TBA, got ${doc2.deadline}`);
     if (doc2.duration !== '1 Year') throw new Error(`Doc 2 duration fallback failed. Expected 1 Year, got ${doc2.duration}`);
     console.log('  ✅ Row 2 fallback defaults verified successfully!');
