@@ -506,7 +506,7 @@ async function evaluateLevelsNow(userId) {
         kind: 'tier_unlocked',
         mood: 'hype',
         line: `you unlocked ${tier.label || tier.id}!`,
-        cta: { label: 'view rewards', route: 'Crew', params: { tierId: tier.id } },
+        cta: { label: 'view rewards', route: 'Points', params: { tierId: tier.id } }, // the app's crew screen (was 'Crew': no such screen)
         priority: 100,
         meta: { tierId: tier.id },
         createdAt: now,
@@ -523,7 +523,7 @@ async function evaluateLevelsNow(userId) {
               discount: tier.discount?.pct || 0,
             },
             {
-              route: 'Crew',
+              route: 'Points', // (was 'Crew')
               params: { tierId: tier.id },
               tierId: tier.id,
             }
