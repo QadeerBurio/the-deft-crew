@@ -1185,46 +1185,39 @@ router.get("/brand-stats", auth, async (req, res) => {
         .json({ success: false, message: "Only brands can view this" });
     }
 
-    const promoCodes = await PromoCode.find({ brand: brandId });
-    const offers = await Offer.find({ brand: brandId });
-
-    const totalCodes = promoCodes.length;
-    const activeCodes = promoCodes.filter((p) => p.status === "active").length;
-    const usedCodes = promoCodes.filter((p) => p.status === "used").length;
-    const expiredCodes = promoCodes.filter(
-      (p) => p.status === "expired"
-    ).length;
-
-    let totalSavings = 0;
-    let totalRedemptions = 0;
-
-    offers.forEach((offer) => {
-      live(offer.redemptions).forEach((r) => {
-        totalSavings += r.savedAmount || 0;
-        totalRedemptions += 1;
-      });
-    });
+    // the code counts are this endpoint's own; every money / redemption total comes from services/brandSales.js, the
+    // same rows as the brand dashboard (GET /api/offers/brand/:brandId/redemptions): reversed store orders, test
+    // accounts and promo codes a redemption already counts are handled there once. ?from= / ?to= (ISO) narrow it.
+    const day = (v) => { const d = v ? new Date(String(v)) : null; return d && Number.isFinite(d.getTime()) ? d : null; };
+    const from = day(req.query.from);
+    const to = day(req.query.to);
+    const brandSales = require("../services/brandSales");
+    const [promoCodes, totalOffers, rows] = await Promise.all([
+      PromoCode.find({ brand: brandId }).select("status").lean(),
+      Offer.countDocuments({ brand: brandId }),
+      brandSales.salesRows({ brandIds: [brandId], from, to }),
+    ]);
+    const f = brandSales.figures(rows);
 
     res.json({
       success: true,
       stats: {
-        totalCodes,
-        activeCodes,
-        usedCodes,
-        expiredCodes,
-        totalSavings,
-        totalRedemptions,
-        totalOffers: offers.length,
+        totalCodes: promoCodes.length,
+        activeCodes: promoCodes.filter((p) => p.status === "active").length,
+        usedCodes: promoCodes.filter((p) => p.status === "used").length,
+        expiredCodes: promoCodes.filter((p) => p.status === "expired").length,
+        totalOffers,
+        // from brandSales (the dashboard's numbers)
+        totalSavings: f.totalSaved,
+        totalRedemptions: f.totalRedemptions,
+        totalRevenue: f.totalRevenue,
+        totalBill: f.totalBill,
       },
-      recentRedemptions: offers
-        .flatMap((offer) =>
-          live(offer.redemptions).map((r) => ({
-            ...r.toObject(),
-            offerTitle: offer.title,
-          }))
-        )
-        .sort((a, b) => new Date(b.redeemedAt) - new Date(a.redeemedAt))
-        .slice(0, 10),
+      recentRedemptions: rows
+        .slice()
+        .sort((a, b) => new Date(b.at) - new Date(a.at))
+        .slice(0, 10)
+        .map((r) => ({ offerTitle: r.offerTitle, redeemedAt: r.at, billAmount: r.bill, savedAmount: r.saved, promoCode: r.promoCode, redemptionType: r.redemptionType, externalOrderId: r.externalOrderId || null })),
     });
   } catch (err) {
     console.error("Error fetching brand stats:", err);

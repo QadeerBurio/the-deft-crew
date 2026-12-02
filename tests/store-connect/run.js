@@ -308,7 +308,15 @@ const ONE_TIME = /\/(custom\/start|custom\/rotate|woocommerce\/plugin)$/;
   const cuOfferView = (claimed.json?.offers || claimed.json || []).find?.((o) => String(o._id) === String(ids.oCU));
   check("…and so does the claimed-offer view (its redemptions and today's count)", cuOfferView && cuOfferView.redemptions.length === 1 && cuOfferView.redemptionsToday === 1, JSON.stringify(cuOfferView && { n: cuOfferView.redemptions.length, today: cuOfferView.redemptionsToday }));
   stats = await call("GET", "/api/promo-codes/brand-stats", { tok: T.CU });
+
   check("brand stats: one redemption fewer", stats.json?.stats?.totalRedemptions === statsBefore - 1, `${statsBefore} → ${stats.json?.stats?.totalRedemptions}`);
+  const dash = await call("GET", `/api/offers/brand/${ids.CU}/redemptions`, { tok: T.CU });
+  const bs = stats.json?.stats || {}, ds = dash.json?.stats || {};
+  check("brand-stats totals = the dashboard's (brandSales) for the same brand: redemptions, savings, revenue, bill", dash.status === 200 && bs.totalRedemptions === ds.totalRedemptions && bs.totalSavings === ds.totalSaved && bs.totalRevenue === ds.totalRevenue && bs.totalBill === ds.totalBill && bs.totalRedemptions > 0, JSON.stringify({ bs, ds }));
+  const fromIso = new Date(Date.now() - 60000).toISOString(), toIso = new Date(Date.now() + 60000).toISOString();
+  const ranged = await call("GET", `/api/promo-codes/brand-stats?from=${fromIso}&to=${toIso}`, { tok: T.CU });
+  const fig = brandSales.figures(await brandSales.salesRows({ brandIds: [ids.CU], from: new Date(fromIso), to: new Date(toIso) }));
+  check("…and for a date range (= brandSales for that range)", ranged.json?.stats?.totalRedemptions === fig.totalRedemptions && ranged.json.stats.totalSavings === fig.totalSaved && ranged.json.stats.totalRevenue === fig.totalRevenue, JSON.stringify({ r: ranged.json?.stats, fig }));
   check("the reversed redemption itself is kept (history)", offerDoc(ids.oCU).redemptions.some((x) => x.externalOrderId === "rv-1" && x.reversedAt));
 
   console.log("── WooCommerce (REST keys): code creation, retry, pipeline");
