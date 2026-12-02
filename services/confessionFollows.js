@@ -8,6 +8,8 @@
 //   setFollow(userId, confessionId, on, { author })   → { following }
 //   followingSet(userId, confessionIds)               → Set of followed ids (on)
 //   notifyReply({ confessionId, commenterId })        → { sent }   (call only for a live reply)
+//   notifyReplyLater(args)                            the same, after the response (setImmediate), tracked in-flight
+//   settle()                                          resolves when every reply push started so far is done (tests)
 const ConfessionFollow = require("../models/ConfessionFollow");
 
 const THROTTLE = 30 * 60 * 1000;
@@ -85,4 +87,17 @@ async function notifyReply({ confessionId, commenterId, send }) {
   return { sent };
 }
 
-module.exports = { setFollow, followingSet, notifyReply, THROTTLE };
+// reply pushes run after the response; each one is registered the moment it is scheduled, so settle() can wait for
+// exactly the ones started so far (no fixed sleeps in tests)
+const inflight = new Set();
+function notifyReplyLater(args) {
+  const p = new Promise((resolve) => setImmediate(resolve))
+    .then(() => notifyReply(args))
+    .catch((e) => console.warn("[confession-follow] reply push failed:", e.message));
+  inflight.add(p);
+  p.finally(() => inflight.delete(p));
+  return p;
+}
+const settle = () => Promise.all([...inflight]);
+
+module.exports = { setFollow, followingSet, notifyReply, notifyReplyLater, settle, THROTTLE };

@@ -300,7 +300,7 @@ async function reverseOrder(conn, event, now = new Date()) {
     await offer.save();
     codes.push(promo.code);
     try {
-      await require("./loyalty").reverseRedemption({ redemptionId: String(red._id), reason: "store order cancelled or refunded", actor: null });
+      await require("./loyalty").reverseRedemption({ redemptionId: String(red._id), reason: "store order cancelled or refunded", actor: null, source: "store" });
     } catch (e) {
       if (!["NOT_CREDITED", "NOT_COUNTED"].includes(e?.code)) console.error(`[store orders] loyalty reversal failed: ${e.message}`);
     }

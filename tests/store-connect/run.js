@@ -111,13 +111,14 @@ app.use("/api/brand/store", reqS("./routes/brandStore.routes"));
 app.use("/api/webhooks/woocommerce", reqS("./routes/storeWebhook.routes"));
 app.use("/api/v1/store", reqS("./routes/storeApi.routes"));
 app.use("/api/promo-codes", reqS("./routes/promoCode.routes"));
+app.use("/api/offers", reqS("./routes/offer.routes")); // fix/store-reversals: the student's lists and caps
 app.use("/api/shopify-app", reqS("./routes/shopifyApp.routes"));
 app.use("/api/admin/store-connections", reqS("./routes/adminStoreConnections.routes"));
 
 // ---------- seed ----------
 const oid = () => new mongoose.Types.ObjectId();
 const ids = {};
-for (const k of ["SH", "WO", "CU", "PL", "LG", "X", "S", "S2", "S3", "admin", "L2", "L3", "oL2", "oSH", "oWO", "oCU", "oPL", "oLG", "oX"]) ids[k] = oid();
+for (const k of ["SH", "WO", "CU", "PL", "LG", "X", "S", "S2", "S3", "S4", "admin", "L2", "L3", "oL2", "oSH", "oWO", "oCU", "oPL", "oLG", "oX"]) ids[k] = oid();
 const user = (id, role, name, extra = {}) => ({ _id: id, name, email: `${name}@test.local`, password: "$2a$04$seedhashseedhashseedhashseedhashseedhashseedhashseedha", role, status: "Verified", accountStatus: "active", brandApprovalStatus: role === "brand" ? "approved" : undefined, createdAt: new Date(), updatedAt: new Date(), ...extra });
 fake.seed("users", [
   user(ids.SH, "brand", "shopbrand", { brandName: "Shoply" }),
@@ -131,9 +132,10 @@ fake.seed("users", [
   user(ids.S, "student", "sana"),
   user(ids.S2, "student", "sara"),
   user(ids.S3, "student", "sadia"),
+  user(ids.S4, "student", "sobia"),
   user(ids.admin, "admin", "admin"),
 ]);
-const offer = (id, brand, extra = {}) => ({ _id: id, brand, title: `deal ${String(brand).slice(-4)}`, discountPercentage: 20, category: "Cafe & Coffee", isOnline: true, isInStore: false, claimedBy: [ids.S, ids.S2, ids.S3], redemptions: [], promoCodesGenerated: [], createdAt: new Date(), updatedAt: new Date(), ...extra });
+const offer = (id, brand, extra = {}) => ({ _id: id, brand, title: `deal ${String(brand).slice(-4)}`, discountPercentage: 20, category: "Cafe & Coffee", isOnline: true, isInStore: false, claimedBy: [ids.S, ids.S2, ids.S3, ids.S4], redemptions: [], promoCodesGenerated: [], createdAt: new Date(), updatedAt: new Date(), ...extra });
 fake.seed("offers", [offer(ids.oSH, ids.SH), offer(ids.oWO, ids.WO), offer(ids.oCU, ids.CU), offer(ids.oPL, ids.PL), offer(ids.oLG, ids.LG), offer(ids.oX, ids.X), offer(ids.oL2, ids.L2)]);
 process.env.FLAG_STORE_CONNECT_V1 = `ids:${[ids.SH, ids.WO, ids.CU, ids.PL, ids.L2, ids.L3].join(",")}`;
 process.env.FLAG_STORE_CONNECT_WOO_PLUGIN = `ids:${ids.PL}`; // the plugin path has its own flag
@@ -180,7 +182,7 @@ const ONE_TIME = /\/(custom\/start|custom\/rotate|woocommerce\/plugin)$/;
 
 (async () => {
   const server = app.listen(0); PORT = server.address().port;
-  const T = { SH: token("SH", "brand"), WO: token("WO", "brand"), CU: token("CU", "brand"), PL: token("PL", "brand"), X: token("X", "brand"), S: token("S", "student"), S2: token("S2", "student"), S3: token("S3", "student"), A: token("admin", "admin") };
+  const T = { SH: token("SH", "brand"), WO: token("WO", "brand"), CU: token("CU", "brand"), PL: token("PL", "brand"), X: token("X", "brand"), S: token("S", "student"), S2: token("S2", "student"), S3: token("S3", "student"), S4: token("S4", "student"), A: token("admin", "admin") };
   const genCode = async (tok, offerId) => call("POST", "/api/promo-codes/generate", { tok, body: { offerId: String(offerId) } });
 
   console.log("── units");
@@ -279,6 +281,35 @@ const ONE_TIME = /\/(custom\/start|custom\/rotate|woocommerce\/plugin)$/;
   check("custom COD: status paid → not counted yet (waiting), the code held for 7 days", r.json?.outcome === "waiting" && promoByCode(cuCod).status === "active" && promoByCode(cuCod).storeClaim?.cod === true, r.text);
   r = await signed("POST", "/api/v1/store/orders", { key: cuK, secret: cuS2, body: { orderId: "cod-1", codes: [{ code: cuCod, discount: 200 }], total: 800, subtotal: 1000, paymentMethod: "cod", status: "completed" } });
   check("custom COD: status completed → counted (bill 1000, saved 200)", r.json?.outcome === "counted" && offerDoc(ids.oCU).redemptions.some((x) => x.promoCode === cuCod && x.billAmount === 1000 && x.savedAmount === 200), r.text);
+
+  console.log("── fix/store-reversals: a refunded order frees the cap, leaves the student's lists and the brand's stats");
+  const s4a = (await genCode(T.S4, ids.oCU)).json?.promoCode?.code;
+  await signed("POST", "/api/v1/store/orders", { key: cuK, secret: cuS2, body: { orderId: "rv-1", codes: [{ code: s4a, discount: 100 }], total: 400, subtotal: 500, status: "paid" } });
+  const s4b = (await genCode(T.S4, ids.oCU)).json?.promoCode?.code;
+  await signed("POST", "/api/v1/store/orders", { key: cuK, secret: cuS2, body: { orderId: "rv-2", codes: [{ code: s4b, discount: 100 }], total: 400, subtotal: 500, status: "paid" } });
+  r = await genCode(T.S4, ids.oCU);
+  check("two counted orders today → a third code is refused (the 2-a-day / 2-in-total cap)", r.status === 400 && /2 times/.test(r.json?.message), r.text);
+  // a loyalty visit the first order earned (as services/loyalty.js credits it), to see the reversal's source
+  const rv1 = offerDoc(ids.oCU).redemptions.find((x) => x.externalOrderId === "rv-1");
+  fake.seed("loyaltyledgers", [{ _id: oid(), program: oid(), programVersion: 1, brand: ids.CU, student: ids.S4, type: "CREDIT", visitsDelta: 1, redemptionId: rv1._id, offer: ids.oCU, source: "store-api", idempotencyKey: `credit:${rv1._id}`, effectiveAt: new Date(), createdAt: new Date() }]);
+  let mine = await call("GET", "/api/offers/my-redemptions", { tok: T.S4 });
+  const mineBefore = (mine.json?.redemptions || []).length;
+  let stats = await call("GET", "/api/promo-codes/brand-stats", { tok: T.CU });
+  const statsBefore = stats.json?.stats?.totalRedemptions;
+  r = await signed("POST", "/api/v1/store/orders", { key: cuK, secret: cuS2, body: { orderId: "rv-1", codes: [{ code: s4a, discount: 100 }], total: 400, subtotal: 500, status: "refunded" } });
+  check("the first order refunded → reversed", r.json?.outcome === "reversed", r.text);
+  const rev = rows("loyaltyledgers", (x) => x.type === "REVERSAL" && same(x.redemptionId, rv1._id))[0];
+  check("its loyalty visit is reversed with source 'store' (not 'admin')", rev?.source === "store" && rev.visitsDelta === -1, JSON.stringify(rev));
+  r = await genCode(T.S4, ids.oCU);
+  check("…which frees the student's cap: a new code is issued", r.status === 200 && r.json?.promoCode?.code, r.text);
+  mine = await call("GET", "/api/offers/my-redemptions", { tok: T.S4 });
+  check("the student's redemption list leaves the refunded one out", (mine.json?.redemptions || []).length === mineBefore - 1 && !(mine.json.redemptions || []).some((x) => x.redemptionId === String(rv1._id)), `${mineBefore} → ${mine.text}`);
+  const claimed = await call("GET", "/api/offers/claimed", { tok: T.S4 });
+  const cuOfferView = (claimed.json?.offers || claimed.json || []).find?.((o) => String(o._id) === String(ids.oCU));
+  check("…and so does the claimed-offer view (its redemptions and today's count)", cuOfferView && cuOfferView.redemptions.length === 1 && cuOfferView.redemptionsToday === 1, JSON.stringify(cuOfferView && { n: cuOfferView.redemptions.length, today: cuOfferView.redemptionsToday }));
+  stats = await call("GET", "/api/promo-codes/brand-stats", { tok: T.CU });
+  check("brand stats: one redemption fewer", stats.json?.stats?.totalRedemptions === statsBefore - 1, `${statsBefore} → ${stats.json?.stats?.totalRedemptions}`);
+  check("the reversed redemption itself is kept (history)", offerDoc(ids.oCU).redemptions.some((x) => x.externalOrderId === "rv-1" && x.reversedAt));
 
   console.log("── WooCommerce (REST keys): code creation, retry, pipeline");
   r = await call("POST", "/api/brand/store/woocommerce/manual", { tok: T.WO, body: { storeUrl: "https://woo.example", consumerKey: KEY, consumerSecret: SEC } });

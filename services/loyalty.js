@@ -609,8 +609,11 @@ async function creditSafe(redemptionId, opts) {
   }
 }
 
-// ---------- reversal (refund / void / fraud), admin ----------
-async function reverseRedemption({ redemptionId, reason, actor }) {
+// ---------- reversal (refund / void / fraud): an admin, or a store order refunded after it counted ----------
+// source: "admin" (default, the admin route) or "store" (services/storeOrders.js reverseOrder)
+const REVERSAL_SOURCES = new Set(["admin", "store"]);
+async function reverseRedemption({ redemptionId, reason, actor, source = "admin" }) {
+  if (!REVERSAL_SOURCES.has(source)) throw new LoyaltyError(400, "INVALID_SOURCE", "Unknown reversal source");
   const why = String(reason || "").trim();
   if (why.length < 5) throw new LoyaltyError(400, "REASON_REQUIRED", "Give a reason (at least 5 characters)");
   if (!isId(redemptionId)) throw new LoyaltyError(400, "INVALID_ID", "Invalid redemption id");
@@ -629,7 +632,7 @@ async function reverseRedemption({ redemptionId, reason, actor }) {
         visitsDelta: -credit.visitsDelta,
         redemptionId: credit.redemptionId,
         offer: credit.offer,
-        source: "admin",
+        source,
         reason: why.slice(0, 500),
         reverses: credit._id,
         actor: isId(actor) ? actor : null,

@@ -72,6 +72,9 @@ const condOk = (val, cond) => {
 const evalExpr = (e, doc) => {
   if (typeof e === "string" && e.startsWith("$")) return at(doc, e.slice(1));
   if (e == null || typeof e !== "object" || isOid(e)) return e;
+  // (as tests/perf-server: my-total-savings leaves reversed store orders out with $cond / $ifNull)
+  if ("$cond" in e) return evalExpr(e.$cond[0], doc) ? evalExpr(e.$cond[1], doc) : evalExpr(e.$cond[2], doc);
+  if ("$ifNull" in e) { const v = evalExpr(e.$ifNull[0], doc); return v == null ? evalExpr(e.$ifNull[1], doc) : v; }
   const out = {}; for (const [k, v] of Object.entries(e)) out[k] = evalExpr(v, doc); return out;
 };
 const P = Object.getPrototypeOf(mongoose.connection.collection("__agg_probe"));

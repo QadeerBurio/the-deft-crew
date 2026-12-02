@@ -10,6 +10,7 @@ const { recordSafe } = require("../services/domainEvents");
 const loyalty = require("../services/loyalty");
 const auth = require("../middleware/auth.middleware");
 const storeCodes = require("../services/storeCodes");
+const { live } = require("../utils/liveRedemptions"); // reversed store orders aren't redemptions (fix/store-reversals)
 const BrandStoreConnection = require("../models/BrandStoreConnection");
 const wooStore = require("../services/wooStore");
 
@@ -122,7 +123,7 @@ router.post("/generate", auth, async (req, res) => {
     // Daily redemption cap (2 per day per student per offer)
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    const todayRedemptions = (offer.redemptions || []).filter((r) => {
+    const todayRedemptions = live(offer.redemptions).filter((r) => {
       const d = new Date(r.redeemedAt);
       d.setHours(0, 0, 0, 0);
       return (
@@ -140,7 +141,7 @@ router.post("/generate", auth, async (req, res) => {
     }
 
     // Lifetime cap (2 total per student per offer)
-    const totalRedemptions = (offer.redemptions || []).filter(
+    const totalRedemptions = live(offer.redemptions).filter(
       (r) => r.student?.toString() === studentId
     );
     if (totalRedemptions.length >= 2) {
@@ -388,7 +389,7 @@ router.post("/verify", auth, async (req, res) => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const todayRedemptions = (offer.redemptions || []).filter((r) => {
+    const todayRedemptions = live(offer.redemptions).filter((r) => {
       const d = new Date(r.redeemedAt);
       d.setHours(0, 0, 0, 0);
       return (
@@ -661,7 +662,9 @@ router.post("/cancel/:codeId", auth, async (req, res) => {
 // ============================================================
 // GET PROMO CODE DETAILS
 // ============================================================
-router.get("/:code", auth, async (req, res) => {
+router.get("/:code", auth, async (req, res, next) => {
+  // GET /brand-stats is registered further down: without this it never ran (fix/store-reversals)
+  if (req.params.code === "brand-stats") return next();
   try {
     const { code } = req.params;
     const userId = req.userId;
@@ -911,7 +914,7 @@ router.post("/brand-verify", auth, async (req, res) => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
-    const todayRedemptions = (offer.redemptions || []).filter((r) => {
+    const todayRedemptions = live(offer.redemptions).filter((r) => {
       const d = new Date(r.redeemedAt);
       d.setHours(0, 0, 0, 0);
       return (
@@ -1196,7 +1199,7 @@ router.get("/brand-stats", auth, async (req, res) => {
     let totalRedemptions = 0;
 
     offers.forEach((offer) => {
-      (offer.redemptions || []).forEach((r) => {
+      live(offer.redemptions).forEach((r) => {
         totalSavings += r.savedAmount || 0;
         totalRedemptions += 1;
       });
@@ -1215,7 +1218,7 @@ router.get("/brand-stats", auth, async (req, res) => {
       },
       recentRedemptions: offers
         .flatMap((offer) =>
-          (offer.redemptions || []).map((r) => ({
+          live(offer.redemptions).map((r) => ({
             ...r.toObject(),
             offerTitle: offer.title,
           }))

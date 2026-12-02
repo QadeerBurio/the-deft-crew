@@ -32,7 +32,8 @@ CC._setClientForTests({
   moderations: { create: async ({ input }) => { if (aiDown) throw new Error("down"); return { results: [{ flagged: false, categories: {} }] }; } },
   chat: { completions: { create: async () => { if (aiDown) throw new Error("down"); return { choices: [{ message: { content: JSON.stringify({ religion: false, politics: false, ethnic_or_sectarian: false, sexual_or_vulgar: false, threat: false, quote: "" }) } }] }; } } },
 });
-const pushes = [];
+const pushes = [];
+const follows = reqS("./services/confessionFollows");
 reqS("./utils/pushNotification").sendToUser = async (userId, title, body, data) => { pushes.push({ to: String(userId), title, body, data }); return { sent: true }; };
 const create = (tok, body) => call("POST", "/api/social/confessions/create", { tok, body });
 const feed = async (tok, q = "scope=all&sort=new") => { const r = await call("GET", `/api/social/confessions/feed?${q}`, { tok }); return Array.isArray(r.json) ? r.json : []; };
@@ -109,21 +110,21 @@ const allIds = Object.values(ids).filter((x) => x !== ids.N).join(",");
   fake.seed(coll("ConfessionFollow"), [{ _id: oid(), user: ids.N, confession: F, on: true, author: false, lastPushAt: null, createdAt: new Date() }]); // as if followed before the flag went off
   pushes.length = 0;
   r = await call("POST", `/api/social/confessions/comment/${F}`, { tok: T.B, body: { text: "a reply from bilal" } });
-  await tick(80);
+  await follows.settle(); // the reply pushes started by that request, done (no fixed sleep)
   check("a live reply → a push to the author", r.status === 200 && pushes.some((p) => p.to === String(ids.A)), JSON.stringify(pushes.map((p) => p.to)));
   const p0 = pushes.find((p) => p.to === String(ids.A));
   check("…never a name or any text: 'new reply on a confession you follow', the confession sound, opens the post", p0 && p0.title === "new reply on a confession you follow" && p0.body === "" && !/bilal|reply from|followed by/i.test(JSON.stringify(p0)) && p0.data.type === "confession_follow" && p0.data.soundKey === "tdc_push_confession" && p0.data.params.postId === String(F));
   check("…not to the one who replied, not with the confessions switch off (C), not without the flag (N)", !pushes.some((p) => [ids.B, ids.C, ids.N].map(String).includes(p.to)), JSON.stringify(pushes.map((p) => p.to)));
   pushes.length = 0;
   r = await call("POST", `/api/social/confessions/comment/${F}`, { tok: T.B, body: { text: "another reply" } });
-  await tick(80);
+  await follows.settle(); // the reply pushes started by that request, done (no fixed sleep)
   check("a second reply within 30 minutes → no second push", pushes.length === 0, JSON.stringify(pushes));
   rows("ConfessionFollow").forEach((x) => { x.lastPushAt = null; });
   r = await call("PUT", `/api/social/confessions/${F}/follow`, { tok: T.A, body: { on: false } });
   check("the author mutes it → following false", r.status === 200 && r.json.following === false);
   pushes.length = 0;
   r = await call("POST", `/api/social/confessions/comment/${F}`, { tok: T.B, body: { text: "after the mute" } });
-  await tick(80);
+  await follows.settle(); // the reply pushes started by that request, done (no fixed sleep)
   check("muted → no push", !pushes.some((p) => p.to === String(ids.A)));
   await call("PUT", `/api/social/confessions/${F}/follow`, { tok: T.A, body: { on: true } });
   rows("ConfessionFollow").forEach((x) => { x.lastPushAt = null; });
@@ -131,7 +132,7 @@ const allIds = Object.values(ids).filter((x) => x !== ids.N).join(",");
   aiDown = true;
   pushes.length = 0;
   r = await call("POST", `/api/social/confessions/comment/${F}`, { tok: T.B, body: { text: "held because the check is down" } });
-  await tick(80);
+  await follows.settle(); // the reply pushes started by that request, done (no fixed sleep)
   check("a held reply (check unavailable) → no push", r.json?.held === true && pushes.length === 0, `${r.text.slice(0, 100)} ${JSON.stringify(pushes)}`);
   aiDown = false;
   delete process.env.FLAG_CONFESSION_SAFETY;
