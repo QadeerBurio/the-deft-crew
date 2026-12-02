@@ -31,7 +31,7 @@ const ROUTES = {
   jobs:        { route: 'Career', params: {} },
   social:      { route: 'Social', params: { initialTab: 'Confession' } },
   events:      { route: 'Events', params: {} },
-  scholarship: { route: 'ExchangeScreen', params: {} },
+  scholarship: { route: 'Exchange', params: {} }, // the app's screen name (was 'ExchangeScreen')
   skillshare:  { route: 'Dashboard', params: {} },
   traveling:   { route: 'Travelling', params: {} },
 };
