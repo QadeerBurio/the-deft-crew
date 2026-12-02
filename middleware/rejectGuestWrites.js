@@ -19,7 +19,9 @@ const ALLOW = [
   ["POST", /^\/webhooks\/shopify\/confirm\/?$/i],
   ["POST", /^\/brand\/store\/woocommerce\/callback\/?$/i], // WooCommerce sends the store's keys here after the brand approves
   // the tdc Shopify app, server to server: each checks X-API-KEY (routes/shopifyApp.routes.js verifyApiKey)
-  ["POST", /^\/shopify-app\/(link-shop|link-shop\/start|discount|order-webhook)\/?$/i], // ("compliance" removed: no such route; the webhook is /webhooks/compliance, outside /api)
+  ["POST", /^\/shopify-app\/(link-shop|link-shop\/start|discount|order-webhook|uninstalled|compliance)\/?$/i], // (feat/store-connect: uninstalled and compliance, forwarded by the app)
+  // feat/store-connect: the signed order API (a custom website, the WooCommerce plugin): HMAC with the connection's secret
+  ["POST", /^\/v1\/store\/orders\/?$/i],
   // the app at launch, before sign-in: which build it is (no user data), and app-open style events (a no-op for guests)
   ["POST", /^\/app\/meta-build\/?$/i],
   // feat/app-growth: the first open of an install (anonymous: random install id, platform, app version; rate limited)

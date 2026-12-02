@@ -9,7 +9,7 @@ const Notification = require("../models/Notification");
 const { recordSafe } = require("../services/domainEvents");
 const loyalty = require("../services/loyalty");
 const auth = require("../middleware/auth.middleware");
-const axios = require("axios");
+const storeCodes = require("../services/storeCodes");
 const BrandStoreConnection = require("../models/BrandStoreConnection");
 const wooStore = require("../services/wooStore");
 
@@ -18,23 +18,23 @@ const wooStore = require("../services/wooStore");
 // it by hand ("show this code to <brand>").
 function onlineStoreOf(promo, brand, storeUrls) {
   const ext = promo.externalProvider;
-  const connected = ext === "woocommerce" || ext === "shopify";
+  const connected = ext === "woocommerce" || ext === "shopify" || ext === "custom";
   const brandId = String(brand?._id || brand || "");
   return {
-    platform: connected ? ext : brand?.platform === "woocommerce" || brand?.platform === "shopify" ? brand.platform : "none",
+    platform: connected ? ext : ["woocommerce", "shopify", "custom"].includes(brand?.platform) ? brand.platform : "none",
     storeUrl: connected ? storeUrls.get(`${ext}:${brandId}`) || "" : "",
     connected,
   };
 }
-// store addresses for a set of brands: "woocommerce:<id>" / "shopify:<id>" -> https URL
+// store addresses for a set of brands: "<platform>:<id>" -> URL (the connection; the older Shopify link as a fallback)
 async function storeUrlsFor(brands) {
   const map = new Map();
   const ids = brands.map((b) => b?._id).filter(Boolean);
-  for (const c of await BrandStoreConnection.find({ brand: { $in: ids }, status: "connected" }).select("brand storeUrl").lean()) {
-    map.set(`woocommerce:${c.brand}`, c.storeUrl);
-  }
   for (const b of brands) {
     if (b?.shopifyStoreUrl) map.set(`shopify:${b._id}`, `https://${String(b.shopifyStoreUrl).replace(/^https?:\/\//, "").replace(/\/$/, "")}`);
+  }
+  for (const c of await BrandStoreConnection.find({ brand: { $in: ids }, status: "connected" }).select("brand platform storeUrl shopDomain").lean()) {
+    map.set(`${c.platform || "woocommerce"}:${c.brand}`, c.storeUrl || (c.shopDomain ? `https://${c.shopDomain}` : ""));
   }
   return map;
 }
@@ -43,71 +43,6 @@ async function storeUrlsFor(brands) {
 // HELPERS
 // ============================================================
 
-// Normalize "https://x.myshopify.com/" → "x.myshopify.com"
-function normalizeShop(raw) {
-  return String(raw || "")
-    .replace(/^https?:\/\//i, "")
-    .replace(/\/$/, "")
-    .toLowerCase()
-    .trim();
-}
-
-// ============================================================
-// SHOPIFY — tell the Remix app to create the discount in the store
-// ============================================================
-async function createShopifyDiscountViaRemix(
-  brand,
-  code,
-  discountPercentage,
-  expiresAt
-) {
-  if (!brand.shopifyStoreUrl) {
-    return { success: false, reason: "not_configured" };
-  }
-
-  const shop = normalizeShop(brand.shopifyStoreUrl);
-  const url = `${process.env.SHOPIFY_APP_REMIX_URL}/api/internal/create-discount`;
-
-  try {
-    const response = await axios.post(
-      url,
-      {
-        shop,
-        code,
-        discountType: "percentage",
-        discountValue: discountPercentage,
-        expiresAt: expiresAt.toISOString(),
-      },
-      {
-        headers: {
-          "Content-Type": "application/json",
-          "X-API-KEY": process.env.SHOPIFY_APP_API_KEY,
-        },
-        timeout: 15000,
-      }
-    );
-
-    if (!response.data?.success) {
-      return {
-        success: false,
-        reason: response.data?.error || "shopify_error",
-      };
-    }
-
-    return {
-      success: true,
-      shopifyDiscountId: response.data.shopifyDiscountId,
-    };
-  } catch (err) {
-    const reason =
-      err.response?.data?.error || err.message || "shopify_request_failed";
-    console.error(
-      `[shopify] create-discount failed for ${shop}:`,
-      err.response?.data || err.message
-    );
-    return { success: false, reason };
-  }
-}
 
 // ============================================================
 // CACHE (Redis, with in-memory fallback)
@@ -267,60 +202,18 @@ router.post("/generate", auth, async (req, res) => {
       console.error("[loyalty] putting the reward into the code failed:", err.message); // the code works without it
     }
 
-    // ------- EXTERNAL PROVIDERS -------
+    // ------- THE BRAND'S CONNECTED STORE (feat/store-connect) -------
+    // Shopify, WooCommerce or a custom website: the code is created there (one retry). If the store still refuses
+    // it, the code is not issued: the student is asked to try again and the brand sees a warning in Store Connect.
     const brandUser = await User.findById(offer.brand._id).select("shopifyStoreUrl platform").lean();
-
-    // Shopify: tell Remix to create the discount
-    if (brandUser?.shopifyStoreUrl) {
-      const shopifyResult = await createShopifyDiscountViaRemix(
-        brandUser,
-        newPromoCode.code,
-        newPromoCode.discountPercentage,
-        newPromoCode.expiresAt
-      );
-
-      if (shopifyResult.success) {
-        newPromoCode.externalProvider = "shopify";
-        newPromoCode.externalDiscountId = shopifyResult.shopifyDiscountId;
-        await newPromoCode.save();
-      } else {
-        // Roll back — do NOT give the student a code that won't work
-        console.warn(
-          `[generate] Shopify discount failed: ${shopifyResult.reason}`
-        );
-        await PromoCode.findByIdAndDelete(newPromoCode._id);
-        await Offer.findByIdAndUpdate(offerId, {
-          $pull: { promoCodesGenerated: newPromoCode._id },
-        });
-        return res.status(502).json({
-          success: false,
-          message:
-            "Could not create the discount on the brand's Shopify store. Please try again later.",
-          reason: shopifyResult.reason,
-        });
-      }
-    }
-
-    // WooCommerce: a connected store gets a real single-use coupon. If the store fails, the code stays a
-    // tdc code the brand checks by hand (promo code verify) and the student is told to show it.
-    if (newPromoCode.externalProvider === "none") {
-      const store = await wooStore.connectedStore(offer.brand._id);
-      if (store) {
-        const wooResult = await wooStore.createCoupon(store, {
-          code: newPromoCode.code,
-          percent: newPromoCode.discountPercentage,
-          expiresAt: newPromoCode.expiresAt,
-          description: `tdc student discount: ${offer.title}`.slice(0, 200),
-        });
-        if (wooResult.success) {
-          newPromoCode.externalProvider = "woocommerce";
-          newPromoCode.externalDiscountId = wooResult.couponId;
-          await newPromoCode.save();
-        } else {
-          console.warn(`[generate] Woo coupon failed: ${wooResult.reason}`);
-          await BrandStoreConnection.updateOne({ _id: store._id }, { $set: { lastError: "A coupon couldn't be created on the store. Use \"test connection\".", lastCheckAt: new Date() } });
-        }
-      }
+    const stored = await storeCodes.createInStore(newPromoCode, { description: `tdc student discount: ${offer.title}`.slice(0, 200) });
+    if (!stored.ok) {
+      newPromoCode = null; // kept as a failed code for the brand's retry; not cleaned up below
+      return res.status(502).json({
+        success: false,
+        code: "STORE_CODE_FAILED",
+        message: `We couldn't create your code on ${brandDisplayName || "the brand"}'s store. Please try again in a few minutes.`,
+      });
     }
 
     // ------- CACHE -------

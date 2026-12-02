@@ -6,6 +6,7 @@
 //   a sale = an offer redemption (QR / in-store, promo confirm / verify, store orders: Shopify, WooCommerce)
 //          + a used promo code that NO redemption points to (older codes marked used before a redemption was written)
 //   A store-webhook order writes both a used promo code and a redemption (with promoCodeId): it counts once.
+//   A redemption marked reversed (a store order cancelled / refunded after it counted) is not a sale.
 //   bill = what the student was billed; saved = the discount (a promo's own %); paid = bill - saved
 //   Left out: test accounts only (students and brands; services/analytics/accountRules.js). Sales by deleted
 //   students are kept (they happened), without a name. User counts elsewhere still leave out deleted accounts.
@@ -32,6 +33,7 @@ function rowsFrom(offers = [], promos = [], archived = [], { from = null, to = n
     for (const r of o.redemptions || []) {
       if (r.promoCodeId) linkedIds.add(s(r.promoCodeId));
       if (r.promoCode) linkedCodes.add(`${s(o.brand?._id || o.brand)}:${s(r.promoCode).toUpperCase()}`);
+      if (r.reversedAt) continue; // a store order cancelled / refunded after it counted: not a sale (its code stays linked)
       if (!within(r.redeemedAt, from, to)) continue;
       const promo = r.promoCodeId ? promoById.get(s(r.promoCodeId)) : null;
       const online = !!(r.promoCodeId || r.promoCode || r.externalOrderId);

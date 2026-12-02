@@ -189,6 +189,7 @@ app.use("/webhooks", require("./routes/shopifyWebhooks"));
 app.use("/api", featureAccess.waitReady); // until admin feature access has loaded once (at most 5 s after start)
 app.use("/api", require("./middleware/rejectGuestWrites")); // signed-out callers can't write (an allowlist of public routes: login, sign-up, webhooks ...)
 app.use("/api/webhooks/woocommerce", require("./routes/storeWebhook.routes")); // connected WooCommerce stores
+app.use("/api/v1/store", require("./routes/storeApi.routes")); // feat/store-connect: the signed order API (custom websites, the WooCommerce plugin)
 app.use("/api/webhooks", require("./routes/webhook.routes"));
 
 // Now register all other routes
@@ -198,12 +199,13 @@ app.use("/api/universities", require("./routes/university.routes"));
 app.use("/api/admissions", require("./routes/admissions.routes")); // feat/admissions: the app's admissions tracker (flag admissionsV1; 404 otherwise)
 app.use("/api/offers", require("./routes/offer.routes"));
 app.use("/api/brands", require("./routes/brands.routes"));
-app.use("/api/brand/store", require("./routes/brandStore.routes")); // a brand's own online store (WooCommerce)
+app.use("/api/brand/store", require("./routes/brandStore.routes")); // a brand's own online store (WooCommerce; Store Connect: Shopify, custom, plugin)
 app.use("/api/notification", require("./routes/notification.routes"));
 app.use("/api/profile", require("./routes/profile.routes"));
 app.use("/api/admin/actions", require("./routes/adminActions.routes")); // the unified admin action log (read-only)
 app.use("/api/admin/universities", require("./routes/adminUniversities.routes")); // the shared university list (admin only, logged)
 app.use("/api/admin/admissions", require("./routes/adminAdmissions.routes")); // feat/admissions: admissions tracker (admin only, logged, review queue)
+app.use("/api/admin/store-connections", require("./routes/adminStoreConnections.routes")); // feat/store-connect: every brand's store connection (admin only)
 app.use("/api/admin/features", require("./routes/adminFeatures.routes")); // features per account (admin only, logged)
 app.use("/api/safety", require("./routes/safetyReports.routes").intake);
 app.use("/api/admin/safety-reports", require("./routes/safetyReports.routes").moderation);

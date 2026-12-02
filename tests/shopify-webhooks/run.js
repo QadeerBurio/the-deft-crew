@@ -129,7 +129,7 @@ function send(port, p, { raw, headers = {} }) {
   console.log("-- guest-write allowlist");
   const g = fs.readFileSync(path.join(SERVER, "middleware", "rejectGuestWrites.js"), "utf8");
   const line = (g.match(/\["POST", \/\^\\\/shopify-app[^\n]*/) || [""])[0];
-  check("the dead 'compliance' entry is gone; link-shop, link-shop/start, discount, order-webhook stay", line && !/order-webhook\|compliance/.test(line) && /link-shop\|link-shop\\\/start\|discount\|order-webhook\)/.test(line), line);
+  check("app routes allowed: link-shop, link-shop/start, discount, order-webhook, uninstalled, compliance (feat/store-connect: both now exist)", line && /link-shop\|link-shop\\\/start\|discount\|order-webhook\|uninstalled\|compliance\)/.test(line), line);
 
   console.warn = realWarn;
   console.log = realLog;

@@ -49,6 +49,13 @@ const wrap = (fn) => async (req, res) => {
 };
 const shopOf = (req) => String(req.get("X-Shopify-Shop-Domain") || "").trim().toLowerCase();
 
+// feat/store-connect: Shopify sends these to the tdc Shopify app (shopify.app.toml URIs are relative to the app's own
+// host), which forwards them to /api/shopify-app/*. These copies are kept until the logs show no hits, then deleted.
+router.use((req, res, next) => {
+  console.log(`[deprecated-shopify-webhook] hit ${req.method} ${req.path} topic=${req.get("X-Shopify-Topic") || "-"}`);
+  next();
+});
+
 router.post("/compliance", limit, signed, wrap(async (req, res) => {
   const topic = req.get("X-Shopify-Topic");
   const shop = shopOf(req);

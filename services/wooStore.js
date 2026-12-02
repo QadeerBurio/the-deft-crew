@@ -145,7 +145,7 @@ async function recheck(conn) {
 
 // remove the webhook from the store (best effort), forget the keys, brand back to "none"
 async function disconnect(conn) {
-  const full = await BrandStoreConnection.findById(conn._id).select("+keyEnc +secretEnc +webhookSecretEnc");
+  const full = await BrandStoreConnection.findById(conn._id).select("+keyEnc +secretEnc +webhookSecretEnc +apiSecretEnc");
   let webhookRemoved = false;
   if (full.keyEnc && full.secretEnc && box.hasKey()) {
     try {
@@ -165,6 +165,8 @@ async function disconnect(conn) {
   const wcKeyId = full.wcKeyId;
   full.wcKeyId = null;
   full.webhookId = null;
+  full.apiKey = undefined;
+  full.apiSecretEnc = "";
   await full.save();
   await User.updateOne({ _id: full.brand }, { $set: { platform: "none" } });
   return { conn: full, webhookRemoved, wcKeyId };
@@ -173,7 +175,8 @@ async function disconnect(conn) {
 // ---------- coupons and orders (used by promo codes and the order webhook) ----------
 async function connectedStore(brandId) {
   if (!configured()) return null;
-  return BrandStoreConnection.findOne({ brand: brandId, status: "connected" }).select("+keyEnc +secretEnc");
+  // REST keys only (the WordPress plugin path has none: the plugin checks codes with tdc instead)
+  return BrandStoreConnection.findOne({ brand: brandId, status: "connected", platform: "woocommerce", connectMethod: { $ne: "plugin" } }).select("+keyEnc +secretEnc");
 }
 
 // a single-use percentage coupon; { success, couponId } or { success: false, reason }
