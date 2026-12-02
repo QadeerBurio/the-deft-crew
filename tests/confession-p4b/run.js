@@ -32,7 +32,8 @@ CC._setClientForTests({
   moderations: { create: async ({ input }) => { if (aiDown) throw new Error("down"); return { results: [{ flagged: false, categories: {} }] }; } },
   chat: { completions: { create: async () => { if (aiDown) throw new Error("down"); return { choices: [{ message: { content: JSON.stringify({ religion: false, politics: false, ethnic_or_sectarian: false, sexual_or_vulgar: false, threat: false, quote: "" }) } }] }; } } },
 });
-const pushes = [];
+const pushes = [];
+
 const follows = reqS("./services/confessionFollows");
 reqS("./utils/pushNotification").sendToUser = async (userId, title, body, data) => { pushes.push({ to: String(userId), title, body, data }); return { sent: true }; };
 const create = (tok, body) => call("POST", "/api/social/confessions/create", { tok, body });
