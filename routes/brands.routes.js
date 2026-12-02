@@ -1,5 +1,6 @@
 // routes/brands.js - VERIFY THIS IS CORRECT
 const express = require("express");
+const { live } = require("../utils/liveRedemptions"); // reversed store orders aren't redemptions (fix/store-reversals)
 const Offer = require("../models/Offer");
 const mongoose = require("mongoose");
 const User = require("../models/User");
@@ -226,7 +227,7 @@ router.get("/stats", auth, async (req, res) => {
     const brands = await User.find({ role: "brand" }).select("_id").lean();
     const offers = await Offer.find({ brand: { $in: brands.map(b => b._id) } });
 
-    const allRedemptions = offers.flatMap(o => o.redemptions || []);
+    const allRedemptions = offers.flatMap(o => live(o.redemptions)); // reversed store orders aren't redemptions
 
     const stats = {
       totalBrands: brands.length,
@@ -357,7 +358,7 @@ router.get("/:brandId/offers/details", auth, async (req, res) => {
       activeOffers: offers.filter(o => o.isActive !== false).length,
       totalClaims: offers.reduce((sum, o) => sum + (o.claimedBy?.length || 0), 0),
       totalSavings: offers.reduce((sum, o) => sum + (o.totalSavings || 0), 0),
-      totalRedemptions: offers.reduce((sum, o) => sum + (o.redemptions?.length || 0), 0)
+      totalRedemptions: offers.reduce((sum, o) => sum + live(o.redemptions).length, 0)
     };
     
     res.json({

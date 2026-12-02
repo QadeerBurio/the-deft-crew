@@ -17,7 +17,7 @@ const loyaltyLedgerSchema = new mongoose.Schema({
   redemptionId: { type: mongoose.Schema.Types.ObjectId, required: true }, // Offer.redemptions[]._id
   offer: { type: mongoose.Schema.Types.ObjectId, ref: "Offer", default: null },
   branch: { type: mongoose.Schema.Types.ObjectId, ref: "Branch", default: null },
-  source: { type: String, default: "" }, // redeem-payment, promo-confirm, promo-verify, woo-webhook, ...
+  source: { type: String, default: "" }, // redeem-payment, promo-confirm, promo-verify, woo-webhook, ...; reversals: admin | store
   reason: { type: String, default: "" }, // why a credit didn't count, or why it was reversed
   visitNumber: { type: Number, default: null }, // this credit's visit number (counted credits only)
   tierName: { type: String, default: "" },

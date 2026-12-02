@@ -15,6 +15,7 @@ const auth = require("../middleware/auth.middleware");
 const Notification = require("../models/Notification");
 const Slider = require("../models/Slider");
 const router = express.Router();
+const { live } = require("../utils/liveRedemptions"); // reversed store orders aren't redemptions (fix/store-reversals)
 const { uploadOffer } = require("../config/cloudinary");
 
 // Shared cache (same instance as promoCode.routes.js, so clears reach both)
@@ -231,7 +232,7 @@ router.get("/claimed", auth, async (req, res) => {
       const today = new Date();
       today.setHours(0, 0, 0, 0);
       
-      const todayRedemptions = offer.redemptions?.filter(r => {
+      const todayRedemptions = live(offer.redemptions).filter(r => {
         const redeemDate = new Date(r.redeemedAt);
         redeemDate.setHours(0, 0, 0, 0);
         return r.student?.toString() === req.userId && redeemDate.getTime() === today.getTime();
@@ -242,7 +243,7 @@ router.get("/claimed", auth, async (req, res) => {
       return {
         ...offerFields,
         claimedBy: [String(req.userId)],
-        redemptions: (redemptions || []).filter((r) => r.student?.toString() === String(req.userId)),
+        redemptions: live(redemptions).filter((r) => r.student?.toString() === String(req.userId)),
         redemptionsToday: todayRedemptions.length,
         maxRedemptionsPerDay: 2,
         canRedeem: todayRedemptions.length < 2,
@@ -344,7 +345,7 @@ router.post('/redeem-payment', auth, async (req, res) => {
     const { dayKey } = require('../utils/karachiTime');
     const today = dayKey();
 
-    const todayRedemptions = offer.redemptions.filter((r) => {
+    const todayRedemptions = live(offer.redemptions).filter((r) => {
       const k = dayKey(new Date(r.redeemedAt));
       return r.student.toString() === userId && k === today;
     });
@@ -386,7 +387,7 @@ router.post('/redeem-payment', auth, async (req, res) => {
       throw err;
     }
 
-    const totalRedemptions = updated.redemptions.filter(
+    const totalRedemptions = live(updated.redemptions).filter(
       (r) => String(r.student) === String(userId)
     );
     if (totalRedemptions.length >= 2) {
@@ -567,10 +568,11 @@ router.get("/my-total-savings", auth, async (req, res) => {
       { $unwind: "$redemptions" },
       { $match: { "redemptions.student": uid } },
       {
+        // a reversed store order (refunded after it counted: reversedAt set) saved nothing and is no redemption
         $group: {
           _id: null,
-          totalSaved: { $sum: "$redemptions.savedAmount" },
-          redemptionCount: { $sum: 1 }
+          totalSaved: { $sum: { $cond: [{ $ifNull: ["$redemptions.reversedAt", false] }, 0, "$redemptions.savedAmount"] } },
+          redemptionCount: { $sum: { $cond: [{ $ifNull: ["$redemptions.reversedAt", false] }, 0, 1] } }
         }
       }
     ]);
@@ -609,13 +611,14 @@ router.get("/my-redemptions", auth, async (req, res) => {
     const from = since && !Number.isNaN(since.getTime()) && since > floor ? since : floor;
 
     const offers = await Offer.find({ "redemptions.student": req.userId })
-      .select("_id redemptions._id redemptions.student redemptions.redeemedAt")
+      .select("_id redemptions._id redemptions.student redemptions.redeemedAt redemptions.reversedAt")
       .lean();
 
     const redemptions = [];
     for (const offer of offers) {
       for (const r of offer.redemptions || []) {
         if (!r?._id || String(r.student) !== uid) continue; // someone else's redemption of the same offer
+        if (r.reversedAt) continue; // a store order cancelled / refunded after it counted
         const at = new Date(r.redeemedAt);
         if (Number.isNaN(at.getTime()) || at < from) continue;
         redemptions.push({ redemptionId: String(r._id), offerId: String(offer._id), redeemedAt: at.toISOString() });
@@ -660,7 +663,7 @@ router.get("/claimed-users", auth, async (req, res) => {
 
     const claimedUsers = offers.reduce((acc, offer) => {
       offer.claimedBy.forEach(student => {
-        const studentRedemptions = offer.redemptions.filter(
+        const studentRedemptions = live(offer.redemptions).filter(
           r => r.student.toString() === student._id.toString()
         );
         
@@ -862,7 +865,7 @@ router.post("/scan-verify", auth, async (req, res) => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     
-    const todayRedemptions = offer.redemptions.filter(r => {
+    const todayRedemptions = live(offer.redemptions).filter(r => {
       const redeemDate = new Date(r.redeemedAt);
       redeemDate.setHours(0, 0, 0, 0);
       return r.student.toString() === studentId && redeemDate.getTime() === today.getTime();
@@ -1043,7 +1046,7 @@ router.get("/can-scan/:offerId", auth, async (req, res) => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     
-    const todayRedemptions = offer.redemptions.filter(r => {
+    const todayRedemptions = live(offer.redemptions).filter(r => {
       const redeemDate = new Date(r.redeemedAt);
       redeemDate.setHours(0, 0, 0, 0);
       return r.student.toString() === userId && redeemDate.getTime() === today.getTime();
@@ -1192,7 +1195,7 @@ router.post("/generate-promo/:offerId", auth, async (req, res) => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     
-    const todayRedemptions = offer.redemptions.filter(r => {
+    const todayRedemptions = live(offer.redemptions).filter(r => {
       const redeemDate = new Date(r.redeemedAt);
       redeemDate.setHours(0, 0, 0, 0);
       return r.student.toString() === studentId && redeemDate.getTime() === today.getTime();
@@ -1287,13 +1290,13 @@ router.get("/:offerId/promo-info", auth, async (req, res) => {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     
-    const todayRedemptions = offer.redemptions.filter(r => {
+    const todayRedemptions = live(offer.redemptions).filter(r => {
       const redeemDate = new Date(r.redeemedAt);
       redeemDate.setHours(0, 0, 0, 0);
       return r.student.toString() === userId && redeemDate.getTime() === today.getTime();
     });
     
-    const totalRedemptions = offer.redemptions.filter(r => 
+    const totalRedemptions = live(offer.redemptions).filter(r => 
       r.student.toString() === userId
     );
     

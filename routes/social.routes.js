@@ -1750,7 +1750,7 @@ router.post('/confessions/comment/:id', auth, limitIfSafety('confession_comment'
     const previewText = text.length > 30 ? text.substring(0, 30) + "..." : text;
     const held = commentStatus === 'pending';
     // P4b (confessionFollow): followers hear about a live reply (not the one who wrote it); held replies: nobody
-    if (!held) setImmediate(() => confessionFollows.notifyReply({ confessionId: confession._id, commenterId: req.user._id }).catch((e) => console.warn('[confession-follow] reply push failed:', e.message)));
+    if (!held) confessionFollows.notifyReplyLater({ confessionId: confession._id, commenterId: req.user._id }); // after the response; tracked (settle) for tests
     // held comments notify nobody. Confessions are anonymous, so the mention never names the commenter, for everyone
     // (owner, P4-1 follow-up): anonymous text, and the sender is a fixed id that matches no account (the app then shows
     // "Someone" and opens no profile).
