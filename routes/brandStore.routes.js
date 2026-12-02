@@ -96,7 +96,14 @@ async function statusPayload(req, conn) {
   }
   return out;
 }
-const activeConn = (brandId) => BrandStoreConnection.findOne({ brand: brandId, status: { $ne: "disconnected" } });
+// the brand's store: its connection, or the read-only stand-in for a brand linked to Shopify before Store Connect
+const activeConn = (brandId) => sc.effectiveConn(brandId);
+// a brand linked to Shopify only through User.shopifyStoreUrl counts as a connected Shopify store everywhere here
+async function existingFor(brandId) {
+  const doc = await BrandStoreConnection.findOne({ brand: brandId });
+  if (doc && doc.status !== "disconnected") return doc;
+  return (await sc.effectiveConn(brandId)) || doc;
+}
 function blockedBy(existing, platform) {
   return sc.blocks(existing, platform) ? sc.switchMessage(existing) : null;
 }
@@ -114,7 +121,7 @@ router.post("/woocommerce/start", auth, brandOnly, switchedOn, brandLimit, async
   try {
     const n = normalizeStoreUrl(req.body?.storeUrl);
     if (n.error) return res.status(400).json({ success: false, message: n.error });
-    const existing = await BrandStoreConnection.findOne({ brand: req.userId });
+    const existing = await existingFor(req.userId);
     if (existing && (existing.status === "connected" || existing.status === "error")) {
       return res.status(409).json({ success: false, message: existing.platform === "woocommerce" ? "A store is already connected. Disconnect it first." : sc.switchMessage(existing) });
     }
@@ -188,7 +195,7 @@ router.post("/woocommerce/manual", auth, brandOnly, switchedOn, brandLimit, asyn
     if (!woo.KEY_RE.test(key) || !woo.SECRET_RE.test(secret)) {
       return res.status(400).json({ success: false, message: "The key starts with ck_ and the secret with cs_, each followed by 40 characters" });
     }
-    const existing = await BrandStoreConnection.findOne({ brand: req.userId });
+    const existing = await existingFor(req.userId);
     if (existing && (existing.status === "connected" || existing.status === "error")) {
       return res.status(409).json({ success: false, message: existing.platform === "woocommerce" ? "A store is already connected. Disconnect it first." : sc.switchMessage(existing) });
     }
@@ -227,7 +234,7 @@ router.post("/shopify/start", auth, brandOnly, pageOn, brandLimit, async (req, r
   try {
     const url = sc.installUrl();
     if (!url) return res.status(503).json({ success: false, message: "The tdc Shopify app is pending approval. Try again later." });
-    const existing = await BrandStoreConnection.findOne({ brand: req.userId });
+    const existing = await existingFor(req.userId);
     if (existing?.platform === "shopify" && ["connected", "error"].includes(existing.status)) return res.status(409).json({ success: false, message: "Your Shopify store is already connected" });
     const blocked = blockedBy(existing, "shopify");
     if (blocked) return res.status(409).json({ success: false, message: blocked });
@@ -257,11 +264,12 @@ function siteUrlOf(raw) {
 
 async function startSigned(req, res, { platform, method }) {
   const site = siteUrlOf(req.body?.siteUrl ?? req.body?.storeUrl);
-  if (site.error) return res.status(400).json({ success: false, message: site.error });
-  if (platform === "woocommerce" && !site.url) return res.status(400).json({ success: false, message: "Enter your store's address" });
-  const existing = await BrandStoreConnection.findOne({ brand: req.userId });
+  if (site.error) { res.status(400).json({ success: false, message: site.error }); return null; } // (answered: the caller stops)
+  if (platform === "woocommerce" && !site.url) { res.status(400).json({ success: false, message: "Enter your store's address" }); return null; }
+  const existing = await existingFor(req.userId);
   if (existing && existing.status !== "disconnected" && existing.status !== "pending") {
-    return res.status(409).json({ success: false, message: existing.platform === platform && existing.apiKey ? "Already set up. Use \"new secret\" to replace the secret." : sc.switchMessage(existing) });
+    res.status(409).json({ success: false, message: existing.platform === platform && existing.apiKey ? "Already set up. Use \"new secret\" to replace the secret." : sc.switchMessage(existing) });
+    return null;
   }
   const creds = sc.newApiCredentials();
   const conn = await BrandStoreConnection.findOneAndUpdate(
@@ -329,7 +337,8 @@ router.get("/woocommerce/plugin.zip", auth, brandOnly, pluginOn, (req, res) => {
 // ---------- Store Connect: test event, event log, code sync ----------
 router.post("/test-event", auth, brandOnly, pageOn, brandLimit, async (req, res) => {
   try {
-    const conn = await activeConn(req.userId);
+    let conn = await activeConn(req.userId);
+    if (conn?.legacy) conn = await sc.shopifyConnFor(conn.shopDomain); // its connection record, made now
     if (!conn) return res.status(404).json({ success: false, message: "Connect a store first" });
     const code = String(req.body?.code || "TDCTEST").toUpperCase().trim().slice(0, 40);
     const order = { externalOrderId: `portal-${Date.now()}`, codes: [{ code, discount: 100 }], subtotal: 1000, total: 900, discountTotal: 100, currency: "PKR", paymentStatus: "paid", paid: true, cancelled: false, createdAt: new Date() };

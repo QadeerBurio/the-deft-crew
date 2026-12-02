@@ -54,7 +54,8 @@ function view(conn, now = new Date()) {
   if (!conn) return null;
   const signed = conn.connectMethod === "plugin" || conn.platform === "custom";
   return {
-    id: String(conn._id),
+    id: conn.legacy ? "legacy" : String(conn._id),
+    legacy: !!conn.legacy, // linked to Shopify before Store Connect (no connection record yet)
     platform: conn.platform,
     storeUrl: conn.storeUrl || "",
     shopDomain: conn.shopDomain || "",
@@ -153,6 +154,20 @@ async function shopForBrand(brandId) {
   return String(u?.shopifyStoreUrl || "").replace(/^https?:\/\//, "").replace(/\/$/, "").toLowerCase();
 }
 
+/**
+ * The brand's store as the brand portal and the connect routes see it: its active connection, or, for a brand linked
+ * to Shopify before Store Connect (only User.shopifyStoreUrl, no connection yet, migrate-store-platform not run), a
+ * read-only stand-in treated as a connected Shopify store (legacy: true; nothing is written).
+ */
+async function effectiveConn(brandId) {
+  const conn = await BrandStoreConnection.findOne({ brand: brandId, status: { $in: ACTIVE } });
+  if (conn) return conn;
+  const u = await User.findById(brandId).select("shopifyStoreUrl").lean();
+  const shop = String(u?.shopifyStoreUrl || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+  if (!/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.myshopify\.com$/.test(shop)) return null;
+  return { _id: null, legacy: true, brand: brandId, platform: "shopify", status: "connected", connectMethod: "migrated", shopDomain: shop, storeUrl: `https://${shop}`, webhookStatus: "none", lastEventAt: null, lastSyncAt: null, lastError: "", connectedAt: null, createdAt: null };
+}
+
 // ---------- the signed order API ----------
 /** a new public key + secret (the secret is returned once and stored sealed) */
 function newApiCredentials() {
@@ -202,6 +217,11 @@ async function verifySigned(req, { now = Date.now() } = {}) {
 
 // ---------- disconnect (any platform) ----------
 async function disconnect(conn, { by = "brand", now = new Date() } = {}) {
+  if (conn.legacy) {
+    // only the older link on the brand: remove it (there is no connection record)
+    await User.updateOne({ _id: conn.brand, shopifyStoreUrl: conn.shopDomain }, { $set: { shopifyStoreUrl: "", platform: "none" } });
+    return { webhookRemoved: false, platform: "shopify" };
+  }
   if (conn.platform === "woocommerce" && conn.connectMethod !== "plugin") {
     const out = await woo.disconnect(conn);
     await BrandStoreConnection.updateOne({ _id: conn._id }, { $set: { disconnectedBy: by } });
@@ -221,6 +241,6 @@ async function disconnect(conn, { by = "brand", now = new Date() } = {}) {
 module.exports = {
   FLAG, HEALTH_DAYS, REPLAY_WINDOW_S, API_KEY_RE, ACTIVE, CLEAR_PLATFORM, PLATFORM_NAME, ConnectError,
   killSwitchOn, flagOn, pageOn, pluginOn, PLUGIN_FLAG, installUrl, health, view, active, blocks, switchMessage,
-  linkShopify, unlinkShopify, shopifyConnFor, shopForBrand,
+  linkShopify, unlinkShopify, shopifyConnFor, shopForBrand, effectiveConn,
   newApiCredentials, connectKeyFor, sign, verifySigned, noteRejection, disconnect,
 };

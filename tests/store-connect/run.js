@@ -117,7 +117,7 @@ app.use("/api/admin/store-connections", reqS("./routes/adminStoreConnections.rou
 // ---------- seed ----------
 const oid = () => new mongoose.Types.ObjectId();
 const ids = {};
-for (const k of ["SH", "WO", "CU", "PL", "LG", "X", "S", "S2", "S3", "admin", "oSH", "oWO", "oCU", "oPL", "oLG", "oX"]) ids[k] = oid();
+for (const k of ["SH", "WO", "CU", "PL", "LG", "X", "S", "S2", "S3", "admin", "L2", "L3", "oL2", "oSH", "oWO", "oCU", "oPL", "oLG", "oX"]) ids[k] = oid();
 const user = (id, role, name, extra = {}) => ({ _id: id, name, email: `${name}@test.local`, password: "$2a$04$seedhashseedhashseedhashseedhashseedhashseedhashseedha", role, status: "Verified", accountStatus: "active", brandApprovalStatus: role === "brand" ? "approved" : undefined, createdAt: new Date(), updatedAt: new Date(), ...extra });
 fake.seed("users", [
   user(ids.SH, "brand", "shopbrand", { brandName: "Shoply" }),
@@ -126,14 +126,16 @@ fake.seed("users", [
   user(ids.PL, "brand", "pluginbrand", { brandName: "Plugo" }),
   user(ids.LG, "brand", "legacybrand", { brandName: "Legacy", shopifyStoreUrl: "legacy.myshopify.com", platform: "shopify" }),
   user(ids.X, "brand", "otherbrand", { brandName: "Other" }),
+  user(ids.L2, "brand", "oldlink2", { brandName: "Old Link Two", shopifyStoreUrl: "old-two.myshopify.com", platform: "shopify" }), // linked before Store Connect
+  user(ids.L3, "brand", "oldlink3", { brandName: "Old Link Three", shopifyStoreUrl: "old-three.myshopify.com", platform: "shopify" }),
   user(ids.S, "student", "sana"),
   user(ids.S2, "student", "sara"),
   user(ids.S3, "student", "sadia"),
   user(ids.admin, "admin", "admin"),
 ]);
 const offer = (id, brand, extra = {}) => ({ _id: id, brand, title: `deal ${String(brand).slice(-4)}`, discountPercentage: 20, category: "Cafe & Coffee", isOnline: true, isInStore: false, claimedBy: [ids.S, ids.S2, ids.S3], redemptions: [], promoCodesGenerated: [], createdAt: new Date(), updatedAt: new Date(), ...extra });
-fake.seed("offers", [offer(ids.oSH, ids.SH), offer(ids.oWO, ids.WO), offer(ids.oCU, ids.CU), offer(ids.oPL, ids.PL), offer(ids.oLG, ids.LG), offer(ids.oX, ids.X)]);
-process.env.FLAG_STORE_CONNECT_V1 = `ids:${[ids.SH, ids.WO, ids.CU, ids.PL].join(",")}`;
+fake.seed("offers", [offer(ids.oSH, ids.SH), offer(ids.oWO, ids.WO), offer(ids.oCU, ids.CU), offer(ids.oPL, ids.PL), offer(ids.oLG, ids.LG), offer(ids.oX, ids.X), offer(ids.oL2, ids.L2)]);
+process.env.FLAG_STORE_CONNECT_V1 = `ids:${[ids.SH, ids.WO, ids.CU, ids.PL, ids.L2, ids.L3].join(",")}`;
 process.env.FLAG_STORE_CONNECT_WOO_PLUGIN = `ids:${ids.PL}`; // the plugin path has its own flag
 const token = (who, role) => jwt.sign({ id: String(ids[who]), role }, "test-only", { expiresIn: "1h" });
 
@@ -461,6 +463,31 @@ const ONE_TIME = /\/(custom\/start|custom\/rotate|woocommerce\/plugin)$/;
   check("Shopify 'manual' gateway counts as COD: fulfilled → counted", r.json?.outcome === "counted", r.text);
   r = await appCall("/api/shopify-app/order-webhook", { shop: "legacy.myshopify.com", order: { id: 7004, financial_status: "partially_paid", payment_gateway_names: ["shopify_payments"], fulfillment_status: "fulfilled", total_price: "10", discount_codes: [{ code: "ZZZ", amount: "1" }] } });
   check("a card order fulfilled but only partially paid → not counted", r.json?.outcome === "waiting", r.text);
+
+  console.log("── brands linked to Shopify before Store Connect (no connection record, no migration run)");
+  const L2 = token("L2", "brand"), L3 = token("L3", "brand");
+  check("(setup) no connection record for them", !conn(ids.L2) && !conn(ids.L3));
+  r = await call("GET", "/api/brand/store", { tok: L2 });
+  check("status: shown as a connected Shopify store (legacy), shop domain from User.shopifyStoreUrl; nothing written", r.json?.connection?.platform === "shopify" && r.json.connection.status === "connected" && r.json.connection.legacy === true && r.json.connection.shopDomain === "old-two.myshopify.com" && !conn(ids.L2), r.text);
+  const legacyStatus = (await reqS("./services/storeStatus").onlineStoresFor([ids.L2])).get(String(ids.L2));
+  check("store status (admin and brand lists): Shopify, connected", legacyStatus.platform === "shopify" && legacyStatus.status === "connected" && legacyStatus.storeUrl === "https://old-two.myshopify.com", JSON.stringify(legacyStatus));
+  r = await call("POST", "/api/brand/store/woocommerce/start", { tok: L2, body: { storeUrl: "https://woo.example" } });
+  const rc = await call("POST", "/api/brand/store/custom/start", { tok: L2, body: {} });
+  const rs = await call("POST", "/api/brand/store/shopify/start", { tok: L2 });
+  check("another platform can't be started on top of it (409 'disconnect it first'), nor Shopify again", r.status === 409 && /Disconnect it first/.test(r.json?.message) && rc.status === 409 && rs.status === 409 && !conn(ids.L2), `${r.status} ${rc.status} ${rs.status}`);
+  remix.mode = "ok";
+  remix.calls.length = 0;
+  r = await genCode(T.S, ids.oL2);
+  const l2Code = r.json?.promoCode?.code;
+  check("a student's code: created on the shop through the tdc Shopify app", r.status === 200 && remix.calls.length === 1 && remix.calls[0].body.shop === "old-two.myshopify.com" && promoByCode(l2Code).externalProvider === "shopify" && r.json.promoCode.onlineStore.connected === true, r.text);
+  r = await appCall("/api/shopify-app/order-webhook", { shop: "old-two.myshopify.com", order: { id: 9101, financial_status: "paid", total_price: "800.00", total_line_items_price: "1000.00", total_discounts: "200.00", currency: "PKR", discount_codes: [{ code: l2Code, amount: "200.00" }] } });
+  const l2Sales = await brandSales.salesRows({ brandIds: [ids.L2] });
+  check("its paid order counts (bill 1000, saved 200) and is in brandSales", r.json?.outcome === "counted" && l2Sales.length === 1 && l2Sales[0].bill === 1000 && l2Sales[0].saved === 200, r.text);
+  r = await call("GET", "/api/brand/store", { tok: L2 });
+  check("…its first order made its connection record (connected Shopify, migrated)", conn(ids.L2)?.platform === "shopify" && conn(ids.L2).connectMethod === "migrated" && r.json.connection.legacy === false, r.text);
+  r = await call("DELETE", "/api/brand/store", { tok: L3 });
+  const l3After = await call("GET", "/api/brand/store", { tok: L3 });
+  check("disconnect (no connection record): the old link is removed", r.status === 200 && userDoc(ids.L3).shopifyStoreUrl === "" && userDoc(ids.L3).platform === "none" && l3After.json.connection === null && !conn(ids.L3), r.text);
 
   console.log("── WooCommerce plugin");
   r = await call("POST", "/api/brand/store/woocommerce/plugin", { tok: T.CU, body: { storeUrl: "https://x.example" } });
