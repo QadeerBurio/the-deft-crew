@@ -108,7 +108,7 @@ const FLAGS = {
   // student confirms their e-mail code, not at signup. Checked for the referrer's account, so a test can use
   // FLAG_REFERRAL_VERIFY_GATE="ids:<test referrer id>"; FLAG_REFERRAL_VERIFY_GATE=on for everyone. Off = paid at
   // signup, as today. Rewards already paid are never touched (the awards are idempotent).
-  referralVerifyGate: { default: false, client: false },
+  referralVerifyGate: { default: true, client: false }, // fix/invite-links (owner): referral points only after the new student verifies their e-mail
   // N-6: push open tracking (services/pushTracking.js), per recipient: every push to the account gets a PushLog
   // row and carries its id; the app reports the tap. Off = no rows, no extra data: pushes exactly as before.
   pushOpenTracking: { default: false, client: true, grant: { roles: ["student"], label: "Push open tracking" } },
