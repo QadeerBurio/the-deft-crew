@@ -285,7 +285,7 @@ const tick = () => new Promise((r) => setTimeout(r, 30));
   }
   const lastFriend = users[users.length - 1];
   await reqS("./services/engagement/referralSignup").onEmailVerified(lastFriend);
-  await tick(); await tick();
+  await reqS("./services/engagement/referralSignup").settle(); // the squad evaluation it started, done (no fixed sleep)
   const paid = rows("PointsLedger", (l) => (l.idemKey || l.dedupeKey || "").startsWith(`squad:${S}:`));
   check("3 verified friends this week → the reward, once", paid.length === 1 && paid[0].delta === 100, JSON.stringify(rows("PointsLedger").map((l) => l.idemKey)));
   check("…and a popup with the real amount", (profileOf(S).pendingPopups || []).some((x) => x.kind === "squad_done" && /\+100 pts/.test(x.line)));

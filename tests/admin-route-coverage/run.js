@@ -13,7 +13,9 @@ const path = require("path");
 const http = require("http");
 const h = require("../hiring-fixes/harness")(process.argv[2], { models: ["AdminAccessShadow", "AdminActionLog"] });
 const { check, oid, user, token, fake, coll, rows, reqS, SERVER } = h;
-process.env.MONGO_URI = process.env.BACKEND_MONGO_URI = "mongodb://127.0.0.1:9/coverage"; // only so chat-service config loads
+// only so chat-service config loads. Nothing listens there: a query that is never awaited would throw (uncaught)
+// when server selection times out (30 s by default), which a slow machine reached: 10 minutes instead (fix/server-batch2)
+process.env.MONGO_URI = process.env.BACKEND_MONGO_URI = "mongodb://127.0.0.1:9/coverage?serverSelectionTimeoutMS=600000";
 process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || "sk-test-only";
 const quiet = { log: console.log, warn: console.warn, error: console.error };
 // the server's own log lines are quiet; the check results (PASS / FAIL / "n/m passed") still print
@@ -61,7 +63,7 @@ const fill = (p) => p.replace(/:([A-Za-z_]+)/g, () => String(oid())).replace(/\(
   const call = (method, url, tok) => new Promise((resolve) => {
     reseed();
     const body = method === "GET" || method === "DELETE" ? null : "{}";
-    const req = http.request({ host: "127.0.0.1", port, method, path: url, headers: { authorization: `Bearer ${tok}`, "content-type": "application/json", ...(body ? { "content-length": 2 } : {}) }, timeout: 4000 }, (res) => {
+    const req = http.request({ host: "127.0.0.1", port, method, path: url, headers: { authorization: `Bearer ${tok}`, "content-type": "application/json", ...(body ? { "content-length": 2 } : {}) }, timeout: 15000 }, (res) => { // "hung": no answer in 15 s (4 s was reachable on a loaded machine)
       let data = ""; res.on("data", (c) => (data += c)); res.on("end", () => resolve({ status: res.statusCode, text: data }));
     });
     req.on("timeout", () => { req.destroy(); resolve({ status: "timeout", text: "" }); });

@@ -33,6 +33,11 @@ logMailerStatus();
 
 const OTP_TTL_MS = 10 * 60 * 1000;   // code valid for 10 minutes
 const OTP_RESEND_MS = 60 * 1000;     // 1 new code per minute
+// the e-mail provider's daily quota is used up (utils/mailer.js, error code EMAIL_QUOTA): the student sees this
+// (the app shows it on the code screens), with code "EMAIL_QUOTA" in the reply
+const EMAIL_QUOTA_MESSAGE = "We couldn't send your code right now, try again in a few minutes";
+const isQuotaError = (e) => e?.code === "EMAIL_QUOTA";
+const quotaReply = (extra = {}) => ({ code: "EMAIL_QUOTA", message: EMAIL_QUOTA_MESSAGE, ...extra });
 const OTP_MAX_ATTEMPTS = 5;          // wrong tries before code is burned
 
 const hashOtp = (otp) =>
@@ -110,12 +115,14 @@ async function sendSignupCode(user, { force = false } = {}) {
       to: user.email,
       subject: "Your tdc sign-up code",
       html: signupEmailHtml(user.name, otp),
+      priority: "critical",
+      kind: "signup_code",
     });
     return { sent: true, retryAfter: OTP_RESEND_MS / 1000 };
   } catch (e) {
     await OtpCode.deleteOne({ _id: record._id });
     console.error("[signup] code email failed:", e.message);
-    return { sent: false, retryAfter: 0, error: "mail_failed" };
+    return { sent: false, retryAfter: 0, error: isQuotaError(e) ? "quota_exceeded" : "mail_failed" };
   }
 }
 
@@ -244,6 +251,7 @@ router.post("/signup", async (req, res) => {
           email: maskEmail(existingUser.email),
           emailSent: !!r.sent,
           retryAfter: r.retryAfter || 0,
+          ...(r.error === "quota_exceeded" ? quotaReply() : {}),
         });
       }
       return res.status(400).json({ error: "Email already used" });
@@ -422,7 +430,8 @@ if (referrer) {
         success: true,
         message: codeResult.sent
           ? `Code sent to ${maskEmail(user.email)}`
-          : "Account created. Tap resend to get your code.",
+          : codeResult.error === "quota_exceeded" ? EMAIL_QUOTA_MESSAGE : "Account created. Tap resend to get your code.",
+        ...(codeResult.error === "quota_exceeded" ? { code: "EMAIL_QUOTA" } : {}),
         requiresVerification: true,
         userId: user._id,
         email: maskEmail(user.email),
@@ -485,6 +494,8 @@ router.post("/login", async (req, res) => {
         userId: user._id,
         email: maskEmail(user.email),
         retryAfter: r.retryAfter || 0,
+        emailSent: !!r.sent,
+        ...(r.error === "quota_exceeded" ? { code: "EMAIL_QUOTA", emailNotice: EMAIL_QUOTA_MESSAGE } : {}),
       });
     }
 
@@ -613,6 +624,7 @@ router.post("/signup/verify-otp", async (req, res) => {
       to: user.email,
       subject: "Welcome to the Crew! 🚀",
       html: `<p>Welcome <b>${user.name || "there"}</b>! Your account is now active.</p>`,
+      kind: "welcome",
     }).catch((err) => console.log("Mail Error:", err.message));
 
     return sendLogin();
@@ -647,6 +659,9 @@ router.post("/signup/resend-otp", async (req, res) => {
         retryAfter: r.retryAfter,
         userId: user._id,
       });
+    }
+    if (!r.sent && r.error === "quota_exceeded") {
+      return res.status(503).json(quotaReply({ userId: user._id }));
     }
     if (!r.sent) {
       return res.status(503).json({ message: "We couldn't send the email right now. Please try again in a minute." });
@@ -849,9 +864,12 @@ async function forgotPasswordHandler(req, res) {
         to: user.email,
         subject: "Your tdc password reset code",
         html: otpEmailHtml(user.name, otp),
+        priority: "critical",
+        kind: "password_reset_code",
       });
     } catch (mailError) {
       await OtpCode.deleteOne({ _id: record._id });
+      if (isQuotaError(mailError)) return res.status(503).json(quotaReply({ success: false }));
       return res.status(503).json({
         message: "We couldn't send the email right now. Please try again in a minute.",
       });
@@ -981,6 +999,8 @@ router.post("/reset-password", async (req, res) => {
     sendMail({
       to: user.email,
       subject: "Your tdc password was changed",
+      priority: "critical",
+      kind: "password_changed",
       html: `<p>Hi ${user.name || "there"},</p><p>Your password was just reset. If this wasn't you, contact support right away.</p><p>The Deft Crew</p>`,
     }).catch(() => {});
 
@@ -1428,6 +1448,8 @@ router.post("/change-password", authMiddleware, async (req, res) => {
       await sendMail({
         to: user.email,
         subject: "Password Changed Successfully - The Deft Crew",
+        priority: "critical",
+        kind: "password_changed",
         html: `
           <div style="font-family: Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 20px;">
             <h2 style="color: #1a1a1a;">Password Changed 🔒</h2>

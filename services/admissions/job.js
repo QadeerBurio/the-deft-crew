@@ -9,7 +9,17 @@ async function runDaily({ now = new Date(), gateway = null } = {}) {
   const out = {};
   try { out.estimates = await require("./lifecycle").rollForward(now); } catch (e) { console.error(`[admissions] estimates failed: ${e.message}`); }
   try { out.reminders = await require("./reminders").sendReminders({ now, gateway }); } catch (e) { console.error(`[admissions] reminders failed: ${e.message}`); }
+  console.log(dailyLine(out));
   return out;
+}
+
+// one line per run, so runs show in the logs without the database (fix/server-batch2)
+function dailyLine(out) {
+  const est = out.estimates ? `${out.estimates.created || 0} estimates` : "estimates failed";
+  const r = out.reminders;
+  const rem = !r ? "reminders failed" : `${r.reminders || 0} reminders`;
+  const extra = !r ? "" : r.skipped ? ` (reminders skipped: ${r.skipped})` : ` (${r.students || 0} students, ${r.pushes || 0} pushes)`;
+  return `[admissions] daily ${out.estimates && r ? "ok" : "finished with errors"}: ${est}, ${rem}${extra}`;
 }
 
 let started = false;
@@ -30,4 +40,4 @@ function start() {
   }, { timezone: "Asia/Karachi" });
 }
 
-module.exports = { start, runDaily };
+module.exports = { start, runDaily, dailyLine };

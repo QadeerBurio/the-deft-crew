@@ -307,6 +307,7 @@ async function deliverTickets(registrationId, { record = false, push = true, ema
           await sendMail({
             to: reg.email,
             subject: `your tdc ticket: ${view.event.title || 'event'}`,
+            kind: 'event_ticket',
             html: ticketEmailHtml(view),
           });
           out.email = 'sent';
@@ -344,6 +345,8 @@ async function deliverTickets(registrationId, { record = false, push = true, ema
 // The mail error in words for the log and the admin (no keys, no raw provider dumps)
 function describeMailError(err) {
   const m = String(err?.message || '');
+  if (err?.code === 'EMAIL_QUOTA') return "the mail service says today's sending quota is used up; re-send later";
+  if (err?.code === 'EMAIL_DEFERRED') return "held back: the rest of today's e-mail quota is kept for sign-up and reset codes; re-send later";
   if (/No email provider configured/i.test(m)) return 'email is not set up on the server (no RESEND_API_KEY)';
   if (/EMAIL_FROM is not set/i.test(m)) return 'the From address is not set on the server (EMAIL_FROM)';
   if (/domain.*(not verified|verify)|not verified/i.test(m)) return 'the From domain is not verified with the mail service';

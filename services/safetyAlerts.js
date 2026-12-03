@@ -48,7 +48,7 @@ ${links ? `<p>The automatic action stays as it is unless you choose:</p>
 <a href="${esc(links.restore)}">restore this account</a> (undo the suspension and the strike)</p>
 <p style="color:#666">Each link works once and expires in ${LINK_DAYS} days. Every click is logged.</p>` : ""}
 </div>`;
-    await sendMail({ to: to.join(","), subject, html });
+    await sendMail({ to: to.join(","), subject, html, priority: "critical", kind: "safety_alert" });
     return { sent: true, to, links };
   } catch (e) {
     console.error(`[safety] alert e-mail failed (${kind}): ${e.name}`);
