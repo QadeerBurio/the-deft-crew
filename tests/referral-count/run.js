@@ -2,7 +2,7 @@
 //   referredBy is the referrer's ObjectId (routes/auth.routes.js signup, since the first commit); accounts from before
 //   e-mail verification existed have no emailVerified field at all.
 //   GET /api/engagement/referrals/me:
-//     rawCount       joined: every student whose referredBy is this user (an ObjectId, or an id stored as a string)
+//     rawCount       stored referral count shown by the admin portal
 //     verifiedCount  joined and passed the e-mail gate (emailVerified not false: older accounts count), not held
 //     pendingCount   joined, still waiting for the e-mail code
 //     heldCount      joined, verified, held by the daily cap (an admin decides; not credited)
@@ -22,8 +22,8 @@ const o1 = oid(); const o2 = oid(); const o3 = oid(); const oStr = oid(); // the
 const nA = oid(); const nB = oid(); const nC = oid(); const nD = oid(); // the new referrer's friends
 const noEmailField = (u) => { const x = { ...u }; delete x.emailVerified; return x; };
 fake.seed(coll("User"), [
-  user(OLD, "student", "Omar Oldtimer", { referralCode: "OMAR11", createdAt: new Date(Date.now() - 400 * DAY) }),
-  user(NEW, "student", "Nida Newer", { referralCode: "NIDA22" }),
+  user(OLD, "student", "Omar Oldtimer", { referralCode: "OMAR11", referralCount: 7, createdAt: new Date(Date.now() - 400 * DAY) }),
+  user(NEW, "student", "Nida Newer", { referralCode: "NIDA22", referralCount: 4 }),
   // before e-mail verification existed: referredBy = the referrer's ObjectId (as signup writes it), no emailVerified
   ...[o1, o2, o3].map((id, i) => noEmailField(user(id, "student", `Old Friend${i}`, { referredBy: OLD, createdAt: new Date(Date.now() - (200 - i) * DAY) }))),
   // gate era: e-mail verified / still waiting / verified but held by the cap / held then dismissed
@@ -51,7 +51,7 @@ const prof = (id) => rows("EngagementProfile", (p) => String(p.user) === String(
   console.log("-- an older referrer (friends joined before e-mail verification; one never did a mission)");
   let r = await call("GET", "/api/engagement/referrals/me", { tok: token(OLD, "student") });
   check("200", r.status === 200, r.text.slice(0, 200));
-  check("joined: all 4 friends (3 written by signup as an ObjectId, 1 stored as a string id)", r.json.rawCount === 4, `rawCount ${r.json.rawCount}`);
+  check("member total matches the stored portal counter even when only four referral records are linked", r.json.rawCount === 7, `rawCount ${r.json.rawCount}`);
   check("verified: all 4 (accounts from before e-mail verification count), not just the 1 that did a mission", r.json.verifiedCount === 4, `verifiedCount ${r.json.verifiedCount}`);
   check("nothing pending, nothing held", r.json.pendingCount === 0 && r.json.heldCount === 0, `pending ${r.json.pendingCount} held ${r.json.heldCount}`);
   check("each friend listed as verified", r.json.referees.length === 4 && r.json.referees.every((x) => x.status === "verified" && x.verified === true), JSON.stringify(r.json.referees.map((x) => x.status)));

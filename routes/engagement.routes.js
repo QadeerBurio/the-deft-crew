@@ -1477,7 +1477,7 @@ router.get('/referrals/me', auth, requireAuth, async (req, res) => {
     const userIdObj = new mongoose.Types.ObjectId(userId);
 
     const userDoc = await User.findById(userId)
-      .select('name referralCode canApplyForTdcCard')
+      .select('name referralCode referralCount canApplyForTdcCard')
       .lean();
 
     if (!userDoc) return res.status(404).json({ message: 'user not found' });
@@ -1487,7 +1487,7 @@ router.get('/referrals/me', auth, requireAuth, async (req, res) => {
       .lean();
 
     // ── The counts, live (fix/referral-count: services/engagement/referral.js referralBreakdown) ──
-    //   joined (rawCount): every student whose referredBy is this user; verified: the e-mail gate passed (older accounts
+    //   rawCount: the stored portal counter; verified: the e-mail gate passed (older accounts
     //   without the field count), not held; pending: waiting for the e-mail code; held: over the daily cap, not credited
     const { referralBreakdown } = require('../services/engagement/referral');
     const breakdown = await referralBreakdown(userId);
@@ -1520,7 +1520,8 @@ router.get('/referrals/me', auth, requireAuth, async (req, res) => {
     }
 
     const verifiedCount = liveVerifiedCount;
-    const rawCount = breakdown.joined;
+    // Match the student account counter shown in the admin portal.
+    const rawCount = userDoc.referralCount || 0;
 
     // ── The friends (newest 50), each with its status ──
     const referees = [...breakdown.referees]
