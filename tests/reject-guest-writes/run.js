@@ -77,6 +77,7 @@ const bcrypt = reqS("bcryptjs");
   check("the Meta build report still works signed out: 204", r.status === 204, `${r.status}`);
   r = await call("POST", "/api/engagement/events", { body: { name: "app_open" } });
   check("a guest's app_open event is still accepted (204, a no-op)", r.status === 204, `${r.status}`);
+  check("an invite link's open report is public (the invite page, signed out): POST /invites/<code>/open passes the guard; nothing else under /invites does", guard.allowed("POST", "/invites/RIDA11/open") && guard.allowed("POST", "/invites/zz/open") && !guard.allowed("POST", "/invites/RIDA11/close") && !guard.allowed("POST", "/invites/RIDA11/open/x") && !guard.allowed("DELETE", "/invites/RIDA11/open"));
   r = await call("GET", "/api/app/flags");
   check("reads are untouched for guests (GET /api/app/flags: 200)", r.status === 200);
   r = await call("POST", "/api/engagement/events", { auth: `Bearer ${TS}`, body: { name: "app_open" } });

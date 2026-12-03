@@ -26,6 +26,9 @@ const ALLOW = [
   ["POST", /^\/app\/meta-build\/?$/i],
   // feat/app-growth: the first open of an install (anonymous: random install id, platform, app version; rate limited)
   ["POST", /^\/app\/first-open\/?$/i],
+  // an invite link was opened (the invite page, from the visitor's browser; rate limited per address, a salted hash
+  // stored, never the address): routes/invites.routes.js. Refused here until fix/referral-count, so no click was logged.
+  ["POST", /^\/invites\/[A-Za-z0-9]{1,32}\/open\/?$/i],
   ["POST", /^\/engagement\/events\/?$/i],
   // the daily streak warnings: a scheduled job with CRON_SECRET (or an admin)
   ["POST", /^\/engagement\/streak\/expiry-warnings\/send\/?$/i],
