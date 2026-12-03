@@ -3,6 +3,20 @@
 // signup step 7c, so the e-mail verification step can call the same code; plan P1 follow-up).
 const EngagementEvent = require('../../models/EngagementEvent');
 
+// work that runs after the reply (badges, the squad mission): each task is registered the moment it is scheduled,
+// so settle() can wait for exactly the ones started so far (tests; no fixed sleeps). Same timing as setImmediate.
+const inflight = new Set();
+function later(fn) {
+  const p = new Promise((resolve) => setImmediate(resolve)).then(fn).catch(() => {});
+  inflight.add(p);
+  p.finally(() => inflight.delete(p));
+  return p;
+}
+/** resolves when every background task started so far (and any it started) is done */
+async function settle() {
+  while (inflight.size) await Promise.all([...inflight]);
+}
+
   // ═══════════════════════════════════════════════════════════
   // 7c. AWARD +50 (signup bonus) + +100 (immediate verification)
   //     BOTH on signup — total +150 to referrer
@@ -130,7 +144,7 @@ async function awardSignupReferral(referrer, user, opts = {}) {
     try {
       const { evaluateLevelsNow, evaluateBadgesNow } = require("./engine");
       await evaluateLevelsNow(String(referrer._id));
-      setImmediate(() => evaluateBadgesNow(String(referrer._id)).catch(() => {}));
+      later(() => evaluateBadgesNow(String(referrer._id)));
     } catch (e) {
       console.error('[signup] eval failed:', e.message);
     }
@@ -150,7 +164,7 @@ const KEYS = (referrerId, userId) => [`referral_signup_bonus:${userId}`, `referr
  */
 async function onSignup(referrer, user) {
   // P2-7: an account that is verified at signup counts toward the referrer's squad this week (flag squadMission)
-  if (user.emailVerified === true) setImmediate(() => require('../crew/squad').evaluate(referrer._id).catch(() => {}));
+  if (user.emailVerified === true) later(() => require('../crew/squad').evaluate(referrer._id));
   if (gateOn(referrer) && user.emailVerified === false) {
     console.log(`[referral] gate: rewards for ${user._id} wait for the e-mail code`);
     return { paid: false, reason: 'waiting_for_email' };
@@ -167,7 +181,7 @@ async function onEmailVerified(user) {
   try {
     if (!user?.referredBy) return { paid: false, reason: 'no_referrer' };
     // P2-7: a friend who verified counts toward the referrer's squad this week (flag squadMission; off = nothing)
-    setImmediate(() => require('../crew/squad').evaluate(user.referredBy).catch(() => {}));
+    later(() => require('../crew/squad').evaluate(user.referredBy));
     const User = require('../../models/User');
     const referrer = await User.findById(user.referredBy).select('_id role name').lean();
     if (!referrer) return { paid: false, reason: 'no_referrer' };
@@ -184,4 +198,4 @@ async function onEmailVerified(user) {
   }
 }
 
-module.exports = { awardSignupReferral, onSignup, onEmailVerified };
+module.exports = { awardSignupReferral, onSignup, onEmailVerified, settle };

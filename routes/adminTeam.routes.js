@@ -107,7 +107,7 @@ router.post("/invite", async (req, res) => {
   const link = `${portal}/admin/accept-invite?token=${raw}`;
   let sent = false;
   try {
-    await require("../utils/mailer").sendMail({ to: email, subject: "you're invited to the tdc admin portal", html: `<p>hi ${name},</p><p>you've been invited to the tdc admin portal as <b>${tpl.label}</b>.</p><p><a href="${link}">set your password</a> (the link works for 72 hours).</p>` });
+    await require("../utils/mailer").sendMail({ to: email, priority: "critical", kind: "admin_invite", subject: "you're invited to the tdc admin portal", html: `<p>hi ${name},</p><p>you've been invited to the tdc admin portal as <b>${tpl.label}</b>.</p><p><a href="${link}">set your password</a> (the link works for 72 hours).</p>` });
     sent = true;
   } catch (e) { console.error("[team] invite e-mail failed:", e.message); }
   await log(req, "team.invite", u._id, null, { email, template: tpl.key, permissions }, req.body?.note || "");

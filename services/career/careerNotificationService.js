@@ -120,7 +120,7 @@ const providers = {
   async email(row) {
     const user = await User.findById(row.recipient).select("email").lean();
     if (!user?.email) return { status: "skipped", error: "no email" };
-    await mailer().sendMail({ to: user.email, subject: row.payload.title, text: `${row.payload.body}\n\nOpen The Deft Crew to answer.` });
+    await mailer().sendMail({ to: user.email, kind: "career_update", subject: row.payload.title, text: `${row.payload.body}\n\nOpen The Deft Crew to answer.` });
     return { status: "sent" };
   },
 };

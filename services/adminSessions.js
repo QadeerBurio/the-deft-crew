@@ -39,6 +39,8 @@ async function sendCode(user, session) {
     await require("../utils/mailer").sendMail({
       to: user.email,
       subject: "your tdc admin sign-in code",
+      priority: "critical",
+      kind: "admin_signin_code",
       html: `<p>your code: <b style="font-size:20px;letter-spacing:3px">${code}</b></p><p>it works for 10 minutes. if this wasn't you, tell a super admin.</p>`,
     });
     return true;

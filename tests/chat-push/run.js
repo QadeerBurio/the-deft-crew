@@ -13,10 +13,13 @@ const h = require("../hiring-fixes/harness")(process.argv[2], {
   extraRoutes: [["/api/engagement", "./routes/engagement.routes"]],
   models: ["Chat", "EngagementProfile", "BlockedUser", "Match", "Inquiry"],
 });
-const { reqS, call, check, oid, user, token, fake, coll } = h;
+const { reqS, call, oid, user, token, fake, coll } = h;
+// the socket part mutes console.log; a check line always prints
+const log0 = console.log;
+const check = (...a) => { const l = console.log; console.log = log0; try { h.check(...a); } finally { console.log = l; } };
 const { Server } = reqS("socket.io");
 const { io: connect } = reqS("socket.io-client");
-const { Conversation } = reqS("./models/Chat");
+const { Conversation, Message } = reqS("./models/Chat");
 const handlers = reqS("./socket/chatHandlers");
 const chatPush = reqS("./services/chatPush");
 const flags = reqS("./config/featureFlags");
@@ -36,6 +39,10 @@ fake.seed(reqS("./models/Match").collection.collectionName, [{ _id: matchId, con
 fake.seed(reqS("./models/BlockedUser").collection.collectionName, [{ _id: oid(), userId: ids.C, blockedUserId: ids.A }]);
 fake.seed(reqS("./models/EngagementProfile").collection.collectionName, [{ _id: oid(), user: ids.D, notifPrefs: { messages: false } }]);
 const tick = (ms = 200) => new Promise((r) => setTimeout(r, ms));
+// waits until cond() holds (checked every 10 ms), at most ms: a slow machine waits longer, a fast one doesn't wait
+const until = async (cond, ms = 5000) => { const end = Date.now() + ms; while (!cond() && Date.now() < end) await new Promise((r) => setTimeout(r, 10)); };
+const stored = (text) => (fake.STORE.get(Message.collection.collectionName) || []).some((m) => m.text === text);
+const inRoom = (room, s) => !!io.sockets.adapter.rooms.get(String(room))?.has(s.id);
 const DAY_PKT = new Date("2026-11-21T08:00:00Z"); // 13:00 Karachi
 const NIGHT_PKT = new Date("2026-11-21T21:00:00Z"); // 02:00 Karachi
 
@@ -56,14 +63,15 @@ const client = (tok) => new Promise((resolve) => { const s = connect(URL, { tran
 
   const a = await client(T.A);
   a.emit("join_chat", String(conv.AB));
-  await tick();
+  await until(() => inRoom(conv.AB, a));
   a.emit("send_message", { conversationId: String(conv.AB), senderId: String(ids.A), text: "hi before the flag" });
-  await tick(300);
+  await until(() => stored("hi before the flag"));
+  await tick(300); // (nothing should follow)
   check("flag off for the recipient: no push (as now)", pushes.length === 0);
 
   for (const k of ["B", "C", "D"]) flags.applyAdminAccess("chatPushV1", String(ids[k]), true);
   a.emit("send_message", { conversationId: String(conv.AB), senderId: String(ids.A), text: "hello bilal" });
-  await tick(300);
+  await until(() => pushes.some((p) => p.to === String(ids.B)));
   const p1 = pushes.find((p) => p.to === String(ids.B));
   check("flag on: B gets '<sender> 💬' with the message", p1 && p1.title === "Aisha Sender 💬" && p1.body === "hello bilal", JSON.stringify(pushes));
   check("…it opens that chat (MessagesScreen + conversationId), type message", p1 && p1.data.route === "MessagesScreen" && p1.data.params.conversationId === String(conv.AB) && p1.data.type === "message");
@@ -71,23 +79,25 @@ const client = (tok) => new Promise((resolve) => { const s = connect(URL, { tran
 
   const b = await client(T.B);
   b.emit("join_chat", String(conv.AB));
-  await tick();
+  await until(() => inRoom(conv.AB, b)); // B is really in the room before A writes
   chatPush._resetThrottle(); pushes.length = 0;
   a.emit("send_message", { conversationId: String(conv.AB), senderId: String(ids.A), text: "you're in the chat" });
-  await tick(300);
+  await until(() => stored("you're in the chat"));
+  await tick(300); // (nothing should follow)
   check("B is in the chat (its room): no push", pushes.length === 0);
   b.emit("leave_chat", String(conv.AB));
-  await tick();
+  await until(() => !inRoom(conv.AB, b));
 
   a.emit("send_message", { conversationId: String(conv.AC), senderId: String(ids.A), text: "hi chand" });
   a.emit("send_message", { conversationId: String(conv.AD), senderId: String(ids.A), text: "hi dua" });
-  await tick(400);
+  await until(() => stored("hi chand") && stored("hi dua"));
+  await tick(400); // (nothing should follow)
   check("C blocked the sender: no push", !pushes.some((p) => p.to === String(ids.C)));
   check("D turned the 'messages' switch off: no push", !pushes.some((p) => p.to === String(ids.D)));
 
   chatPush._resetThrottle(); pushes.length = 0;
   a.emit("send_message", { conversationId: String(conv.match), senderId: String(ids.A), messageType: "image", mediaUrl: "https://x/y.jpg" });
-  await tick(300);
+  await until(() => pushes.length > 0);
   const pm = pushes[0];
   check("a SkillShare match chat opens MatchChat with matchId / listingId; a photo shows '📷 Photo'", pm && pm.data.route === "MatchChat" && pm.data.params.matchId === String(matchId) && pm.data.params.listingId === String(listingId) && pm.body === "📷 Photo", JSON.stringify(pm));
   console.log = quiet; console.warn = warn;
