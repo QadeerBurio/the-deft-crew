@@ -32,7 +32,9 @@ const env = (name) => `FLAG_${name.replace(/([A-Z])/g, "_$1").toUpperCase()}`;
   check("a student with no settings: GET /api/app/flags/me has launchV2 and all 38 launch flags on", fl.launchV2 === true && notOn.length === 0, notOn.join(","));
   check("…source 'launchV2' for each", F.LAUNCH_V2.every((f) => F.flagState(f, st(S)).source === "launchV2"));
   check("…launchLinks, resumePublicPage, confessionShare off", fl.launchLinks === false && F.LAUNCH_LINKS.every((f) => fl[f] === false));
-  check("…the never-included off (confessionsVoting and the enforcement switches)", F.LAUNCH_NEVER.every((f) => !F.isEnabled(f, st(S))) && fl.confessionsVoting === false);
+  // the launch never turns these on; each keeps its own default: off, except referralVerifyGate (on by default since
+  // fix/invite-links: referral points only after the new student's e-mail is verified)
+  check("…the never-included are never turned on by the launch (their own defaults: off; referralVerifyGate on)", F.LAUNCH_NEVER.every((f) => F.flagState(f, st(S)).source !== "launchV2" && F.isEnabled(f, st(S)) === (f === "referralVerifyGate")) && fl.confessionsVoting === false, F.LAUNCH_NEVER.map((f) => `${f}:${F.isEnabled(f, st(S))}/${F.flagState(f, st(S)).source}`).join(" "));
   const emp = await flagsOf(E, "employee");
   const brand = await flagsOf(B, "brand");
   check("an employer gets none of them", emp.launchV2 === false && F.LAUNCH_V2.every((f) => !F.isEnabled(f, { id: String(E), role: "employee" })));

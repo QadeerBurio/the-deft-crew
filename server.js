@@ -78,6 +78,8 @@ const featureAccess = require("./services/featureAccess");
 featureAccess.expectLoad();
 
 connectDB().then(() => {
+  // invite clicks are kept 90 days (fix/invite-links): make sure the expiry index is there
+  require("./models/ReferralClick").ensureTtl().catch(() => {});
   // after admin access has loaded: a Surprise Box pilot set up only from the admin portal still gets the
   // "pickup-code secret missing" warning
   featureAccess.start().then(() => require("./routes/surplus.routes").warnIfNoPickupSecret("after admin access loaded")).catch(() => {});

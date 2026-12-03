@@ -154,6 +154,42 @@ async function awardSignupReferral(referrer, user, opts = {}) {
   }
 }
 
+// ── fix/invite-links: at most REFERRAL_DAILY_CAP (default 20) referrals credited per referrer per Karachi day ──
+// One credited referral = one 'referral:verified' ledger row for the referrer. Past the cap the referral is held
+// (models/ReferralHold: no points for either side yet), the admins are told once per referrer per day, and an admin
+// releases (pays in full) or dismisses it (routes/adminCrew.routes.js /referral-holds).
+const dailyCap = () => { const n = Number(process.env.REFERRAL_DAILY_CAP); return Number.isFinite(n) && n >= 1 ? Math.floor(n) : 20; };
+const karachiDayStart = (now) => new Date(`${require('../../utils/karachiTime').dayKey(now)}T00:00:00+05:00`);
+async function creditedToday(referrerId, now = new Date()) {
+  const PointsLedger = require('../../models/PointsLedger');
+  return PointsLedger.countDocuments({ user: referrerId, reason: 'referral:verified', createdAt: { $gte: karachiDayStart(now) } });
+}
+/** over today's cap: keep a hold (once per new student), tell the admins on the referrer's first hold of the day. */
+async function holdIfOverCap(referrer, user, now = new Date()) {
+  const count = await creditedToday(referrer._id, now);
+  if (count < dailyCap()) return null;
+  const ReferralHold = require('../../models/ReferralHold');
+  const day = require('../../utils/karachiTime').dayKey(now);
+  let hold = await ReferralHold.findOne({ referee: user._id }).lean();
+  if (!hold) {
+    try { hold = (await ReferralHold.create({ referrer: referrer._id, referee: user._id, day, creditedThatDay: count })).toObject(); }
+    catch (e) { if (e?.code !== 11000) throw e; hold = await ReferralHold.findOne({ referee: user._id }).lean(); }
+    console.warn(`[referral] daily cap: referral of ${user._id} held for referrer ${referrer._id} (${count} credited today, cap ${dailyCap()})`);
+    const firstToday = (await ReferralHold.countDocuments({ referrer: referrer._id, day })) === 1;
+    if (firstToday) await alertAdmins(referrer, count, day).catch((e) => console.error('[referral] admin alert failed:', e.message));
+  }
+  return hold;
+}
+async function alertAdmins(referrer, count, day) {
+  const User = require('../../models/User');
+  const Notification = require('../../models/Notification');
+  const admins = await User.find({ role: 'admin' }).select('_id').lean();
+  const who = String(referrer.name || 'a student').trim() || 'a student';
+  for (const a of admins) {
+    await Notification.create({ recipient: a._id, title: 'Referrals held for review', description: `${who} reached ${count} credited referrals today (the daily cap is ${dailyCap()}). Further referrals are held until an admin releases or dismisses them.`, type: 'Alert', icon: 'alert-circle', metadata: { kind: 'referral_cap', referrerId: String(referrer._id), day } });
+  }
+}
+
 // referralVerifyGate on for this referrer?
 const gateOn = (referrer) => require('../../config/featureFlags').isEnabled('referralVerifyGate', { id: String(referrer._id), role: referrer.role });
 const KEYS = (referrerId, userId) => [`referral_signup_bonus:${userId}`, `referral:verified:referrer:${referrerId}:${userId}`, `referral:welcome:${userId}`];
@@ -169,6 +205,7 @@ async function onSignup(referrer, user) {
     console.log(`[referral] gate: rewards for ${user._id} wait for the e-mail code`);
     return { paid: false, reason: 'waiting_for_email' };
   }
+  if (await holdIfOverCap(referrer, user)) return { paid: false, reason: 'held_daily_cap' };
   await awardSignupReferral(referrer, user);
   return { paid: true };
 }
@@ -190,6 +227,7 @@ async function onEmailVerified(user) {
     const PointsLedger = require('../../models/PointsLedger');
     const have = await PointsLedger.countDocuments({ $or: [{ idemKey: { $in: keys } }, { dedupeKey: { $in: keys } }] });
     if (have >= keys.length) return { paid: false, reason: 'already_paid' };
+    if (await holdIfOverCap(referrer, user)) return { paid: false, reason: 'held_daily_cap' };
     await awardSignupReferral(referrer, user, { verifiedOnly: true });
     return { paid: true };
   } catch (e) {
@@ -198,4 +236,20 @@ async function onEmailVerified(user) {
   }
 }
 
-module.exports = { awardSignupReferral, onSignup, onEmailVerified, settle };
+/** admin: pay a held referral in full (the cap doesn't apply to an admin's decision). Returns the updated hold or null. */
+async function releaseHold(holdId, adminId) {
+  const ReferralHold = require('../../models/ReferralHold');
+  const User = require('../../models/User');
+  const hold = await ReferralHold.findOneAndUpdate({ _id: holdId, status: 'held' }, { $set: { status: 'released', decidedBy: adminId, decidedAt: new Date() } }, { returnDocument: 'after' }).lean();
+  if (!hold) return null;
+  const [referrer, user] = await Promise.all([User.findById(hold.referrer).select('_id role name').lean(), User.findById(hold.referee).lean()]);
+  if (referrer && user) await awardSignupReferral(referrer, user, { verifiedOnly: true });
+  return hold;
+}
+/** admin: never pay a held referral */
+async function dismissHold(holdId, adminId, note = '') {
+  const ReferralHold = require('../../models/ReferralHold');
+  return ReferralHold.findOneAndUpdate({ _id: holdId, status: 'held' }, { $set: { status: 'dismissed', decidedBy: adminId, decidedAt: new Date(), note: String(note || '').slice(0, 300) } }, { returnDocument: 'after' }).lean();
+}
+
+module.exports = { awardSignupReferral, onSignup, onEmailVerified, settle, releaseHold, dismissHold, creditedToday, dailyCap };

@@ -1,5 +1,6 @@
 // referralVerifyGate (P1 follow-up, owner): referral rewards wait for the new student's e-mail code.
-//   flag off: signup with a code pays the referrer +50 +100 and the new student +100 at once, as today
+//   the flag is ON by default since fix/invite-links (owner); FLAG_REFERRAL_VERIFY_GATE=off turns it off
+//   flag off: signup with a code pays the referrer +50 +100 and the new student +100 at once, as before
 //   flag on (for the referrer): nothing at signup; entering the e-mail code pays exactly those three, once;
 //     a wrong code pays nothing; verifying again (or creditReferral on the first sort) never pays twice;
 //     verifiedReferralCount counts only referees who confirmed their e-mail
@@ -39,7 +40,8 @@ const settle = () => new Promise((r) => setTimeout(r, 30));
 (async () => {
   const server = h.start();
 
-  console.log("-- flag off: as today");
+  console.log("-- flag off (FLAG_REFERRAL_VERIFY_GATE=off): as before");
+  process.env.FLAG_REFERRAL_VERIFY_GATE = "off"; // on by default since fix/invite-links
   let { r, id: a } = await signup("RIDA11");
   check("signup with a code: 201, the e-mail code step", r.status === 201 && r.json.requiresVerification === true, r.text);
   check("…paid at signup: referrer +150, new student +100", bal(R) === 150 && bal(a) === 100 && JSON.stringify(ledgerFor(a)) === JSON.stringify(THREE), `${bal(R)} ${bal(a)} ${ledgerFor(a)}`);
@@ -89,5 +91,6 @@ const settle = () => new Promise((r) => setTimeout(r, 30));
   ({ r } = await signup("UNKNOWN123"));
   check("an invalid referral code cannot silently create an unattributed signup", r.status === 400 && /referral code not found/i.test(r.json.message));
   delete process.env.FLAG_REFERRAL_VERIFY_GATE;
+  check("not set: the gate is ON (default since fix/invite-links: points only after the e-mail is verified)", reqS("./config/featureFlags").isEnabled("referralVerifyGate", { id: String(R), role: "student" }) === true);
   h.finish(server);
 })().catch((e) => { console.error(e); process.exit(1); });

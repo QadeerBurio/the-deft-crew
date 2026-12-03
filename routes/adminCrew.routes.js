@@ -656,6 +656,45 @@ router.get('/settings', async (req, res) => {
   }
 });
 
+// ═══════════════════════════════════════════════════════════
+// REFERRALS HELD BY THE DAILY CAP (fix/invite-links)
+//   GET  /referral-holds?status=held|released|dismissed   newest first, with the referrer's and new student's names
+//   POST /referral-holds/:id/release                      pay it in full
+//   POST /referral-holds/:id/dismiss { note? }            never pay it
+// ═══════════════════════════════════════════════════════════
+router.get('/referral-holds', async (req, res) => {
+  try {
+    const ReferralHold = require('../models/ReferralHold');
+    const status = ['held', 'released', 'dismissed'].includes(req.query.status) ? req.query.status : 'held';
+    const holds = await ReferralHold.find({ status }).sort({ createdAt: -1 }).limit(200).lean();
+    const ids = [...new Set(holds.flatMap((h) => [String(h.referrer), String(h.referee)]))];
+    const names = new Map((await User.find({ _id: { $in: ids } }).select('name').lean()).map((u) => [String(u._id), u.name || '']));
+    res.json(holds.map((h) => ({ ...h, referrerName: names.get(String(h.referrer)) || '', refereeName: names.get(String(h.referee)) || '' })));
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+router.post('/referral-holds/:id/release', async (req, res) => {
+  try {
+    if (!require('mongoose').Types.ObjectId.isValid(req.params.id)) return res.status(404).json({ message: 'not found' });
+    const hold = await require('../services/engagement/referralSignup').releaseHold(req.params.id, req.user._id);
+    if (!hold) return res.status(409).json({ message: 'not held (already decided, or not found)' });
+    res.json(hold);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+router.post('/referral-holds/:id/dismiss', async (req, res) => {
+  try {
+    if (!require('mongoose').Types.ObjectId.isValid(req.params.id)) return res.status(404).json({ message: 'not found' });
+    const hold = await require('../services/engagement/referralSignup').dismissHold(req.params.id, req.user._id, req.body?.note);
+    if (!hold) return res.status(409).json({ message: 'not held (already decided, or not found)' });
+    res.json(hold);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
 // Phase A: the permission each admin route needs (middleware/adminAccess.js; shadow mode until adminRbacEnforce)
 require("../middleware/adminAccess").applyPermissions(router, {
   "GET /inbox": "crew.view",
@@ -680,6 +719,9 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "GET /credentials/:id/pdf": "credentials.issue",
   "POST /points/award": "points.award",
   "POST /badges/award": "points.award",
+  "GET /referral-holds": "crew.view",
+  "POST /referral-holds/:id/release": "crew.manage",
+  "POST /referral-holds/:id/dismiss": "crew.manage",
 }, "adminCrew.routes.js");
 
 module.exports = router;
