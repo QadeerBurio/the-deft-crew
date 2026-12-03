@@ -225,27 +225,64 @@ async function creditReferral(refereeUserId) {
 }
 
 // ═══════════════════════════════════════════════════════════════
-// HELPER — count referees who have sorted at least one card
+// fix/referral-count: who a student referred, one definition for every count (the crew screen, levels, badges, the
+// leaderboard, the ambassador hub):
+//   joined    every student whose referredBy is this user. Signup writes the referrer's ObjectId; an id stored as a
+//             string (an old import or script) counts too, so the query skips Mongoose's casting (the raw collection).
+//   verified  joined and past the e-mail gate: emailVerified not false (accounts from before e-mail verification have
+//             no field and count), and not held or dismissed by the daily cap (models/ReferralHold)
+//   pending   joined, still waiting for the e-mail code (emailVerified false)
+//   held      held by the daily cap, waiting for an admin (not credited); dismissed: an admin said no
+// (Until 3 Dec 2026 "verified" meant "did a first mission" here, while the signup rewards counted e-mail-verified
+// friends: each one overwrote the other's verifiedReferralCount.)
 // ═══════════════════════════════════════════════════════════════
+const mongoose = require('mongoose');
+
+/** the referredBy filter for a referrer: the ObjectId and the same id as a string (raw collection queries) */
+function refereeFilter(referrerId, since = null) {
+  const s = String(referrerId);
+  const ids = mongoose.Types.ObjectId.isValid(s) ? [new mongoose.Types.ObjectId(s), s] : [s];
+  return { referredBy: { $in: ids }, ...(since ? { createdAt: { $gte: since } } : {}) };
+}
+
+/** every student this user referred (raw documents: _id, name, email, profileImage, createdAt, emailVerified) */
+async function refereesOf(referrerId, since = null) {
+  return User.collection
+    .find(refereeFilter(referrerId, since), { projection: { _id: 1, name: 1, email: 1, profileImage: 1, createdAt: 1, emailVerified: 1, role: 1 } })
+    .toArray();
+}
+
+async function countJoined(referrerId, since = null) {
+  return User.collection.countDocuments(refereeFilter(referrerId, since));
+}
+
+/** { joined, verified, pending, held, dismissed, referees: [{ ...doc, status }] } */
+async function referralBreakdown(referrerId, since = null) {
+  const referees = await refereesOf(referrerId, since);
+  const holds = referees.length
+    ? await require('../../models/ReferralHold').find({ referee: { $in: referees.map((r) => r._id) } }).select('referee status').lean()
+    : [];
+  const holdOf = new Map(holds.map((x) => [String(x.referee), x.status]));
+  const out = { joined: referees.length, verified: 0, pending: 0, held: 0, dismissed: 0, referees: [] };
+  for (const r of referees) {
+    const hold = holdOf.get(String(r._id));
+    const status = hold === 'held' ? 'held' : hold === 'dismissed' ? 'dismissed' : r.emailVerified === false ? 'pending_email' : 'verified';
+    out[status === 'pending_email' ? 'pending' : status] += 1;
+    out.referees.push({ ...r, status });
+  }
+  return out;
+}
+
+/** verified referrals (the e-mail gate passed, not held): what levels, badges and the leaderboard count */
 async function computeVerifiedCount(referrerId) {
-  const referees = await User.find({ referredBy: referrerId })
-    .select('_id')
-    .lean();
-
-  if (referees.length === 0) return 0;
-
-  const refereeIds = referees.map((r) => r._id);
-
-  const verified = await EngagementProfile.countDocuments({
-    user: { $in: refereeIds },
-    sortedCount: { $gt: 0 },
-  });
-
-  return verified;
+  return (await referralBreakdown(referrerId)).verified;
 }
 
 module.exports = {
   creditReferral,
   creditReferralOnSignup,
   computeVerifiedCount,
+  countJoined,
+  referralBreakdown,
+  refereeFilter,
 };

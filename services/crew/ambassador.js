@@ -34,14 +34,15 @@ function karachiMonthStart(now = new Date()) {
   return new Date(Date.UTC(pkt.getUTCFullYear(), pkt.getUTCMonth(), 1) - PKT_MS);
 }
 
-/** Friends who joined with this student's code and verified their e-mail, since a date */
+/** Friends who joined with this student's code and passed the e-mail gate (older accounts without the field count;
+ *  held by the daily cap don't), since a date: the same count as the crew screen (services/engagement/referral.js) */
 async function verifiedReferrals(userId, since) {
-  return User.countDocuments({ referredBy: userId, emailVerified: true, ...(since ? { createdAt: { $gte: since } } : {}) });
+  return (await require("../engagement/referral").referralBreakdown(userId, since || null)).verified;
 }
 
 async function goodMoment(user, profile, now) {
   const since = new Date(now.getTime() - 2 * DAY);
-  if (await User.exists({ referredBy: user._id, emailVerified: true, createdAt: { $gte: since } })) return "friend_joined";
+  if (await User.exists({ referredBy: user._id, emailVerified: { $ne: false }, createdAt: { $gte: since } })) return "friend_joined";
   const PromoCode = require("../../models/PromoCode");
   const claims = await PromoCode.find({ student: user._id }).select("createdAt").sort({ createdAt: -1 }).limit(3).lean();
   if (claims.length >= 3 && claims[0].createdAt && new Date(claims[0].createdAt) >= since) return "deals_claimed";
@@ -148,7 +149,7 @@ async function hub(userId, now = new Date()) {
   const ambassadors = await EngagementProfile.find({ "partner.type": "ambassador" }).select("user").lean();
   const ids = ambassadors.map((p) => p.user);
   const counts = new Map(ids.map((id) => [String(id), 0]));
-  const rows = await User.find({ referredBy: { $in: ids }, emailVerified: true, createdAt: { $gte: monthStart } }).select("referredBy").lean();
+  const rows = await User.find({ referredBy: { $in: ids }, emailVerified: { $ne: false }, createdAt: { $gte: monthStart } }).select("referredBy").lean();
   for (const r of rows) counts.set(String(r.referredBy), (counts.get(String(r.referredBy)) || 0) + 1);
   const mine = counts.get(String(userId)) || 0;
   const rank = 1 + [...counts.values()].filter((n) => n > mine).length;
