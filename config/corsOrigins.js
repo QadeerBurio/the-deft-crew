@@ -16,6 +16,7 @@ const BASE = [
   "https://tdc-admin-portal.vercel.app",
   "https://the-deft-crew-production.up.railway.app",
   "https://tdc-server-staging.up.railway.app",
+  "http://localhost:3000/",
 ];
 const PREVIEW = /^https:\/\/tdc-admin-portal-[a-z0-9-]+-abdul-qadeers-projects-04dc2951\.vercel\.app$/;
 const LOCAL = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d{2,5})?$/;
