@@ -512,6 +512,30 @@ async function evaluateLevelsNow(userId) {
         createdAt: now,
       });
 
+      issued.push({
+        id: tier.id,
+        label: tier.label || tier.id,
+        reward: tier.reward,
+        discount: tier.discount || null,
+      });
+    }
+
+    // fix/referral-count: one level-up push per user per Karachi day, for the highest tier reached (a recount can
+    // cross several tiers at once; each still gets its in-app popup above). Later the same day: popups only.
+    let pushTier = null;
+    if (issued.length > 0) {
+      const today = dayKey(now);
+      if (profile.levelPushDay !== today) {
+        const top = issued[issued.length - 1];
+        pushTier = LEVELS.find((t) => t.id === top.id) || null;
+        profile.levelPushDay = today;
+      } else {
+        console.log(`[engine.evaluateLevelsNow] ${userId}: ${issued.length} tier(s) reached, level-up push already sent today (popups only)`);
+      }
+      await profile.save();
+    }
+    if (pushTier) {
+      const tier = pushTier;
       setImmediate(async () => {
         try {
           await pushGateway.sendFromCopy(
@@ -532,19 +556,8 @@ async function evaluateLevelsNow(userId) {
           console.error('[engine.evaluateLevelsNow] tier push failed:', e.message);
         }
       });
-
-      issued.push({
-        id: tier.id,
-        label: tier.label || tier.id,
-        reward: tier.reward,
-        discount: tier.discount || null,
-      });
     }
-
-    if (issued.length > 0) {
-      await profile.save();
-    }
-    return { issued };
+    return { issued, pushed: pushTier ? pushTier.id : null };
   } catch (err) {
     console.error('[engine.evaluateLevelsNow]', err);
     return { issued: [], error: err.message };

@@ -70,6 +70,8 @@ const profileSchema = new mongoose.Schema(
       reachedAt:   { type: Date,   default: null },
       tiersIssued: { type: [String], default: [] },     // ['rookie','starter',...]
     },
+    // Karachi day ("YYYY-MM-DD") of the last level-up push: at most one a day (services/engagement/engine.js)
+    levelPushDay: { type: String, default: null },
 
     // ✅ Active tier discount (only highest tier's discount is live)
     tierDiscount: {
