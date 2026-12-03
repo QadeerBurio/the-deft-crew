@@ -12,7 +12,7 @@ const referralClickSchema = new mongoose.Schema(
     },
     channel: {
       type: String,
-      enum: ['ig', 'wa', 'tt', 'copy', 'direct', 'unknown'],
+      enum: ['ig', 'wa', 'tt', 'copy', 'image', 'direct', 'unknown'],
       default: 'unknown',
     },
     userAgent: { type: String, default: '' },

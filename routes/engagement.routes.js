@@ -1477,7 +1477,7 @@ router.get('/referrals/me', auth, requireAuth, async (req, res) => {
     const userIdObj = new mongoose.Types.ObjectId(userId);
 
     const userDoc = await User.findById(userId)
-      .select('name referralCode referralCount canApplyForTdcCard')
+      .select('name referralCode canApplyForTdcCard')
       .lean();
 
     if (!userDoc) return res.status(404).json({ message: 'user not found' });
@@ -1517,7 +1517,7 @@ router.get('/referrals/me', auth, requireAuth, async (req, res) => {
     }
 
     const verifiedCount = liveVerifiedCount;
-    const rawCount = userDoc.referralCount || 0;
+    const rawCount = await User.countDocuments({ referredBy: userId });
 
     // ── Build enriched referees with live verified flags ──
     const referees = await User.find({ referredBy: userId })
@@ -1550,7 +1550,7 @@ router.get('/referrals/me', auth, requireAuth, async (req, res) => {
       };
     });
 
-    const pendingCount = enrichedReferees.filter((r) => !r.verified).length;
+    const pendingCount = Math.max(0, rawCount - verifiedCount);
 
     return res.json({
       referralCode: userDoc.referralCode || '',

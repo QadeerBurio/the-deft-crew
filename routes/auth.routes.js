@@ -299,9 +299,11 @@ router.post("/signup", async (req, res) => {
     // 5. Handle Referrer lookup
     let referrer = null;
     if (referralCodeInput) {
-      referrer = await User.findOne({
-        referralCode: referralCodeInput.toUpperCase(),
-      });
+      const code = typeof referralCodeInput === "string" ? referralCodeInput.trim().toUpperCase() : "";
+      if (/^[A-Z0-9]{4,12}$/.test(code)) {
+        referrer = await User.findOne({ referralCode: code, role: "student" });
+      }
+      if (!referrer) return res.status(400).json({ message: "Referral code not found. Check the code or leave it blank." });
     }
 
     // 6. Create the User

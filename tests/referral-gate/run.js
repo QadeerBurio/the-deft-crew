@@ -86,6 +86,8 @@ const settle = () => new Promise((r) => setTimeout(r, 30));
   check("switching the flag on later: verifying a paid account pays nothing more; balances unchanged", r.status === 200 && JSON.stringify([bal(R), bal(a), bal(R2), bal(d)]) === JSON.stringify(pre) && res.paid === false, `${pre} → ${[bal(R), bal(a), bal(R2), bal(d)]}`);
   ({ r } = await signup(undefined));
   check("signup without a code: nothing to do either way", r.status === 201);
+  ({ r } = await signup("UNKNOWN123"));
+  check("an invalid referral code cannot silently create an unattributed signup", r.status === 400 && /referral code not found/i.test(r.json.message));
   delete process.env.FLAG_REFERRAL_VERIFY_GATE;
   h.finish(server);
 })().catch((e) => { console.error(e); process.exit(1); });

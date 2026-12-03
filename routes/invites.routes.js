@@ -13,7 +13,7 @@ const ReferralClick = require("../models/ReferralClick");
 const { clientIp } = require("../services/loginGuard");
 
 const router = express.Router();
-const CHANNELS = new Set(["wa", "ig", "tt", "copy", "direct"]);
+const CHANNELS = new Set(["wa", "ig", "tt", "copy", "image", "direct"]);
 const CODE = /^[A-Z0-9]{4,12}$/;
 const firstName = (name) => String(name || "").trim().split(/\s+/)[0] || "";
 // a salted, shortened hash: counts repeat opens from one address without keeping the address

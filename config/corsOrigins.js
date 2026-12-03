@@ -12,6 +12,7 @@
 const BASE = [
   "https://gettdc.pk",
   "https://www.gettdc.pk",
+  "https://go.gettdc.pk",
   "https://tdc-admin-portal.vercel.app",
   "https://the-deft-crew-production.up.railway.app",
   "https://tdc-server-staging.up.railway.app",
