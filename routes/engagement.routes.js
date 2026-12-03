@@ -1486,9 +1486,12 @@ router.get('/referrals/me', auth, requireAuth, async (req, res) => {
       .select('verifiedReferralCount points level')
       .lean();
 
-    // ── Recompute verified count from source of truth (live) ──
-    const { computeVerifiedCount } = require('../services/engagement/referral');
-    const liveVerifiedCount = await computeVerifiedCount(userId);
+    // ── The counts, live (fix/referral-count: services/engagement/referral.js referralBreakdown) ──
+    //   joined (rawCount): every student whose referredBy is this user; verified: the e-mail gate passed (older accounts
+    //   without the field count), not held; pending: waiting for the e-mail code; held: over the daily cap, not credited
+    const { referralBreakdown } = require('../services/engagement/referral');
+    const breakdown = await referralBreakdown(userId);
+    const liveVerifiedCount = breakdown.verified;
 
     // ── Sync profile if mismatch (self-healing) ──
     if (liveVerifiedCount !== (profile?.verifiedReferralCount || 0)) {
@@ -1517,14 +1520,12 @@ router.get('/referrals/me', auth, requireAuth, async (req, res) => {
     }
 
     const verifiedCount = liveVerifiedCount;
-    const rawCount = await User.countDocuments({ referredBy: userId });
+    const rawCount = breakdown.joined;
 
-    // ── Build enriched referees with live verified flags ──
-    const referees = await User.find({ referredBy: userId })
-      .select('name email profileImage createdAt role')
-      .sort({ createdAt: -1 })
-      .limit(50)
-      .lean();
+    // ── The friends (newest 50), each with its status ──
+    const referees = [...breakdown.referees]
+      .sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0))
+      .slice(0, 50);
 
     const refereeIds = referees.map((r) => r._id);
     const refereeProfiles = await EngagementProfile.find({
@@ -1545,12 +1546,14 @@ router.get('/referrals/me', auth, requireAuth, async (req, res) => {
         email: r.email,
         profileImage: r.profileImage || null,
         joinedAt: r.createdAt,
-        sortedCount,
-        verified: sortedCount > 0,
+        sortedCount, // missions done (shown as activity; no longer what "verified" means)
+        status: r.status, // verified | pending_email | held | dismissed
+        verified: r.status === 'verified',
       };
     });
 
-    const pendingCount = Math.max(0, rawCount - verifiedCount);
+    const pendingCount = breakdown.pending; // waiting for the e-mail code
+    const heldCount = breakdown.held; // over the daily cap, waiting for an admin (not credited)
 
     return res.json({
       referralCode: userDoc.referralCode || '',
@@ -1558,6 +1561,7 @@ router.get('/referrals/me', auth, requireAuth, async (req, res) => {
       rawCount,
       verifiedCount,
       pendingCount,
+      heldCount,
       lifetimeReferral,
       level: profile?.level?.id || 'member',
       tiersIssued: profile?.level?.tiersIssued || [],

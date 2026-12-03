@@ -107,14 +107,9 @@ async function awardSignupReferral(referrer, user, opts = {}) {
     // ── Update verifiedReferralCount on referrer's profile ──
     try {
       const EngagementProfile = require("../../models/EngagementProfile");
-      const User2 = require("../../models/User");
-      const referees = await User2.find(opts.verifiedOnly ? { referredBy: referrer._id, emailVerified: { $ne: false } } : { referredBy: referrer._id })
-        .select('_id')
-        .lean();
-      const refereeIds = referees.map((r) => r._id);
-
-      // For immediate-credit model, all referees count as verified
-      const verifiedCount = refereeIds.length;
+      // fix/referral-count: the one definition (services/engagement/referral.js): the e-mail gate passed (older accounts
+      // without the field count), not held by the daily cap; the same number the crew screen shows
+      const verifiedCount = await require("./referral").computeVerifiedCount(referrer._id);
 
       await EngagementProfile.findOneAndUpdate(
         { user: referrer._id },
