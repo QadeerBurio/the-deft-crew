@@ -15,6 +15,10 @@
 const crypto = require("crypto");
 const h = require("../hiring-fixes/harness")(process.argv[2], { extraRoutes: [["/api/events", "./routes/event.routes"], ["/api/organizer", "./routes/organizer.routes"]] });
 const { check, oid, user, token, fake, call, start, finish, reqS } = h;
+// the Organizer Agreement is published and accepted for every workspace here (tests/organizer-agreement covers the gate)
+const AGREEMENT_DIR = require("fs").mkdtempSync(require("path").join(require("os").tmpdir(), "tdc-agreement-"));
+require("fs").writeFileSync(require("path").join(AGREEMENT_DIR, "organizer-agreement-v1.md"), ["# Organizer Agreement", "", "Test text."].join("\n"));
+process.env.ORGANIZER_AGREEMENT_DIR = AGREEMENT_DIR;
 
 const { Event, Registration } = reqS("./models/Event");
 const coll = (M) => M.collection.collectionName;
@@ -49,6 +53,7 @@ fake.seed(coll(OrganizerMembership), [
   { _id: oid(), userId: OWNER, workspaceId: WS, role: "owner" }, { _id: oid(), userId: OWNER2, workspaceId: WS2, role: "owner" },
   { _id: oid(), userId: OWNER3, workspaceId: WS3, role: "owner" }, { _id: oid(), userId: OTHER, workspaceId: WSX, role: "owner" },
 ]);
+fake.seed(reqS("./models/OrganizerAgreementAcceptance").collection.collectionName, [WS, WS2, WS3, WSX].map((w) => ({ _id: oid(), workspaceId: w, userId: OWNER, version: "v1", textSha256: "x", acceptedAt: new Date() })));
 const DRAFT_PLACEHOLDER = oid();
 fake.seed(coll(OrganizerTeamMember), [
   { _id: oid(), workspaceId: WS, userId: MGR, role: "manager", draftIds: [], status: "active", createdAt: new Date() },

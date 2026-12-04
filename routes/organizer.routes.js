@@ -57,6 +57,12 @@
 //   POST /admin/disputes/:id/proof-link          a 5-minute link to the proof (logged: the only way admins see proofs)
 //   POST /admin/disputes/:id/decide              { outcome: upheld | rejected, note, pause } (pause: the workspace)
 //   POST /admin/workspaces/:id/paid-cap          { lifted, reason } the new-organizer cap (organizers.review; logged)
+// Organizer Agreement (config/organizerAgreement.js; eventPaidV1 for the owner):
+//   GET  /workspaces/:wid/agreement               the current text and this workspace's acceptance (events.view)
+//   POST /workspaces/:wid/agreement/accept        { version, accept: true } the owner only; stored with the time and
+//                                                 an IP hash; a new version needs a new acceptance
+//   a paid draft can't be submitted until the current version is published and accepted
+//   GET /admin/applications: agreement { version, published, accepted, acceptedAt, acceptedBy } per workspace
 //   GET  /admin/applications                     ?status (organizers.review)
 //   GET  /admin/applications/:id/documents/:documentId   the file (organizers.review; logged)
 //   POST /admin/applications/:id/decide          { action: approve | reject | suspend, reason }
@@ -87,6 +93,9 @@ const content = require("../services/events/organizerContent");
 const cover = require("../services/events/organizerCover");
 const publisher = require("../services/events/organizerPublish");
 const paidSvc = require("../services/events/organizerPaid"); // Phase 3b (eventPaidV1)
+const agreementSvc = require("../services/events/organizerAgreement");
+// the visitor's address: Railway's proxy adds it last in X-Forwarded-For ("trust proxy" is not set)
+const clientIp = (req) => String(req.headers["x-forwarded-for"] || "").split(",").pop().trim() || req.ip || "";
 const EventDispute = require("../models/EventDispute");
 const PaymentProof = require("../models/PaymentProof");
 const { audit, PublishError } = publisher;
@@ -488,7 +497,10 @@ router.post("/workspaces/:wid/events/:id/submit", ...inWorkspace("events.edit"),
   if (d.status === "approved" && d.publishedVersion === d.version) return fail(res, 409, "NO_CHANGES", "Nothing changed since it was published");
   const ev = await liveEvent(d);
   if (ev && ev.status === "cancelled") return fail(res, 409, "CANCELLED", "This event was cancelled");
-  const errs = content.submitErrors(content.plain(d.content), { workspaceId: String(req.workspace._id), registeredCount: ev?.registeredCount || 0, published: !!ev, paid: await paidCtx(req) });
+  // a paid draft also needs the Organizer Agreement (published and accepted by the owner)
+  const paid = await paidCtx(req);
+  if (paid.on) paid.agreement = await agreementSvc.status(req.workspace._id);
+  const errs = content.submitErrors(content.plain(d.content), { workspaceId: String(req.workspace._id), registeredCount: ev?.registeredCount || 0, published: !!ev, paid });
   if (errs.length) return fail(res, 400, "INCOMPLETE", errs[0], { errors: errs });
   const regs = ev ? ev.registeredCount || 0 : 0;
   d.sensitiveChanges = d.publishedContent ? content.sensitiveChanges(content.plain(d.publishedContent), content.plain(d.content), regs) : [];
@@ -766,7 +778,24 @@ router.get("/workspaces/:wid/events/:id/registrations.csv", ...inWorkspace("regi
 
 // ── Phase 3b: paid events (owner, manager) ──────────────────────────────────
 router.get("/workspaces/:wid/paid", ...inWorkspace("events.view"), paidGate, handle(async (req, res) => {
-  res.json({ caps: await paidSvc.capsFor(req.workspace._id), cap: paidSvc.CAP });
+  res.json({ caps: await paidSvc.capsFor(req.workspace._id), cap: paidSvc.CAP, agreement: await agreementSvc.status(req.workspace._id) });
+}));
+
+// the Organizer Agreement: anyone in the workspace (not check-in staff) reads it; only the owner accepts it
+router.get("/workspaces/:wid/agreement", ...inWorkspace("events.view"), paidGate, handle(async (req, res) => {
+  const a = agreementSvc.current();
+  res.json({ ...(await agreementSvc.status(req.workspace._id)), text: a.text, workspace: req.workspace.name });
+}));
+router.post("/workspaces/:wid/agreement/accept", ...inWorkspace("workspace.edit"), paidGate, handle(async (req, res) => {
+  if (req.body?.accept !== true) return fail(res, 400, "INVALID", "Tick the box to accept the agreement", { field: "accept" });
+  try {
+    const r = await agreementSvc.accept({ workspace: req.workspace, userId: req.userId, version: req.body?.version, ip: clientIp(req) });
+    if (r.created) await audit({ workspaceId: req.workspace._id, actorId: req.userId, actorKind: "organizer", action: "agreement.accepted", note: r.acceptance.version, meta: { version: r.acceptance.version, textSha256: r.acceptance.textSha256 } });
+    res.status(r.created ? 201 : 200).json({ agreement: await agreementSvc.status(req.workspace._id) });
+  } catch (e) {
+    if (!(e instanceof agreementSvc.AgreementError)) throw e;
+    return fail(res, e.status, e.code, e.message);
+  }
 }));
 
 const PAY_FILTER = {
@@ -867,6 +896,10 @@ router.get("/admin/applications", ...admin("organizers.review"), handle(async (r
   const users = await User.find({ _id: { $in: owners.map((o) => o.userId) } }).select("name email role createdAt").lean();
   const docs = await OrganizerVerificationDocument.find({ workspaceId: { $in: list.map((w) => w._id) } }).select("workspaceId kind fileName mimeType size createdAt").lean();
   const uById = new Map(users.map((u) => [String(u._id), u]));
+  // the Organizer Agreement's current version: who accepted it, and when
+  const ag = agreementSvc.current();
+  const acc = ag.published ? await require("../models/OrganizerAgreementAcceptance").find({ workspaceId: { $in: list.map((w) => w._id) }, version: ag.version }).lean() : [];
+  const accBy = new Map(acc.map((a) => [String(a.workspaceId), a]));
   res.json({
     items: list.map((w) => {
       const o = owners.find((x) => String(x.workspaceId) === String(w._id));
@@ -874,6 +907,7 @@ router.get("/admin/applications", ...admin("organizers.review"), handle(async (r
       return {
         ...workspaceView(w),
         paidCap: { lifted: !!w.paidCap?.lifted, reason: w.paidCap?.reason || "", at: w.paidCap?.at || null }, // Phase 3b
+        agreement: { version: ag.version, published: ag.published, accepted: accBy.has(String(w._id)), acceptedAt: accBy.get(String(w._id))?.acceptedAt || null, acceptedBy: accBy.get(String(w._id))?.userId ? String(accBy.get(String(w._id)).userId) : null },
         owner: u ? { id: String(u._id), name: u.name || "", email: u.email || "", accountType: u.role, since: u.createdAt } : null,
         verification: { method: w.verification?.method, universityEmail: w.verification?.universityEmail || "", domainMatches: !!w.verification?.domainMatches },
         documents: docs.filter((x) => String(x.workspaceId) === String(w._id)).map((x) => ({ id: String(x._id), kind: x.kind, fileName: x.fileName, mimeType: x.mimeType, size: x.size, uploadedAt: x.createdAt })),
