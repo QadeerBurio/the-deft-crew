@@ -37,6 +37,14 @@ const schema = new mongoose.Schema({
     dailySummary: { type: Boolean, default: false },
   },
   status: { type: String, enum: STATUSES, default: "pending", index: true },
+  // Phase 3b: the new-organizer cap on paid events (PKR 3,000 a ticket, 100 paid seats) until 3 completed events
+  // with no upheld dispute; an admin can lift it (logged)
+  paidCap: {
+    lifted: { type: Boolean, default: false },
+    by: { type: ObjectId, ref: "User", default: null },
+    at: { type: Date, default: null },
+    reason: { type: String, default: "", maxlength: 500 },
+  },
   reason: { type: String, default: "", maxlength: 500 }, // the reviewer's reason (rejected / suspended)
   reviewedBy: { type: ObjectId, ref: "User", default: null },
   reviewedAt: { type: Date, default: null },

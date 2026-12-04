@@ -12,8 +12,9 @@ const EventDraft = require("../../models/EventDraft");
 
 const ABILITIES = {
   //                 workspace settings, team, cancelling an event and the check-in window override stay with the owner
-  owner: ["workspace.view", "workspace.edit", "team.manage", "events.view", "events.edit", "events.cancel", "registrations.view", "registrations.export", "checkin", "checkin.undo", "checkin.override", "activity.view"],
-  manager: ["workspace.view", "events.view", "events.edit", "registrations.view", "registrations.export", "checkin", "checkin.undo", "activity.view"],
+  owner: ["workspace.view", "workspace.edit", "team.manage", "events.view", "events.edit", "events.cancel", "registrations.view", "registrations.export", "checkin", "checkin.undo", "checkin.override", "activity.view", "payments.view", "payments.decide", "refunds.mark"],
+  // Phase 3b (eventPaidV1): owner and manager review payments and mark refunds; check-in staff never see payments
+  manager: ["workspace.view", "events.view", "events.edit", "registrations.view", "registrations.export", "checkin", "checkin.undo", "activity.view", "payments.view", "payments.decide", "refunds.mark"],
   checkin: ["checkin"],
 };
 const MAX_TEAM = 20; // active members + pending invites per workspace

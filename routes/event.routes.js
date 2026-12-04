@@ -75,56 +75,9 @@ const normTxn = (v) => {
   return /^[A-Z0-9-]{6,40}$/.test(t) ? t : null;
 };
 
-// Take `qty` seats in ONE atomic update: the capacity (and the tier's remaining
-// tickets) are checked by the same findOneAndUpdate that increments the count, so two
-// students can't both get the last seat. Returns the updated event, or null if full.
-async function reserveSeats(eventId, qty, tierName) {
-  const filter = {
-    _id: eventId,
-    status: 'approved',
-    isExpired: { $ne: true },
-    $or: [
-      { capacity: null },
-      { $expr: { $lte: [{ $add: [{ $ifNull: ['$registeredCount', 0] }, qty] }, '$capacity'] } },
-    ],
-  };
-  const update = { $inc: { registeredCount: qty } };
-  if (tierName) {
-    filter.ticketTiers = { $elemMatch: { name: tierName, remaining: { $gte: qty } } };
-    update.$inc['ticketTiers.$.remaining'] = -qty;
-    update.$inc['ticketTiers.$.sold'] = qty;
-  }
-  return Event.findOneAndUpdate(filter, update, { returnDocument: 'after' });
-}
-
-// Give seats back (cancel, rejected payment, failed save). Never goes below zero.
-async function releaseSeats(eventId, qty, tierName) {
-  if (!qty) return;
-  try {
-    const filter = { _id: eventId, registeredCount: { $gte: qty } };
-    const update = { $inc: { registeredCount: -qty } };
-    if (tierName) {
-      filter.ticketTiers = { $elemMatch: { name: tierName, sold: { $gte: qty } } };
-      update.$inc['ticketTiers.$.remaining'] = qty;
-      update.$inc['ticketTiers.$.sold'] = -qty;
-    }
-    await Event.updateOne(filter, update);
-  } catch (e) {
-    console.warn('[events] seat release failed:', e.message);
-  }
-}
-
-// why reserveSeats said no, in words
-async function fullMessage(eventId, tierName) {
-  const ev = await Event.findById(eventId);
-  if (!ev || ev.status !== 'approved' || ev.isExpired) return 'Registration for this event is closed.';
-  if (tierName) {
-    const t = (ev.ticketTiers || []).find((x) => x.name === tierName);
-    if (t && t.remaining < 1) return `${tierName} tickets are sold out.`;
-    if (t) return `Only ${t.remaining} ${tierName} tickets left.`;
-  }
-  return 'This event is full.';
-}
+// seats and the payment review: services/events/payments.js (shared with the organizer portal, Phase 3b)
+const { reserveSeats, releaseSeats, fullMessage, decidePayment, PaymentError } = require('../services/events/payments');
+const organizerPaid = require('../services/events/organizerPaid'); // Event Creator Phase 3b (flag eventPaidV1)
 
 // Creator or admin. An event with no creator (imported / CSV) is admin only.
 const canManageEvent = (req, event) => {
@@ -625,12 +578,19 @@ router.post('/register', auth, requireUser, async (req, res) => {
         if (!methods.includes(method)) errors.push('Choose how you paid');
         const txn = normTxn(p.transactionId);
         if (!txn) errors.push('Enter the transaction ID from your payment (6 to 40 letters or numbers)');
-        if (p.receiptUrl && !isProjectCloudinaryUrl(p.receiptUrl)) errors.push('Upload the receipt from the app');
+        // Event Creator Phase 3b: an organizer's event keeps the proof private (uploaded to POST /:id/payment-proof-file)
+        const orgEvent = !!event.ownerMeta?.workspaceId;
+        let receiptId;
+        if (orgEvent) {
+          receiptId = await organizerPaid.ownUnattachedProof(p.receiptId, userId, event._id);
+          if (!receiptId) errors.push('Add a screenshot of your payment');
+        } else if (p.receiptUrl && !isProjectCloudinaryUrl(p.receiptUrl)) errors.push('Upload the receipt from the app');
         payment = {
           status: 'pending',
           method,
           transactionId: txn || undefined,
-          receiptUrl: p.receiptUrl ? String(p.receiptUrl).trim() : undefined,
+          receiptUrl: !orgEvent && p.receiptUrl ? String(p.receiptUrl).trim() : undefined,
+          receiptId: receiptId || undefined,
           amount,
           submittedAt: new Date(),
         };
@@ -678,6 +638,7 @@ router.post('/register', auth, requireUser, async (req, res) => {
       throw saveErr;
     }
     held = null;
+    if (newReg.payment?.receiptId) await organizerPaid.attachProof(newReg.payment.receiptId, newReg._id);
 
     // free event: the ticket is issued now (once) and sent in the background. The reply
     // stays exactly as before (old builds); the app reads tickets from my-registrations.
@@ -751,6 +712,11 @@ router.delete('/register/:eventId', auth, requireUser, async (req, res) => {
       return res.status(401).json({ error: 'Authentication required' });
     }
 
+    // Event Creator Phase 3b: on a paid organizer event the money is with the organizer: the registration stays (refunds
+    // and disputes need it) and the student is pointed to the organizer
+    const paidOrg = await organizerPaid.selfCancelBlocked(eventId, userId);
+    if (paidOrg) return conflict(res, paidOrg.message, { refundContact: paidOrg.refundContact });
+
     const registration = await Registration.findOneAndDelete({
       eventId,
       userId,
@@ -799,12 +765,18 @@ router.patch('/registrations/:id/payment-proof', auth, requireUser, async (req, 
       return badRequest(res, status === 'verified' ? 'This payment is already verified.' : 'This registration has no payment to update.');
     }
 
-    const event = await Event.findById(reg.eventId).select('+paymentAccounts');
+    const event = await Event.findById(reg.eventId).select('+paymentAccounts +ownerMeta');
     if (!event) return res.status(404).json({ message: 'Event not found', error: 'Event not found' });
 
     const txn = normTxn(req.body.transactionId);
     if (!txn) return badRequest(res, 'Enter the transaction ID from your payment (6 to 40 letters or numbers)');
-    if (req.body.receiptUrl && !isProjectCloudinaryUrl(req.body.receiptUrl)) return badRequest(res, 'Upload the receipt from the app');
+    // Event Creator Phase 3b: an organizer's event: a new private proof
+    const orgEvent = !!event.ownerMeta?.workspaceId;
+    let receiptId = null;
+    if (orgEvent) {
+      receiptId = await organizerPaid.ownUnattachedProof(req.body.receiptId, getUserId(req), event._id);
+      if (!receiptId) return badRequest(res, 'Add a screenshot of your payment');
+    } else if (req.body.receiptUrl && !isProjectCloudinaryUrl(req.body.receiptUrl)) return badRequest(res, 'Upload the receipt from the app');
     let method = reg.payment.method;
     if (req.body.method) {
       method = String(req.body.method).toLowerCase();
@@ -825,7 +797,8 @@ router.patch('/registrations/:id/payment-proof', auth, requireUser, async (req, 
     reg.payment.status = 'pending';
     reg.payment.method = method;
     reg.payment.transactionId = txn;
-    reg.payment.receiptUrl = req.body.receiptUrl ? String(req.body.receiptUrl).trim() : reg.payment.receiptUrl;
+    if (orgEvent) reg.payment.receiptId = receiptId;
+    else reg.payment.receiptUrl = req.body.receiptUrl ? String(req.body.receiptUrl).trim() : reg.payment.receiptUrl;
     reg.payment.submittedAt = new Date();
     reg.payment.reviewedBy = undefined;
     reg.payment.reviewedAt = undefined;
@@ -839,7 +812,8 @@ router.patch('/registrations/:id/payment-proof', auth, requireUser, async (req, 
       throw saveErr;
     }
     reservedQty = 0;
-    res.json({ success: true, message: 'Payment proof sent. We will check it soon.', payment: { status: reg.payment.status, amount: reg.payment.amount, method: reg.payment.method } });
+    if (receiptId) await organizerPaid.attachProof(receiptId, reg._id);
+    res.json({ success: true, message: orgEvent ? 'Payment proof sent. The organizer will check it soon.' : 'Payment proof sent. We will check it soon.', payment: { status: reg.payment.status, amount: reg.payment.amount, method: reg.payment.method } });
   } catch (err) {
     if (reservedQty && reg) await releaseSeats(reg.eventId, reservedQty, reg.ticket?.tier);
     console.error('Payment proof error:', err);
@@ -859,56 +833,16 @@ router.patch('/registrations/:id/payment', auth, isAdmin, async (req, res) => {
     if (!isObjectId(req.params.id)) return res.status(404).json({ message: 'Registration not found', error: 'Registration not found' });
     const reg = await Registration.findById(req.params.id);
     if (!reg) return res.status(404).json({ message: 'Registration not found', error: 'Registration not found' });
-
-    const status = reg.payment?.status || 'not_required';
-    if (status === 'not_required') return badRequest(res, 'This registration has no payment.');
-    if (action === 'verify' && status === 'verified') return badRequest(res, 'Already verified.');
-    if (action === 'reject' && status === 'rejected') return badRequest(res, 'Already rejected.');
-    const reason = String(req.body?.reason || '').trim().slice(0, 300);
-
-    const qty = reg.ticket?.quantity || 1;
-    if (action === 'verify' && status === 'rejected') {
-      const ok = await reserveSeats(reg.eventId, qty, reg.ticket?.tier);
-      if (!ok) return conflict(res, await fullMessage(reg.eventId, reg.ticket?.tier), { full: true });
-      reg.seats = qty;
-    }
-
-    reg.payment.status = action === 'verify' ? 'verified' : 'rejected';
-    reg.payment.reviewedBy = getUserId(req);
-    reg.payment.reviewedAt = new Date();
-    reg.payment.rejectReason = action === 'reject' ? reason || undefined : undefined;
-    const release = action === 'reject' ? reg.seats || 0 : 0;
-    if (action === 'reject') reg.seats = 0;
-    // reject cancels the tickets; verifying again brings the same tickets back
-    tickets.applyPaymentToTickets(reg, action);
-    await reg.save();
-    if (release) await releaseSeats(reg.eventId, release, reg.ticket?.tier);
-
-    // first verify: the tickets are issued (once) and their "ticket is ready" notification
-    // replaces the plain one below
-    let issued = false;
-    if (action === 'verify') issued = (await tickets.issueAndDeliver(reg._id)).issued;
-
-    // plain notification for the student (never blocks the review)
+    // Event Creator Phase 3b: the organizer verifies payments for their own events (tdc never holds the money)
+    const ev = await Event.findById(reg.eventId).select('+ownerMeta').lean();
+    if (ev?.ownerMeta?.workspaceId) return conflict(res, 'The organizer reviews payments for their own events.', { code: 'ORGANIZER_REVIEWS' });
     try {
-      const event = issued ? null : await Event.findById(reg.eventId).select('title');
-      const title = event?.title || 'your event';
-      if (!issued) await Notification.create({
-        recipient: reg.userId,
-        title: action === 'verify' ? 'payment verified' : 'payment not accepted',
-        description: action === 'verify'
-          ? `your payment for ${title} is verified. you're in.`
-          : `your payment for ${title} wasn't accepted${reason ? `: ${reason}` : '.'} open the event to send the correct transaction id.`,
-        type: 'Payment',
-        mood: action === 'verify' ? 'excited' : 'urgent',
-        metadata: { eventId: String(reg.eventId), registrationId: String(reg._id), paymentStatus: reg.payment.status },
-      });
+      const { registration } = await decidePayment(reg, action, req.body?.reason, getUserId(req));
+      res.json({ success: true, message: action === 'verify' ? 'Payment verified' : 'Payment rejected', registration: adminRow(registration) });
     } catch (e) {
-      console.warn('[events] payment notification failed:', e.message);
+      if (!(e instanceof PaymentError)) throw e;
+      return e.status === 409 ? conflict(res, e.message, e.extra) : badRequest(res, e.message);
     }
-
-    const fresh = issued ? (await Registration.findById(reg._id)) || reg : reg;
-    res.json({ success: true, message: action === 'verify' ? 'Payment verified' : 'Payment rejected', registration: adminRow(fresh) });
   } catch (err) {
     console.error('Payment review error:', err);
     res.status(500).json({ message: 'Could not update the payment', error: 'Could not update the payment' });
@@ -1147,6 +1081,52 @@ router.put('/notifications/:id/read', auth, requireUser, async (req, res) => {
   } catch (err) {
     console.error('Mark notification error:', err);
     res.status(500).json({ error: 'Failed to update notification' });
+  }
+});
+
+// ============================================================
+// EVENT CREATOR PHASE 3b (flag eventPaidV1): a paid organizer event's payment proof and disputes
+// POST /:id/payment-proof-file          multipart file (JPEG, PNG, WebP or PDF, 5 MB) → { receiptId }: private,
+//                                       sent with the registration (payment.receiptId); never a public link
+// GET  /registrations/:id/dispute       the student's latest report on this registration
+// POST /registrations/:id/dispute       { reason: not_refunded | event_didnt_happen | wrong_charge | other, details }
+// ============================================================
+const proofUpload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024, files: 1 } }).single('file');
+router.post('/:id/payment-proof-file', auth, requireUser, (req, res, next) => proofUpload(req, res, (err) => {
+  if (err?.code === 'LIMIT_FILE_SIZE') return res.status(413).json({ success: false, message: 'The file is over 5 MB', error: 'The file is over 5 MB' });
+  if (err) return badRequest(res, "Couldn't read the file");
+  next();
+}), async (req, res) => {
+  try {
+    if (!isObjectId(req.params.id)) return res.status(404).json({ message: 'Event not found', error: 'Event not found' });
+    const r = await organizerPaid.storeProof({ eventId: req.params.id, userId: getUserId(req), file: req.file });
+    if (r.error) return res.status(r.status).json({ success: false, message: r.error, error: r.error });
+    res.status(201).json({ success: true, receiptId: String(r.proof._id) });
+  } catch (err) {
+    console.error('Payment proof upload error:', err);
+    res.status(500).json({ message: "Couldn't upload the screenshot", error: "Couldn't upload the screenshot" });
+  }
+});
+
+router.get('/registrations/:id/dispute', auth, requireUser, async (req, res) => {
+  try {
+    const r = await organizerPaid.studentDispute(req.params.id, getUserId(req), req.userRole);
+    if (r.status) return res.status(r.status).json({ message: r.error, error: r.error });
+    res.json(r);
+  } catch (err) {
+    console.error('Dispute read error:', err);
+    res.status(500).json({ message: 'Something went wrong', error: 'Something went wrong' });
+  }
+});
+
+router.post('/registrations/:id/dispute', auth, requireUser, async (req, res) => {
+  try {
+    const r = await organizerPaid.openDispute({ registrationId: req.params.id, userId: getUserId(req), role: req.userRole, reason: req.body?.reason, details: req.body?.details });
+    if (r.status) return res.status(r.status).json({ success: false, message: r.error, error: r.error, ...(r.code ? { code: r.code } : {}) });
+    res.status(201).json({ success: true, dispute: r.dispute });
+  } catch (err) {
+    console.error('Dispute error:', err);
+    res.status(500).json({ message: 'Something went wrong', error: 'Something went wrong' });
   }
 });
 
@@ -1528,7 +1508,7 @@ router.get('/:id/payment-info', auth, requireUser, async (req, res) => {
     if (!/^[a-f0-9]{24}$/i.test(req.params.id)) {
       return res.status(404).json({ message: 'Event not found', error: 'Event not found' });
     }
-    const event = await Event.findById(req.params.id).select('+paymentAccounts');
+    const event = await Event.findById(req.params.id).select('+paymentAccounts +ownerMeta');
     // fix/events-security: an unpublished event's payment accounts only for its creator, an events admin or a
     // student registered for it (the same 404 as a missing event for everyone else)
     if (!event || !(await canSeeEvent(req, event))) {
@@ -1550,6 +1530,10 @@ router.get('/:id/payment-info', auth, requireUser, async (req, res) => {
       fee: { amount: event.fee?.amount || 0, currency: 'PKR' },
       ticketTiers: tiers,
       paid: isPaid(event.fee, event.ticketTiers),
+      // Event Creator Phase 3b: read before paying; the proof is uploaded privately (POST /:id/payment-proof-file)
+      refundPolicy: event.refundPolicy || '',
+      refundContact: event.refundContact || '',
+      privateReceipt: !!event.ownerMeta?.workspaceId,
       paymentAccounts: (event.paymentAccounts || []).map((a) => ({
         method: a.method,
         accountTitle: a.accountTitle,
