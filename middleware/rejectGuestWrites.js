@@ -30,6 +30,15 @@ const ALLOW = [
   // stored, never the address): routes/invites.routes.js. Refused here until fix/referral-count, so no click was logged.
   ["POST", /^\/invites\/[A-Za-z0-9]{1,32}\/open\/?$/i],
   ["POST", /^\/engagement\/events\/?$/i],
+  // fix/organizer-apply-guest: the Events portal sign-up (gettdc.pk/signup, portal type Events) creates the account
+  // and the application signed out (5 a minute per address, routes/organizer.routes.js applyLimit); an invited
+  // manager / check-in staff member without an account makes one from the invitation link (same limit, the invite
+  // token is the permission). Refused here until this fix: "Sign in to do this."
+  ["POST", /^\/organizer\/apply\/?$/i],
+  ["POST", /^\/organizer\/invites\/[A-Za-z0-9_-]{1,128}\/signup\/?$/i],
+  // the one-time links in the safety e-mail: the page's button posts back with no sign-in (the link's secret is the
+  // permission; once, 7 days; logged; rate limited): routes/safetyActions.routes.js
+  ["POST", /^\/safety\/action\/[A-Za-z0-9_-]{1,128}\/?$/i],
   // the daily streak warnings: a scheduled job with CRON_SECRET (or an admin)
   ["POST", /^\/engagement\/streak\/expiry-warnings\/send\/?$/i],
   // the chat service's knowledge search (read-only)
