@@ -28,6 +28,21 @@
 //                                                     seats, ticket status, answers. No phone, e-mail, student ID,
 //                                                     payment proof or ticket links.
 //   GET  /workspaces/:wid/events/:id/stats       views, saves, registrations, seats left
+// PHASE 3a (eventTeamV1; roles: owner, manager, check-in staff; services/events/organizerTeam.js ABILITIES)
+//   GET    /workspaces/:wid/team                       members and pending invitations (owner)
+//   POST   /workspaces/:wid/team/invites               { email, role: manager | checkin, draftIds } → a 7-day, single-use link
+//   DELETE /workspaces/:wid/team/invites/:inviteId     revoke
+//   PATCH  /workspaces/:wid/team/members/:memberId     { role, draftIds }
+//   DELETE /workspaces/:wid/team/members/:memberId     removed: the next call fails
+//   GET    /invites/:token                             (public) the workspace, role and invited e-mail
+//   POST   /invites/:token/accept                      signed in with the invited e-mail
+//   POST   /invites/:token/signup                      { name, password }: a new organizer account for the invited e-mail
+//   GET    /workspaces/:wid/checkin/events             events this person may check in, with the counter
+//   GET    /workspaces/:wid/checkin/events/:id         one event: window, counter
+//   POST   /workspaces/:wid/checkin/events/:id/scan    { code, override } → valid | already | wrong_event | cancelled | invalid
+//   POST   /workspaces/:wid/checkin/events/:id/undo    { code } (owner, manager; logged)
+//   GET    /workspaces/:wid/events/:id/registrations.csv  (owner, manager; 10 an hour; logged) phone and e-mail only
+//                                                  for students who ticked "share my contact details with the organizer"
 // ADMIN
 //   GET  /admin/applications                     ?status (organizers.review)
 //   GET  /admin/applications/:id/documents/:documentId   the file (organizers.review; logged)
@@ -59,6 +74,10 @@ const content = require("../services/events/organizerContent");
 const cover = require("../services/events/organizerCover");
 const publisher = require("../services/events/organizerPublish");
 const { audit, PublishError } = publisher;
+// Phase 3a (eventTeamV1): team roles, check-in, export, organizer e-mails
+const teamSvc = require("../services/events/organizerTeam");
+const checkin = require("../services/events/checkin");
+const emails = require("../services/events/organizerEmails");
 
 const router = express.Router();
 const FLAG = "eventCreatorV1";
@@ -69,6 +88,7 @@ const fail = (res, status, code, message, extra = {}) => res.status(status).json
 const notFound = (res) => fail(res, 404, "NOT_FOUND", "Not found");
 const handle = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((err) => {
   if (err instanceof PublishError || err instanceof cover.CoverError) return fail(res, err.status, err.code, err.message);
+  if (err instanceof teamSvc.TeamError) return fail(res, err.status, err.code, err.message, err.field ? { field: err.field } : {});
   if (err?.code === 11000) return fail(res, 409, "DUPLICATE", "That already exists");
   if (err?.name === "ValidationError" || err?.name === "CastError") return fail(res, 400, "INVALID", "Check the details and try again");
   console.error("[organizer]", err?.message);
@@ -76,6 +96,8 @@ const handle = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((err) =
 });
 const signedIn = (req) => !req.isGuest && req.user && isId(req.userId);
 const flagOn = (req) => flags.isEnabled(FLAG, signedIn(req) ? { id: String(req.userId), role: req.userRole } : null);
+const TEAM_FLAG = "eventTeamV1";
+const teamOn = (req) => signedIn(req) && flags.isEnabled(TEAM_FLAG, { id: String(req.userId), role: req.userRole });
 
 // per signed-in account (or address): generous for real use, a script gets 429
 const userLimit = rateLimit({
@@ -196,7 +218,7 @@ function workspaceView(w, { owner = true } = {}) {
     id: String(w._id), name: w.name, type: w.type, universityId: w.universityId ? String(w.universityId) : null, universityName: w.universityName || "",
     city: w.city || "", status: w.status, reason: ["rejected", "suspended"].includes(w.status) ? w.reason || "" : "",
     publicContact: w.publicContact || "",
-    ...(owner ? { contact: { email: w.contact?.email || "", phone: w.contact?.phone || "" }, notificationPrefs: { reviewEmails: w.notificationPrefs?.reviewEmails !== false, registrationDigest: w.notificationPrefs?.registrationDigest !== false } } : {}),
+    ...(owner ? { contact: { email: w.contact?.email || "", phone: w.contact?.phone || "" }, notificationPrefs: { reviewEmails: w.notificationPrefs?.reviewEmails !== false, registrationDigest: w.notificationPrefs?.registrationDigest !== false, dailySummary: w.notificationPrefs?.dailySummary === true } } : {}),
     verification: { method: w.verification?.method, universityEmail: owner ? w.verification?.universityEmail || "" : undefined, documents: (w.verification?.documentIds || []).length },
     createdAt: w.createdAt, reviewedAt: w.reviewedAt || null,
   };
@@ -207,7 +229,19 @@ router.get("/me", ...partner, handle(async (req, res) => {
   const wss = await OrganizerWorkspace.find({ _id: { $in: ms.map((m) => m.workspaceId) } }).lean();
   const byId = new Map(wss.map((w) => [String(w._id), w]));
   const memberships = ms.map((m) => ({ role: m.role, workspace: workspaceView(byId.get(String(m.workspaceId))) })).filter((m) => m.workspace);
-  res.json({ memberships, canApply: !memberships.some((m) => m.workspace.status === "pending") && memberships.length < 5 });
+  const canApply = !memberships.some((m) => m.workspace.status === "pending") && memberships.length < 5;
+  // Phase 3a: the workspaces this account joined as a manager or check-in staff (active workspaces only, no private
+  // contact details); the portal's switcher lists them after the owned ones
+  if (teamOn(req)) {
+    const team = await require("../models/OrganizerTeamMember").find({ userId: req.userId, status: "active" }).lean();
+    const tws = await OrganizerWorkspace.find({ _id: { $in: team.map((t) => t.workspaceId) }, status: "active" }).lean();
+    const tById = new Map(tws.map((w) => [String(w._id), w]));
+    for (const t of team) {
+      const w = tById.get(String(t.workspaceId));
+      if (w) memberships.push({ role: t.role, workspace: workspaceView(w, { owner: false }), ...(t.role === "checkin" ? { draftIds: (t.draftIds || []).map(String) } : {}) });
+    }
+  }
+  res.json({ memberships, canApply, team: teamOn(req) });
 }));
 
 router.post("/request-access", ...partner, handle(async (req, res) => {
@@ -249,16 +283,22 @@ router.post("/applications/:wid/documents", ...partner, receive(uploadProof), ha
   res.status(201).json({ success: true, document: { id: String(doc._id), kind, fileName, mimeType: file.mimetype, size: file.size, uploadedAt: doc.createdAt } });
 }));
 
-// ── workspace (active membership + ownership) ──────────────────────────────
-const member = [...partner, (req, res, next) => (async () => {
+// ── workspace (an active workspace + the caller's role in it, read again on every request) ───────────────────
+// Phase 3a: the owner (OrganizerMembership) or, with eventTeamV1 on, an active team member (manager / check-in
+// staff); each route names the ability it needs (services/events/organizerTeam.js ABILITIES). No role, a removed
+// member or a missing ability: 404, as for someone else's workspace. With the flag off only the owner gets in.
+const inWorkspace = (ability) => [...partner, (req, res, next) => (async () => {
   if (!isId(req.params.wid)) return notFound(res);
-  const m = await OrganizerMembership.findOne({ userId: req.userId, workspaceId: req.params.wid }).lean();
-  if (!m || m.role !== "owner") return notFound(res);
+  const access = await teamSvc.roleIn(req.userId, req.params.wid, { team: teamOn(req) });
+  if (!access || !teamSvc.can(access, ability)) return notFound(res);
   const ws = await OrganizerWorkspace.findById(req.params.wid);
   if (!ws || ws.status !== "active") return notFound(res);
   req.workspace = ws;
+  req.access = access;
   next();
 })().catch(() => fail(res, 500, "SERVER_ERROR", "Something went wrong. Try again."))];
+// the Phase 3a routes exist only with eventTeamV1 on for the caller
+const teamGate = (req, res, next) => (teamOn(req) ? next() : notFound(res));
 // the draft must belong to this workspace (another organizer's id is "not found")
 async function ownDraft(req, res) {
   if (!isId(req.params.id)) { notFound(res); return null; }
@@ -303,8 +343,8 @@ function draftView(d, ev = null, { full = true } = {}) {
   };
 }
 
-router.get("/workspaces/:wid", ...member, (req, res) => res.json({ workspace: workspaceView(req.workspace) }));
-router.put("/workspaces/:wid", ...member, handle(async (req, res) => {
+router.get("/workspaces/:wid", ...inWorkspace("workspace.view"), (req, res) => res.json({ workspace: workspaceView(req.workspace, { owner: req.access.role === "owner" }), role: req.access.role }));
+router.put("/workspaces/:wid", ...inWorkspace("workspace.edit"), handle(async (req, res) => {
   const b = req.body || {};
   const set = {};
   if (b.name !== undefined) { const n = str(b.name).slice(0, 120); if (n.length < 2) return fail(res, 400, "INVALID", "Add the organizer name", { field: "name" }); set.name = n; }
@@ -312,7 +352,7 @@ router.put("/workspaces/:wid", ...member, handle(async (req, res) => {
   if (b.publicContact !== undefined) set.publicContact = str(b.publicContact).slice(0, 200);
   if (b.phone !== undefined) { const p = str(b.phone).replace(/[\s-]/g, ""); if (!validPhone(p)) return fail(res, 400, "INVALID", "Phone: 11 digits, starting with 0", { field: "phone" }); set["contact.phone"] = p; }
   if (b.notificationPrefs && typeof b.notificationPrefs === "object") {
-    for (const k of ["reviewEmails", "registrationDigest"]) if (typeof b.notificationPrefs[k] === "boolean") set[`notificationPrefs.${k}`] = b.notificationPrefs[k];
+    for (const k of ["reviewEmails", "registrationDigest", "dailySummary"]) if (typeof b.notificationPrefs[k] === "boolean") set[`notificationPrefs.${k}`] = b.notificationPrefs[k];
   }
   await OrganizerWorkspace.updateOne({ _id: req.workspace._id }, { $set: set });
   // the organizer name on its live events follows the profile at the next publish (an admin reviews each publish)
@@ -320,12 +360,12 @@ router.put("/workspaces/:wid", ...member, handle(async (req, res) => {
 }));
 
 const activityView = (a) => ({ action: a.action, at: a.at, actorKind: a.actorKind, draftId: a.draftId ? String(a.draftId) : null, eventId: a.eventId ? String(a.eventId) : null, note: a.actorKind === "admin" || a.action === "cancel.requested" ? a.note || "" : "" });
-router.get("/workspaces/:wid/activity", ...member, handle(async (req, res) => {
+router.get("/workspaces/:wid/activity", ...inWorkspace("activity.view"), handle(async (req, res) => {
   const rows = await OrganizerAuditLog.find({ workspaceId: req.workspace._id }).sort({ at: -1 }).limit(50).lean();
   res.json({ items: rows.map(activityView) });
 }));
 
-router.get("/workspaces/:wid/dashboard", ...member, handle(async (req, res) => {
+router.get("/workspaces/:wid/dashboard", ...inWorkspace("events.view"), handle(async (req, res) => {
   const drafts = await EventDraft.find({ workspaceId: req.workspace._id }).select("-revisions").lean();
   const eventIds = drafts.filter((d) => d.publishedEventId).map((d) => d.publishedEventId);
   const events = eventIds.length ? await Event.find({ _id: { $in: eventIds } }).select("title status registeredCount capacity viewCount startAt date").lean() : [];
@@ -335,7 +375,8 @@ router.get("/workspaces/:wid/dashboard", ...member, handle(async (req, res) => {
     .map((e) => ({ eventId: String(e._id), draftId: String(drafts.find((d) => String(d.publishedEventId) === String(e._id))?._id || ""), title: e.title, date: e.date, startAt: e.startAt || null, seatsTaken: e.registeredCount || 0, seatsLeft: e.capacity == null ? null : Math.max(0, e.capacity - (e.registeredCount || 0)) }));
   const activity = await OrganizerAuditLog.find({ workspaceId: req.workspace._id }).sort({ at: -1 }).limit(10).lean();
   res.json({
-    workspace: workspaceView(req.workspace),
+    workspace: workspaceView(req.workspace, { owner: req.access.role === "owner" }),
+    role: req.access.role,
     upcoming,
     inReview: drafts.filter((d) => d.status === "submitted").map((d) => ({ draftId: String(d._id), title: d.content?.title || "", submittedAt: d.submittedAt })),
     changesRequested: drafts.filter((d) => d.status === "changes_requested").length,
@@ -349,7 +390,7 @@ router.get("/workspaces/:wid/dashboard", ...member, handle(async (req, res) => {
 }));
 
 const uploadCover = multer({ storage: multer.memoryStorage(), limits: { fileSize: cover.MAX_BYTES, files: 1 } }).single("file");
-router.post("/workspaces/:wid/uploads/cover", ...member, receive(uploadCover), handle(async (req, res) => {
+router.post("/workspaces/:wid/uploads/cover", ...inWorkspace("events.edit"), receive(uploadCover), handle(async (req, res) => {
   const file = req.file;
   if (!file) return fail(res, 400, "FILE_REQUIRED", "Choose an image", { field: "file" });
   if (!cover.MIME[file.mimetype] || !cover.looksLikeImage(file.buffer, file.mimetype)) return fail(res, 400, "INVALID_FILE_TYPE", "Upload a JPEG, PNG or WebP image", { field: "file" });
@@ -358,7 +399,7 @@ router.post("/workspaces/:wid/uploads/cover", ...member, receive(uploadCover), h
   res.status(201).json({ success: true, url: r.url });
 }));
 
-router.get("/workspaces/:wid/events", ...member, handle(async (req, res) => {
+router.get("/workspaces/:wid/events", ...inWorkspace("events.view"), handle(async (req, res) => {
   const q = { workspaceId: req.workspace._id };
   const st = str(req.query.status);
   if (["draft", "submitted", "changes_requested", "approved"].includes(st)) q.status = st;
@@ -376,7 +417,7 @@ router.get("/workspaces/:wid/events", ...member, handle(async (req, res) => {
   res.json({ items: list.map((d) => draftView(d, byId.get(String(d.publishedEventId)), { full: false })) });
 }));
 
-router.post("/workspaces/:wid/events", ...member, handle(async (req, res) => {
+router.post("/workspaces/:wid/events", ...inWorkspace("events.edit"), handle(async (req, res) => {
   if ((await EventDraft.countDocuments({ workspaceId: req.workspace._id, status: "draft" })) >= 50) return fail(res, 429, "TOO_MANY_DRAFTS", "You have 50 drafts. Finish or reuse one first.");
   let aud;
   try { aud = await audienceFrom(req.body); } catch (e) { return fail(res, 400, "INVALID", e.message, { field: e.field }); }
@@ -388,12 +429,12 @@ router.post("/workspaces/:wid/events", ...member, handle(async (req, res) => {
   res.status(201).json({ draft: draftView(d) });
 }));
 
-router.get("/workspaces/:wid/events/:id", ...member, handle(async (req, res) => {
+router.get("/workspaces/:wid/events/:id", ...inWorkspace("events.view"), handle(async (req, res) => {
   const d = await ownDraft(req, res); if (!d) return;
   res.json({ draft: draftView(d, await liveEvent(d)) });
 }));
 
-router.put("/workspaces/:wid/events/:id", ...member, handle(async (req, res) => {
+router.put("/workspaces/:wid/events/:id", ...inWorkspace("events.edit"), handle(async (req, res) => {
   const d = await ownDraft(req, res); if (!d) return;
   if (d.cancel?.status === "cancelled") return fail(res, 409, "CANCELLED", "This event was cancelled");
   if (d.status === "submitted") return fail(res, 409, "IN_REVIEW", "This event is being reviewed. You can edit it again after the review.");
@@ -418,7 +459,7 @@ router.put("/workspaces/:wid/events/:id", ...member, handle(async (req, res) => 
   res.json({ draft: draftView(d, ev) });
 }));
 
-router.post("/workspaces/:wid/events/:id/submit", ...member, handle(async (req, res) => {
+router.post("/workspaces/:wid/events/:id/submit", ...inWorkspace("events.edit"), handle(async (req, res) => {
   const d = await ownDraft(req, res); if (!d) return;
   if (d.cancel?.status === "cancelled") return fail(res, 409, "CANCELLED", "This event was cancelled");
   if (d.status === "submitted") return res.json({ draft: draftView(d, await liveEvent(d)) });
@@ -438,7 +479,7 @@ router.post("/workspaces/:wid/events/:id/submit", ...member, handle(async (req, 
   res.json({ draft: draftView(d, ev) });
 }));
 
-router.post("/workspaces/:wid/events/:id/duplicate", ...member, handle(async (req, res) => {
+router.post("/workspaces/:wid/events/:id/duplicate", ...inWorkspace("events.edit"), handle(async (req, res) => {
   const d = await ownDraft(req, res); if (!d) return;
   const c = content.plain(d.content);
   const copy = new EventDraft({ workspaceId: req.workspace._id, createdBy: req.userId, status: "draft", content: { ...c, title: `${c.title || "Untitled"} (copy)`.slice(0, 120) }, version: 1, duplicatedFrom: d._id });
@@ -447,7 +488,7 @@ router.post("/workspaces/:wid/events/:id/duplicate", ...member, handle(async (re
   res.status(201).json({ draft: draftView(copy) });
 }));
 
-router.post("/workspaces/:wid/events/:id/cancel-request", ...member, handle(async (req, res) => {
+router.post("/workspaces/:wid/events/:id/cancel-request", ...inWorkspace("events.cancel"), handle(async (req, res) => {
   const d = await ownDraft(req, res); if (!d) return;
   if (d.cancel?.status === "cancelled") return fail(res, 409, "CANCELLED", "This event is already cancelled");
   const reason = str(req.body?.reason).slice(0, 500);
@@ -460,7 +501,7 @@ router.post("/workspaces/:wid/events/:id/cancel-request", ...member, handle(asyn
 }));
 
 // the second step: the organizer types the event's title back (or an admin confirms from the review queue)
-router.post("/workspaces/:wid/events/:id/cancel-confirm", ...member, handle(async (req, res) => {
+router.post("/workspaces/:wid/events/:id/cancel-confirm", ...inWorkspace("events.cancel"), handle(async (req, res) => {
   const d = await ownDraft(req, res); if (!d) return;
   if (d.cancel?.status === "cancelled") return res.json({ draft: draftView(d, await liveEvent(d)) });
   if (d.cancel?.status !== "requested") return fail(res, 409, "NOT_REQUESTED", "Request the cancellation first");
@@ -480,7 +521,7 @@ const ticketStatusOf = (r) => {
   if (t.some((x) => x.status === "used")) return "used";
   return "cancelled";
 };
-router.get("/workspaces/:wid/events/:id/registrations", ...member, handle(async (req, res) => {
+router.get("/workspaces/:wid/events/:id/registrations", ...inWorkspace("registrations.view"), handle(async (req, res) => {
   const d = await ownDraft(req, res); if (!d) return;
   if (!d.publishedEventId) return res.json({ items: [], total: 0, page: 1, pages: 0, limit: 25 });
   const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 25));
@@ -506,13 +547,199 @@ router.get("/workspaces/:wid/events/:id/registrations", ...member, handle(async 
   res.json({ items, total: filtered.length, page, pages: Math.ceil(filtered.length / limit), limit, questions });
 }));
 
-router.get("/workspaces/:wid/events/:id/stats", ...member, handle(async (req, res) => {
+router.get("/workspaces/:wid/events/:id/stats", ...inWorkspace("events.view"), handle(async (req, res) => {
   const d = await ownDraft(req, res); if (!d) return;
   const ev = await liveEvent(d);
   if (!ev) return res.json({ views: 0, saves: null, registrations: 0, seatsTaken: 0, seatsLeft: null, published: false });
   const registrations = await Registration.countDocuments({ eventId: d.publishedEventId });
   // saves: the app has no save button for events yet (SavedItem has no event kind), so there's nothing to count
   res.json({ views: ev.viewCount || 0, saves: null, savesNote: "students can't save events in the app yet", registrations, seatsTaken: ev.registeredCount || 0, seatsLeft: ev.capacity == null ? null : Math.max(0, ev.capacity - (ev.registeredCount || 0)), capacity: ev.capacity ?? null, status: ev.status, published: true });
+}));
+
+// ── Phase 3a: the team (owner only; eventTeamV1) ────────────────────────────
+const OrganizerTeamMember = require("../models/OrganizerTeamMember");
+const memberAudit = (req, action, meta, note = "") => audit({ workspaceId: req.workspace._id, actorId: req.userId, actorKind: "organizer", action, note, meta });
+
+router.get("/workspaces/:wid/team", ...inWorkspace("team.manage"), teamGate, handle(async (req, res) => {
+  res.json(await teamSvc.teamView(req.workspace._id));
+}));
+
+router.post("/workspaces/:wid/team/invites", ...inWorkspace("team.manage"), teamGate, handle(async (req, res) => {
+  const b = req.body || {};
+  const { invite, url } = await teamSvc.createInvite({ workspaceId: req.workspace._id, by: req.userId, email: b.email, role: str(b.role), draftIds: b.draftIds });
+  await memberAudit(req, "team.invited", { inviteId: String(invite._id), role: invite.role, events: (invite.draftIds || []).length });
+  // the invitation e-mail (normal priority); the owner also gets the link, to send it another way
+  let emailed = false;
+  try {
+    const { sendMail } = require("../utils/mailer");
+    const roleLabel = invite.role === "manager" ? "a manager" : "check-in staff";
+    const safe = (x) => String(x).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    await sendMail({
+      to: invite.email, kind: "organizer_team_invite",
+      subject: `Join ${req.workspace.name} on tdc Events`,
+      html: `<div style="font-family:Arial,Helvetica,sans-serif;color:#111;max-width:560px;margin:0 auto;padding:24px;background:#FAF8F3"><div style="font-size:22px;font-weight:700">tdc<span style="color:#F9C349">.</span></div><p>${safe(req.workspace.name)} invited you to help run their events as ${roleLabel}.</p><p><a href="${safe(url)}" style="background:#111;color:#FAF8F3;padding:12px 18px;border-radius:10px;text-decoration:none;font-weight:700;display:inline-block">accept the invitation</a></p><p style="font-size:12px;color:#6b6b6b">The link works once and expires in 7 days. If you didn't expect it, ignore this e-mail.</p></div>`,
+      text: `${req.workspace.name} invited you to help run their events as ${roleLabel}. Accept: ${url} (works once, expires in 7 days)`,
+    });
+    emailed = true;
+  } catch (e) { console.warn(`[organizer] invite e-mail not sent: ${e.code || ""} ${e.message}`); }
+  res.status(201).json({ invite: { id: String(invite._id), email: invite.email, role: invite.role, draftIds: (invite.draftIds || []).map(String), expiresAt: invite.expiresAt }, inviteUrl: url, emailed });
+}));
+
+router.delete("/workspaces/:wid/team/invites/:inviteId", ...inWorkspace("team.manage"), teamGate, handle(async (req, res) => {
+  const inv = await teamSvc.revokeInvite({ workspaceId: req.workspace._id, inviteId: req.params.inviteId });
+  await memberAudit(req, "team.invite_revoked", { inviteId: String(inv._id) });
+  res.json({ success: true });
+}));
+
+router.patch("/workspaces/:wid/team/members/:memberId", ...inWorkspace("team.manage"), teamGate, handle(async (req, res) => {
+  const b = req.body || {};
+  const { before, after } = await teamSvc.changeMember({ workspaceId: req.workspace._id, memberId: req.params.memberId, role: b.role ? str(b.role) : undefined, draftIds: b.draftIds });
+  await memberAudit(req, "team.role_changed", { memberId: String(after._id), userId: String(after.userId), from: before.role, to: after.role, events: (after.draftIds || []).length });
+  res.json(await teamSvc.teamView(req.workspace._id));
+}));
+
+router.delete("/workspaces/:wid/team/members/:memberId", ...inWorkspace("team.manage"), teamGate, handle(async (req, res) => {
+  const m = await teamSvc.removeMember({ workspaceId: req.workspace._id, memberId: req.params.memberId, by: req.userId });
+  await memberAudit(req, "team.removed", { memberId: String(m._id), userId: String(m.userId), role: m.role });
+  res.json(await teamSvc.teamView(req.workspace._id));
+}));
+
+// ── Phase 3a: invitations (the link) ────────────────────────────────────────
+// the inviting workspace's owner must have eventTeamV1 on (else the link is "not found", as with the flag off)
+async function liveInvite(token) {
+  const r = await teamSvc.inviteByToken(token);
+  if (!r.invite) return r;
+  const owner = await OrganizerMembership.findOne({ workspaceId: r.invite.workspaceId, role: "owner" }).select("userId").lean();
+  const ou = owner ? await User.findById(owner.userId).select("role").lean() : null;
+  if (!ou || !flags.isEnabled(TEAM_FLAG, { id: String(owner.userId), role: ou.role })) return { invite: null, reason: "not_found" };
+  const ws = await OrganizerWorkspace.findById(r.invite.workspaceId).select("name status").lean();
+  if (!ws || ws.status !== "active") return { invite: null, reason: "not_found" };
+  return { ...r, workspace: ws };
+}
+const inviteFail = (res, reason) => fail(res, reason === "not_found" ? 404 : 410, `INVITE_${reason.toUpperCase()}`, teamSvc.INVITE_MESSAGES[reason]);
+
+router.get("/invites/:token", metaLimit, handle(async (req, res) => {
+  const r = await liveInvite(req.params.token);
+  if (r.reason) return inviteFail(res, r.reason);
+  const hasAccount = await User.exists({ email: r.invite.email });
+  res.json({ invite: { workspace: r.workspace.name, role: r.invite.role, email: r.invite.email, expiresAt: r.invite.expiresAt }, hasAccount: !!hasAccount });
+}));
+
+router.post("/invites/:token/accept", auth, userLimit, handle(async (req, res) => {
+  if (!signedIn(req)) return notFound(res);
+  const r = await liveInvite(req.params.token);
+  if (r.reason) return inviteFail(res, r.reason);
+  const me = await User.findById(req.userId).select("email role").lean();
+  const { member } = await teamSvc.acceptInvite({ token: req.params.token, user: me });
+  await audit({ workspaceId: r.invite.workspaceId, actorId: req.userId, actorKind: "organizer", action: "team.joined", meta: { inviteId: String(r.invite._id), role: member.role } });
+  res.json({ success: true, workspace: { id: String(r.invite.workspaceId), name: r.workspace.name }, role: member.role });
+}));
+
+// no account yet: an organizer account with the invited e-mail (the portal then logs in and accepts)
+router.post("/invites/:token/signup", applyLimit, handle(async (req, res) => {
+  const r = await liveInvite(req.params.token);
+  if (r.reason) return inviteFail(res, r.reason);
+  const b = req.body || {};
+  const name = str(b.name).slice(0, 120);
+  const password = String(b.password || "");
+  const errors = [];
+  if (name.length < 2) errors.push(["name", "Add your name"]);
+  if (!validPassword(password)) errors.push(["password", "Password: upper and lower case letters and a number (6+ characters)"]);
+  if (errors.length) return fieldErrors(res, errors);
+  if (await User.exists({ email: r.invite.email })) return fail(res, 409, "EMAIL_IN_USE", "This e-mail already has a tdc account. Log in to accept.", { field: "email" });
+  if (await require("./safetyActions.routes").isBlocked({ email: r.invite.email })) return fail(res, 403, "SIGNUP_BLOCKED", "this e-mail can't be used to sign up.");
+  await User.create({ name, email: r.invite.email, password: await bcrypt.hash(password, 10), role: "organizer", status: "Not Verified" });
+  res.status(201).json({ success: true, email: r.invite.email, next: "login_then_accept" });
+}));
+
+// ── Phase 3a: check-in (owner, manager; check-in staff for their events) ────
+async function checkinDraft(req, res) {
+  if (!isId(req.params.id) || !teamSvc.canCheckInDraft(req.access, req.params.id)) { notFound(res); return null; }
+  const d = await EventDraft.findOne({ _id: req.params.id, workspaceId: req.workspace._id, publishedEventId: { $ne: null } }).select("publishedEventId content.title").lean();
+  if (!d) { notFound(res); return null; }
+  const ev = await Event.findById(d.publishedEventId).select("title status startAt endAt date").lean();
+  if (!ev) { notFound(res); return null; }
+  return { draft: d, event: ev };
+}
+const checkinEventView = async (d, ev, now = new Date()) => {
+  const w = checkin.windowOf(ev);
+  return { draftId: String(d._id), eventId: String(ev._id), title: ev.title, date: ev.date || "", startAt: ev.startAt || null, endAt: ev.endAt || null, status: ev.status, window: w, open: checkin.inWindow(ev, now), ...(await checkin.counter(ev._id)) };
+};
+
+router.get("/workspaces/:wid/checkin/events", ...inWorkspace("checkin"), teamGate, handle(async (req, res) => {
+  const q = { workspaceId: req.workspace._id, publishedEventId: { $ne: null } };
+  if (req.access.role === "checkin") q._id = { $in: req.access.draftIds.filter(isId) };
+  const drafts = await EventDraft.find(q).select("publishedEventId").limit(200).lean();
+  const evs = await Event.find({ _id: { $in: drafts.map((d) => d.publishedEventId) }, status: { $in: ["approved", "cancelled"] } }).select("title status startAt endAt date").lean();
+  const byId = new Map(evs.map((e) => [String(e._id), e]));
+  const items = [];
+  for (const d of drafts) { const ev = byId.get(String(d.publishedEventId)); if (ev) items.push(await checkinEventView(d, ev)); }
+  items.sort((a, b) => new Date(a.startAt || 0) - new Date(b.startAt || 0));
+  res.json({ items, role: req.access.role, canUndo: teamSvc.can(req.access, "checkin.undo"), canOverride: teamSvc.can(req.access, "checkin.override") });
+}));
+
+router.get("/workspaces/:wid/checkin/events/:id", ...inWorkspace("checkin"), teamGate, handle(async (req, res) => {
+  const c = await checkinDraft(req, res); if (!c) return;
+  res.json({ event: await checkinEventView(c.draft, c.event), canUndo: teamSvc.can(req.access, "checkin.undo"), canOverride: teamSvc.can(req.access, "checkin.override") });
+}));
+
+router.post("/workspaces/:wid/checkin/events/:id/scan", ...inWorkspace("checkin"), teamGate, handle(async (req, res) => {
+  const c = await checkinDraft(req, res); if (!c) return;
+  const now = new Date();
+  const override = req.body?.override === true;
+  if (!checkin.inWindow(c.event, now)) {
+    if (!override || !teamSvc.can(req.access, "checkin.override")) return fail(res, 409, "OUTSIDE_WINDOW", "Check-in opens 3 hours before the start and closes 6 hours after the end", { window: checkin.windowOf(c.event), canOverride: teamSvc.can(req.access, "checkin.override") });
+  }
+  const r = await checkin.scan({ eventId: c.event._id, code: req.body?.code, by: req.userId, now });
+  if (override && !checkin.inWindow(c.event, now) && r.result === "valid") await audit({ workspaceId: req.workspace._id, actorId: req.userId, actorKind: "organizer", action: "checkin.override", draftId: c.draft._id, eventId: c.event._id, meta: { code: r.ticket?.code } });
+  res.json({ ...r, ...(await checkin.counter(c.event._id)) });
+}));
+
+router.post("/workspaces/:wid/checkin/events/:id/undo", ...inWorkspace("checkin.undo"), teamGate, handle(async (req, res) => {
+  const c = await checkinDraft(req, res); if (!c) return;
+  const r = await checkin.undo({ eventId: c.event._id, code: req.body?.code });
+  if (!r.undone) return fail(res, r.reason === "not_checked_in" ? 409 : 404, r.reason.toUpperCase(), r.reason === "not_checked_in" ? "This ticket isn't checked in" : "No such ticket for this event");
+  await audit({ workspaceId: req.workspace._id, actorId: req.userId, actorKind: "organizer", action: "checkin.undone", draftId: c.draft._id, eventId: c.event._id, meta: { code: r.ticket.code, registrationId: r.registrationId } });
+  res.json({ success: true, ticket: r.ticket, ...(await checkin.counter(c.event._id)) });
+}));
+
+// ── Phase 3a: the registrations CSV (owner, manager; 10 an hour; logged) ────
+const exportLimit = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: () => Math.max(1, Number(process.env.RATE_LIMIT_ORGANIZER_EXPORT_MAX) || 10),
+  standardHeaders: "draft-7", legacyHeaders: false, validate: false,
+  keyGenerator: (req) => `organizer-export:${req.userId}`,
+  handler: (req, res) => fail(res, 429, "RATE_LIMITED", "You can download 10 exports an hour. Try again later."),
+});
+// a cell that starts with = + - @ (or a tab / CR) would run as a formula in a spreadsheet: prefixed with '
+const csvCell = (v) => {
+  let s = v == null ? "" : Array.isArray(v) ? v.map(String).join("; ") : String(v);
+  if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
+  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+};
+router.get("/workspaces/:wid/events/:id/registrations.csv", ...inWorkspace("registrations.export"), teamGate, exportLimit, handle(async (req, res) => {
+  const d = await ownDraft(req, res); if (!d) return;
+  const questions = (d.publishedContent?.questions || d.content?.questions || []).map((x) => ({ key: x.key, label: x.label }));
+  const rows = d.publishedEventId
+    ? await Registration.find({ eventId: d.publishedEventId }).select("studentName university createdAt seats tickets.status tickets.usedAt answers shareContact whatsapp email").sort({ createdAt: 1 }).lean()
+    : [];
+  const header = ["name", "university", "registered at", "seats", "ticket status", "checked in at", ...questions.map((q) => q.label || q.key), "phone (shared)", "e-mail (shared)"];
+  const lines = [header.map(csvCell).join(",")];
+  for (const r of rows) {
+    const used = (r.tickets || []).filter((t) => t.status === "used" && t.usedAt).map((t) => new Date(t.usedAt)).sort((a, b) => a - b);
+    lines.push([
+      r.studentName || "", r.university || "", r.createdAt ? new Date(r.createdAt).toISOString() : "", r.seats || 1, ticketStatusOf(r),
+      used.length ? used[0].toISOString() : "",
+      ...questions.map((q) => (r.answers || {})[q.key] ?? ""),
+      r.shareContact === true ? r.whatsapp || "" : "", r.shareContact === true ? r.email || "" : "",
+    ].map(csvCell).join(","));
+  }
+  await audit({ workspaceId: req.workspace._id, actorId: req.userId, actorKind: "organizer", action: "registrations.exported", draftId: d._id, eventId: d.publishedEventId || null, meta: { rows: rows.length, withContact: rows.filter((r) => r.shareContact === true).length } });
+  const fileTitle = String(d.content?.title || "event").replace(/[^\w -]/g, "").trim().replace(/\s+/g, "-").slice(0, 60) || "event";
+  res.set("Content-Type", "text/csv; charset=utf-8");
+  res.set("Content-Disposition", `attachment; filename="${fileTitle}-registrations.csv"`);
+  res.set("Cache-Control", "no-store");
+  res.send("\uFEFF" + lines.join("\r\n") + "\r\n");
 }));
 
 // ── admin ───────────────────────────────────────────────────────────────────
@@ -575,6 +802,8 @@ router.post("/admin/applications/:id/decide", ...admin("organizers.review"), han
     await OrganizerVerificationDocument.updateMany({ workspaceId: ws._id, deleteAfter: null }, { $set: { deleteAfter } });
   }
   await audit({ workspaceId: ws._id, actorId: req.userId, actorKind: "admin", action: to === "active" ? "application.approved" : to === "rejected" ? "application.rejected" : "workspace.suspended", note: reason });
+  // Phase 3a: the owner's e-mail (eventTeamV1 on for them, reviewEmails on; normal priority; never fails the decision)
+  if (to !== "suspended") await emails.applicationDecided(ws, to === "active" ? "approved" : "rejected", reason);
   res.json({ workspace: workspaceView(ws) });
 }));
 
@@ -625,6 +854,7 @@ router.post("/admin/reviews/:id/decide", ...admin("events.review"), handle(async
     pushRevision(d, req.userId, "admin", "changes_requested", [], notes);
     await d.save();
     await audit({ workspaceId: d.workspaceId, actorId: req.userId, actorKind: "admin", action: "draft.changes_requested", draftId: d._id, eventId: d.publishedEventId || null, note: notes });
+    await emails.eventReviewed(d, "changes_requested", notes); // Phase 3a
     return res.json({ draft: draftView(d, await liveEvent(d)) });
   }
   const checklist = req.body?.checklist || {};
@@ -639,6 +869,7 @@ router.post("/admin/reviews/:id/decide", ...admin("events.review"), handle(async
   await audit({ workspaceId: d.workspaceId, actorId: req.userId, actorKind: "admin", action: "draft.approved", draftId: d._id, note: notes });
   const r = await publisher.publish(d._id, req.userId);
   const fresh = await EventDraft.findById(d._id);
+  await emails.eventReviewed(fresh, "approved"); // Phase 3a
   res.json({ draft: draftView(fresh, await liveEvent(fresh)), eventId: r.eventId, republished: r.republished, studentsNotified: r.notice ? r.notice.students : 0 });
 }));
 

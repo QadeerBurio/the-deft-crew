@@ -131,6 +131,11 @@ const FLAGS = {
   // a brand or employer for testing). Not in the public /api/app/flags reply: the sign-up page asks GET /api/organizer/meta
   // (404 while off). Off = every /api/organizer route answers 404 and the portal shows no Events.
   eventCreatorV1: { default: false, client: true, grant: { roles: ["brand", "employee", "organizer"], label: "Event Creator" } },
+  // Event Creator Phase 3a (routes/organizer.routes.js, services/events/organizerTeam.js, checkin.js, organizerEmails.js):
+  // team members (manager, check-in staff) by invitation, QR check-in, the registrations CSV with the students' consent
+  // for contact details, and organizer e-mails (decisions, opt-in daily summary). Needs eventCreatorV1 too. For students
+  // it only shows "share my contact details with the organizer" on an organizer's event. Off = owner-only, as Phase 1.
+  eventTeamV1: { default: false, client: true, grant: { roles: ["brand", "employee", "organizer"], label: "Event Creator team" } },
   // feat/store-connect: the brand portal's Store Connect page (Shopify / WooCommerce / custom website, one order
   // pipeline, code sync, event log) and its routes (routes/brandStore.routes.js, the signed API routes/storeApi.routes.js
   // works for connections made there). STORE_CONNECT_ENABLED stays the kill switch: off = all of it off. Per brand
@@ -251,6 +256,7 @@ const JOBS = {
   careerRetention: "career/careerRetentionJob: daily, anonymises hiring-timeline data 2 years after an application's last event (a dry run unless CAREER_RETENTION_MODE=apply)",
   pushReceipts: "engagement/pushGateway.checkReceipts: every 30 minutes, push receipts for logged pushes (delivered / failed) and dead tokens removed",
   admissionsDaily: "admissions/job: daily at 10:00 Karachi, next-intake estimates (drafts) and saved-deadline reminders (14 / 7 / 1 days)",
+  organizerDigest: "events/organizerEmails: daily at 20:00 Karachi, the opt-in registration summary e-mail to organizers (eventTeamV1)",
   storeImport: "storeStats/importer: daily at 02:00 Karachi, Google Play installs CSVs + App Store analytics into StoreStat (not connected until the variables are set)",
 };
 

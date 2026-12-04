@@ -150,6 +150,8 @@ function ticketView(reg, event, { links = false } = {}) {
       of: t.of || null,
       tier: real(t.tier),
       status: t.status || 'valid',
+      // Event Creator Phase 3a: when the organizer's staff checked it in (the app shows "checked in")
+      ...(t.status === 'used' && t.usedAt ? { checkedInAt: t.usedAt } : {}),
       ...(links && t.pageToken ? { pageUrl: ticketPageUrl(t.pageToken) } : {}),
     })),
   };

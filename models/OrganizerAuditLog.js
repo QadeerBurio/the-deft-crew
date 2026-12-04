@@ -9,6 +9,9 @@ const ACTIONS = [
   "application.submitted", "application.approved", "application.rejected", "workspace.suspended",
   "draft.submitted", "draft.changes_requested", "draft.approved", "event.published", "event.republished",
   "cancel.requested", "event.cancelled", "event.students_notified",
+  // Phase 3a (eventTeamV1): the team, check-in and export
+  "team.invited", "team.invite_revoked", "team.joined", "team.role_changed", "team.removed",
+  "checkin.undone", "checkin.override", "registrations.exported",
 ];
 const schema = new mongoose.Schema({
   workspaceId: { type: ObjectId, ref: "OrganizerWorkspace", required: true },
