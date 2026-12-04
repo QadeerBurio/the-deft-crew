@@ -227,7 +227,7 @@ city: {
 // Add these fields inside the userSchema, near the student-specific section:
 gender: {
   type: String,
-  enum: ["Male", "Female", ""],
+  enum: ["Male", "Female", "Prefer not to say", ""],
   default: "",
 },
 academicLevel: {
