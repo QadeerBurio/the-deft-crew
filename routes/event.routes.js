@@ -132,6 +132,45 @@ const canManageEvent = (req, event) => {
   return !!(event.creator && userId && event.creator.toString() === String(userId));
 };
 
+// ── fix/events-security: who sees an event that isn't published ──
+// Published = status "approved". An event without a status reads as approved (the schema's default), so old rows
+// keep showing. Students and guests only ever see published events; a pending / rejected / cancelled one is seen by
+// its creator, an admin with events.manage, or a student who has a registration for it (their ticket stays reachable).
+const PUBLISHED = { status: { $in: ['approved', null] } };
+const isPublished = (event) => !!event && (event.status == null || event.status === 'approved');
+async function canSeeEvent(req, event) {
+  if (isPublished(event)) return true;
+  if (req.isGuest || !req.user) return false;
+  if (canManageEvent(req, event)) return true;
+  const userId = getUserId(req);
+  if (!isObjectId(userId)) return false;
+  return !!(await Registration.exists({ eventId: event._id, userId }));
+}
+// Read routes that are public today: a valid sign-in is used when there is one, anything else (no token, an expired
+// or unknown token) reads as a guest. The shared auth would answer 401 to a stale token, which would break event
+// pages that work today.
+const softAuth = (req, res, next) => {
+  let settled = false;
+  const asGuest = () => {
+    if (settled) return;
+    settled = true;
+    req.user = null;
+    req.isGuest = true;
+    req.userId = 'guest-user';
+    req.userRole = 'guest';
+    next();
+  };
+  const quietRes = { status: () => ({ json: asGuest, send: asGuest, end: asGuest }), json: asGuest, send: asGuest, end: asGuest };
+  auth(req, quietRes, (err) => {
+    if (settled) return;
+    if (err) return asGuest();
+    settled = true;
+    next();
+  });
+};
+// "verified", "featured" and "pinned" are tdc's to set (the admin moderation and admin edits), never an owner's
+const MODERATION_FIELDS = ['verified', 'featured', 'pinned'];
+
 // ============================================================
 // MULTER — CSV / XLSX uploads
 // ============================================================
@@ -173,9 +212,10 @@ router.get('/feed', async (req, res) => {
        city, 
     } = req.query;
 
+    // fix/events-security: published events only (pending, rejected and cancelled never reach the feed)
     const query = {
       isExpired: false,
-      status: { $ne: 'rejected' },
+      ...PUBLISHED,
     };
      // 👇 City filter
     if (city && city !== 'All') {
@@ -280,7 +320,7 @@ router.get('/search', async (req, res) => {
     const regex = new RegExp(q.trim(), 'i');
     const events = await Event.find({
       isExpired: false,
-      status: { $ne: 'rejected' },
+      ...PUBLISHED,
       $or: [
         { title: regex },
         { description: regex },
@@ -305,7 +345,7 @@ router.get('/category/:category', async (req, res) => {
     const category = req.params.category;
     const events = await Event.find({
       isExpired: false,
-      status: { $ne: 'rejected' },
+      ...PUBLISHED,
       $or: [
         { type: new RegExp(`^${category}$`, 'i') },
         { categories: new RegExp(`^${category}$`, 'i') },
@@ -324,6 +364,7 @@ router.get('/provider/:provider', async (req, res) => {
     const events = await Event.find({
       source: provider,
       isExpired: false,
+      ...PUBLISHED,
     }).sort({ createdAt: -1 });
     res.json(events);
   } catch (err) {
@@ -336,7 +377,18 @@ router.get('/provider/:provider', async (req, res) => {
 // USER CREATION & REGISTRATION
 // ============================================================
 
-router.post('/create', auth, requireUser, async (req, res) => {
+// fix/events-security: admins with events.manage only (the admin web's event manager). It still publishes at once,
+// as Admin Events does today; nobody else can create a published event here. (The app's old "post an event" form,
+// which never opened, is gone.)
+const requireEventsAdmin = (req, res, next) => {
+  if (req.isGuest || !req.user) return res.status(401).json({ success: false, message: SIGN_IN, error: SIGN_IN });
+  if (!isAdminReq(req)) {
+    const msg = 'Only tdc admins can create events here.';
+    return res.status(403).json({ success: false, message: msg, error: msg });
+  }
+  next();
+};
+router.post('/create', auth, requireEventsAdmin, async (req, res) => {
   try {
     const {
       title,
@@ -1116,9 +1168,10 @@ router.get('/category-templates', (req, res) => {
 router.get('/categories', async (req, res) => {
   try {
     const [types, cats, tags] = await Promise.all([
-      Event.distinct('type', { isExpired: false, status: { $ne: 'rejected' } }),
-      Event.distinct('categories', { isExpired: false, status: { $ne: 'rejected' } }),
-      Event.distinct('tags', { isExpired: false, status: { $ne: 'rejected' } }),
+      // fix/events-security: from published events only (as the feed)
+      Event.distinct('type', { isExpired: false, ...PUBLISHED }),
+      Event.distinct('categories', { isExpired: false, ...PUBLISHED }),
+      Event.distinct('tags', { isExpired: false, ...PUBLISHED }),
     ]);
 
     const set = new Set();
@@ -1146,7 +1199,7 @@ router.get('/cities', async (req, res) => {
   try {
     const cities = await Event.distinct('city', {
       isExpired: false,
-      status: { $ne: 'rejected' },
+      ...PUBLISHED, // fix/events-security: as the feed
       city: { $ne: '' },
     });
     const cleaned = (cities || [])
@@ -1189,10 +1242,22 @@ const updateEventController = async (req, res) => {
     if (v2.errors.length) return badRequest(res, v2.errors[0], { errors: v2.errors });
     const legacy = legacyText(req.body, v2.set);
 
+    // fix/events-security: verified / featured / pinned only by an admin with events.manage. An owner sending the
+    // value the event already has (a client posting the whole event back) is fine; changing one is refused.
+    const isEventsAdmin = isAdminReq(req);
+    if (!isEventsAdmin) {
+      const changed = MODERATION_FIELDS.filter((f) => req.body[f] !== undefined && Boolean(req.body[f]) !== Boolean(event[f]));
+      if (changed.length) {
+        const msg = `Only tdc admins can change ${changed.join(', ')}.`;
+        return res.status(403).json({ success: false, message: msg, error: msg });
+      }
+    }
+
     const fieldsToUpdate = [
       'title', 'organizer', 'city', 'type', 'description', 'prize',
       'deadline', 'location', 'contact', 'image', 'date', 'teamSize',
-      'externalUrl', 'registrationUrl', 'verified', 'featured', 'pinned',
+      'externalUrl', 'registrationUrl',
+      ...(isEventsAdmin ? MODERATION_FIELDS : []),
     ];
 
     fieldsToUpdate.forEach((field) => {
@@ -1225,6 +1290,19 @@ const deleteEventController = async (req, res) => {
       return res
         .status(403)
         .json({ message: 'Unauthorized to delete this event' });
+    }
+
+    // fix/events-security: an owner's delete cancels the event instead. It leaves the feed and the event pages
+    // (canSeeEvent), new registrations stop (seats need "approved"), and every registration and ticket is kept, so
+    // students can still open what they booked. Only an admin with events.manage deletes, as before.
+    if (!isAdminReq(req)) {
+      if (event.status !== 'cancelled') {
+        await Event.updateOne(
+          { _id: event._id },
+          { $set: { status: 'cancelled', cancelledAt: new Date(), cancelledBy: getUserId(req) } }
+        );
+      }
+      return res.json({ success: true, cancelled: true, message: 'Event cancelled. Registrations and tickets are kept.' });
     }
 
     await Event.findByIdAndDelete(req.params.id);
@@ -1402,7 +1480,11 @@ router.get('/:id/payment-info', auth, requireUser, async (req, res) => {
       return res.status(404).json({ message: 'Event not found', error: 'Event not found' });
     }
     const event = await Event.findById(req.params.id).select('+paymentAccounts');
-    if (!event) return res.status(404).json({ message: 'Event not found', error: 'Event not found' });
+    // fix/events-security: an unpublished event's payment accounts only for its creator, an events admin or a
+    // student registered for it (the same 404 as a missing event for everyone else)
+    if (!event || !(await canSeeEvent(req, event))) {
+      return res.status(404).json({ message: 'Event not found', error: 'Event not found' });
+    }
 
     const tiers = (event.ticketTiers || []).map((t) => ({
       name: t.name,
@@ -1441,10 +1523,13 @@ router.get('/:id/payment-info', auth, requireUser, async (req, res) => {
 // ============================================================
 // SINGLE EVENT DETAILS
 // ============================================================
-router.get('/:id', async (req, res) => {
+// fix/events-security: published events for everyone; pending / rejected / cancelled only for the creator, an events
+// admin or a student registered for it. Signed out or a stale token: a guest (softAuth), so public pages keep working.
+router.get('/:id', softAuth, async (req, res) => {
   try {
+    if (!isObjectId(req.params.id)) return res.status(404).json({ message: 'Event not found' });
     const event = await Event.findById(req.params.id);
-    if (!event) return res.status(404).json({ message: 'Event not found' });
+    if (!event || !(await canSeeEvent(req, event))) return res.status(404).json({ message: 'Event not found' });
     res.json(event);
   } catch (err) {
     res.status(500).json({ message: 'Server Error' });
@@ -1620,8 +1705,9 @@ router.post('/track-external/:eventId', auth, async (req, res) => {
       return res.status(401).json({ error: 'Authentication required' });
     }
 
-    const event = await Event.findById(eventId).select('_id title isImported source');
-    if (!event) {
+    const event = await Event.findById(eventId).select('_id title isImported source status');
+    // fix/events-security: points only for a published event
+    if (!event || !isPublished(event)) {
       return res.status(404).json({ error: 'Event not found' });
     }
 
@@ -1650,6 +1736,7 @@ router.post('/track-external/:eventId', auth, async (req, res) => {
 // Phase A: the permission each admin route needs (middleware/adminAccess.js; shadow mode until adminRbacEnforce).
 // { inline }: an own-or-admin route; its handler checks the permission itself.
 require("../middleware/adminAccess").applyPermissions(router, {
+  "POST /create": "events.manage", // fix/events-security: admins only
   "PATCH /registrations/:id/payment": "events.manage",
   "PATCH /registrations/:id/tickets/:code": "events.manage",
   "POST /registrations/:id/tickets/resend": "events.manage",

@@ -79,10 +79,13 @@ city: { type: String, required: false, default: '', trim: true },
   organizerWebsite: { type: String, default: '' },
   status: {
     type: String,
-    enum: ['approved', 'pending', 'rejected', 'expired'],
+    // cancelled (fix/events-security): the owner's "delete". The event leaves the feed; registrations and tickets stay.
+    enum: ['approved', 'pending', 'rejected', 'expired', 'cancelled'],
     default: 'approved',
     index: true
   },
+  cancelledAt: { type: Date, default: null },
+  cancelledBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
   verified: { type: Boolean, default: false },
   featured: { type: Boolean, default: false },
   pinned: { type: Boolean, default: false },
