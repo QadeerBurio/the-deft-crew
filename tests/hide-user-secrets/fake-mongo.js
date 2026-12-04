@@ -62,10 +62,31 @@ function matchCond(vals, cond) {
       case "$size": return vals.some((v) => Array.isArray(v) && v.length === arg);
       case "$elemMatch": return vals.some((v) => Array.isArray(v) && v.some((el) => matches(el, arg)));
       case "$not": return !matchCond(vals, arg);
-      case "$type": { const t = { string: "string", number: "number", double: "number", int: "number", bool: "boolean" }[arg]; if (!t) throw new Error(`fake-mongo: unsupported $type ${arg}`); return vals.some((v) => typeof v === t); }
+      case "$type": { if (arg === "objectId") return vals.some((v) => isOid(v)); const t = { string: "string", number: "number", double: "number", int: "number", bool: "boolean" }[arg]; if (!t) throw new Error(`fake-mongo: unsupported $type ${arg}`); return vals.some((v) => typeof v === t); }
       default: throw new Error(`fake-mongo: unsupported operator ${op}`);
     }
   });
+}
+
+// $expr: field references ("$a.b"), $add, $ifNull, comparisons, $and / $or; anything else throws loudly
+function evalExpr(doc, e) {
+  if (typeof e === "string" && e.startsWith("$")) { const v = valuesAt(doc, e.slice(1)); return v.length ? v[0] : null; }
+  if (!isPlain(e)) return e;
+  const [op, arg] = Object.entries(e)[0];
+  const a = Array.isArray(arg) ? arg.map((x) => evalExpr(doc, x)) : [evalExpr(doc, arg)];
+  switch (op) {
+    case "$add": return a.reduce((s, x) => s + (Number(x) || 0), 0);
+    case "$ifNull": return a[0] == null ? a[1] : a[0];
+    case "$lte": return a[0] != null && a[1] != null && norm(a[0]) <= norm(a[1]);
+    case "$lt": return a[0] != null && a[1] != null && norm(a[0]) < norm(a[1]);
+    case "$gte": return a[0] != null && a[1] != null && norm(a[0]) >= norm(a[1]);
+    case "$gt": return a[0] != null && a[1] != null && norm(a[0]) > norm(a[1]);
+    case "$eq": return norm(a[0]) === norm(a[1]);
+    case "$ne": return norm(a[0]) !== norm(a[1]);
+    case "$and": return a.every(Boolean);
+    case "$or": return a.some(Boolean);
+    default: throw new Error(`fake-mongo: unsupported expression ${op}`);
+  }
 }
 
 function matches(doc, filter) {
@@ -74,7 +95,8 @@ function matches(doc, filter) {
     if (k === "$or") return cond.some((f) => matches(doc, f));
     if (k === "$and") return cond.every((f) => matches(doc, f));
     if (k === "$nor") return !cond.some((f) => matches(doc, f));
-    if (k === "$expr" || k === "$where" || k === "$text") throw new Error(`fake-mongo: unsupported ${k}`);
+    if (k === "$expr") return !!evalExpr(doc, cond); // the aggregation expressions the seat check uses (Event Creator)
+    if (k === "$where" || k === "$text") throw new Error(`fake-mongo: unsupported ${k}`);
     let vals = valuesAt(doc, k);
     // an array field matched as a whole also matches its elements
     vals = vals.flatMap((v) => (Array.isArray(v) && !(isPlain(cond) && ("$size" in cond || "$elemMatch" in cond)) ? [v, ...v] : [v]));

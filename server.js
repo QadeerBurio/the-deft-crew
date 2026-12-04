@@ -199,6 +199,7 @@ app.use("/api/auth", require("./routes/auth.routes"));
 app.use("/api/me", require("./routes/meCity.routes")); // P5b: "is your city right?" (flag cityCheck; 404 otherwise)
 app.use("/api/universities", require("./routes/university.routes"));
 app.use("/api/admissions", require("./routes/admissions.routes")); // feat/admissions: the app's admissions tracker (flag admissionsV1; 404 otherwise)
+app.use("/api/organizer", require("./routes/organizer.routes")); // Event Creator Portal, Phase 1 (flag eventCreatorV1; 404 otherwise)
 app.use("/api/offers", require("./routes/offer.routes"));
 app.use("/api/brands", require("./routes/brands.routes"));
 app.use("/api/brand/store", require("./routes/brandStore.routes")); // a brand's own online store (WooCommerce; Store Connect: Shopify, custom, plugin)

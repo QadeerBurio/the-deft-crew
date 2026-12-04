@@ -38,7 +38,7 @@ const acc = (id) => rows("User", (u) => String(u._id) === String(id))[0]?.adminA
   let r = await call("GET", "/api/admin/me/access", { tok: T.MEM });
   check("a member: level member, its permissions, the groups (safety its own)", r.status === 200 && r.json.data.level === "member" && JSON.stringify(r.json.data.permissions) === '["brands.view","brands.approve"]' && r.json.data.groups.some((g) => g.id === "safety"), r.text.slice(0, 200));
   r = await call("GET", "/api/admin/me/access", { tok: T.LEG });
-  check("an admin today: legacy, everything but team.manage", r.json.data.level === "legacy" && !r.json.data.permissions.includes("team.manage") && r.json.data.permissions.length === 40); // 40: + admissions.review (feat/admissions)
+  check("an admin today: legacy, everything but team.manage", r.json.data.level === "legacy" && !r.json.data.permissions.includes("team.manage") && r.json.data.permissions.length === 42); // 40: + admissions.review (feat/admissions); 42: + events.review, organizers.review (Event Creator)
   r = await call("GET", "/api/admin/me/access", { tok: T.STU });
   check("a student: 403", r.status === 403);
 

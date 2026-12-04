@@ -943,7 +943,7 @@ router.get('/registrations/:id/ticket', auth, requireUser, async (req, res) => {
           : 'no ticket for this registration yet.';
       return res.status(404).json({ message: msg, error: msg, noTicket: true, paymentStatus: status });
     }
-    const event = await Event.findById(reg.eventId).select('title type date location city organizer details');
+    const event = await Event.findById(reg.eventId).select('title type date location city organizer details status');
     res.set('Cache-Control', 'no-store');
     res.json({ success: true, ticket: tickets.ticketView(reg, event) });
   } catch (err) {
@@ -1530,6 +1530,8 @@ router.get('/:id', softAuth, async (req, res) => {
     if (!isObjectId(req.params.id)) return res.status(404).json({ message: 'Event not found' });
     const event = await Event.findById(req.params.id);
     if (!event || !(await canSeeEvent(req, event))) return res.status(404).json({ message: 'Event not found' });
+    // Event Creator (Phase 1): an organizer's published event counts its page views (the organizer's stats); never awaited
+    if (isPublished(event)) Event.updateOne({ _id: event._id, 'ownerMeta.workspaceId': { $exists: true } }, { $inc: { viewCount: 1 } }).catch(() => {});
     res.json(event);
   } catch (err) {
     res.status(500).json({ message: 'Server Error' });

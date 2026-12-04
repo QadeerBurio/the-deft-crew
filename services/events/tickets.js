@@ -135,6 +135,8 @@ function ticketView(reg, event, { links = false } = {}) {
       city: real(ev.city),
       onlineLink: link,
       organizer: real(ev.organizer),
+      // Event Creator (Phase 1): the event was cancelled (the app labels the ticket); left out otherwise
+      cancelled: ev.status === 'cancelled' ? true : null,
     },
     attendee: real(r.studentName),
     tier: real(r.ticket?.tier),

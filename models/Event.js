@@ -48,6 +48,9 @@ function hidePaymentData(doc, ret) {
   if (ret.fee) ret.fee = { amount: ret.fee.amount || 0, currency: ret.fee.currency || 'PKR' };
   ret.seatsLeft = ret.capacity == null ? null : Math.max(0, ret.capacity - (ret.registeredCount || 0));
   ret.registrationCloses = ret.registrationCloses ?? null;
+  // Event Creator (Phase 1): who owns an organizer's event and its view counter are tdc's, never in a public reply
+  delete ret.ownerMeta;
+  delete ret.viewCount;
   return ret;
 }
 
@@ -116,6 +119,24 @@ city: { type: String, required: false, default: '', trim: true },
   capacity: { type: Number, default: null, min: 0 }, // null = unlimited
   registeredCount: { type: Number, default: 0, min: 0 }, // seats taken (ticket quantity)
   registrationCloses: { type: Date, default: null },
+
+  // ── Event Creator Portal (Phase 1, flag eventCreatorV1) ──
+  // An organizer's published event: the workspace and draft that own it (services/events/organizerPublish.js). Stored
+  // apart from creator, so the organizer can't edit the live event through the admin event routes: every change goes
+  // through review. Never in a reply (select: false and toJSON).
+  ownerMeta: {
+    type: new mongoose.Schema({
+      kind: { type: String, enum: ['organizer'], default: 'organizer' },
+      workspaceId: { type: mongoose.Schema.Types.ObjectId, ref: 'OrganizerWorkspace' },
+      draftId: { type: mongoose.Schema.Types.ObjectId, ref: 'EventDraft' },
+    }, { _id: false }),
+    default: undefined,
+    select: false,
+  },
+  // the event page opened (GET /api/events/:id, published events); the organizer's stats only
+  viewCount: { type: Number, default: 0, min: 0 },
+  startAt: { type: Date, default: null }, // organizer events: the real start and end (date stays the display text)
+  endAt: { type: Date, default: null },
 
   createdAt: { type: Date, default: Date.now }
 }, {
@@ -231,6 +252,7 @@ EventSchema.index({ status: 1, isExpired: 1, createdAt: -1 });
 EventSchema.index({ city: 1, isExpired: 1 });
 EventSchema.index({ categories: 1 });
 EventSchema.index({ tags: 1 });
+EventSchema.index({ 'ownerMeta.workspaceId': 1 }, { sparse: true });
 
 RegistrationSchema.index({ eventId: 1, userId: 1 }, { unique: true });
 // one transaction ID can pay for one registration per event. Partial (not sparse): a
