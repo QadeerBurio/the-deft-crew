@@ -553,6 +553,10 @@ router.post("/admin/applications/:id/decide", ...admin("organizers.review"), han
     const cur = await OrganizerWorkspace.findById(req.params.id).select("status").lean();
     return cur ? fail(res, 409, "WRONG_STATUS", `This application is ${cur.status}`) : notFound(res);
   }
+  if (to !== "suspended") { // the application is decided: its documents are deleted 90 days from now (TTL index)
+    const deleteAfter = new Date(Date.now() + OrganizerVerificationDocument.RETENTION_DAYS * 86400e3);
+    await OrganizerVerificationDocument.updateMany({ workspaceId: ws._id, deleteAfter: null }, { $set: { deleteAfter } });
+  }
   await audit({ workspaceId: ws._id, actorId: req.userId, actorKind: "admin", action: to === "active" ? "application.approved" : to === "rejected" ? "application.rejected" : "workspace.suspended", note: reason });
   res.json({ workspace: workspaceView(ws) });
 }));

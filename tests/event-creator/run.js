@@ -50,6 +50,7 @@ function multipart(url, tok, { filename, type, content, fields = {} }) {
   parts.push(Buffer.from(`--${b}\r\nContent-Disposition: form-data; name="file"; filename="${filename}"\r\nContent-Type: ${type}\r\n\r\n`), Buffer.from(content), Buffer.from(`\r\n--${b}--\r\n`));
   return call("POST", url, { tok, raw: Buffer.concat(parts), headers: { "content-type": `multipart/form-data; boundary=${b}` } });
 }
+const OrganizerVerificationDocument = reqS("./models/OrganizerVerificationDocument");
 const PDF = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(40, 32)]);
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40, 1)]);
 const day = 24 * 3600e3;
@@ -117,6 +118,11 @@ const eventOf = (draftId) => rows(Event, (e) => e.ownerMeta && same(e.ownerMeta.
   r = await multipart(`/api/organizer/applications/${WB}/documents`, T.brand, { filename: "letter.pdf", type: "application/pdf", content: PDF, fields: { kind: "company_letter" } });
   check("the brand's letter (PDF): 201", r.status === 201 && r.json?.document?.mimeType === "application/pdf", r.text.slice(0, 120));
   const DOC = r.json?.document?.id;
+  check("…private: no URL anywhere in the reply (the bytes stay in the database, never on a file host)", !/https?:|cloudinary|url/i.test(JSON.stringify(r.json)), r.text.slice(0, 160));
+  const stored = rows(OrganizerVerificationDocument, (d) => same(d._id, DOC))[0] || {};
+  check("…stored server-side with no link, not yet scheduled for deletion (undecided)", !!stored.data && !Object.keys(stored).some((k) => /url|public/i.test(k)) && stored.deleteAfter == null);
+  check("…the bytes are never selected by default", OrganizerVerificationDocument.schema.path("data").options.select === false);
+  check("…a TTL index on deleteAfter (deleted when the date passes)", OrganizerVerificationDocument.schema.indexes().some(([k, o]) => JSON.stringify(k) === JSON.stringify({ deleteAfter: 1 }) && o.expireAfterSeconds === 0));
 
   r = await call("GET", "/api/organizer/admin/applications", { tok: T.student });
   check("the application queue, a student: 403", r.status === 403, r.status);
@@ -129,6 +135,10 @@ const eventOf = (draftId) => rows(Event, (e) => e.ownerMeta && same(e.ownerMeta.
   check("…an admin: both pending applications, with the verification and documents", r.status === 200 && items.length === 2 && items.find((x) => x.id === WB)?.documents?.length === 1 && items.find((x) => x.id === WA)?.verification?.domainMatches === true, r.text.slice(0, 200));
   r = await call("GET", `/api/organizer/admin/applications/${WB}/documents/${DOC}`, { tok: T.admin });
   check("…the admin opens the document (the bytes, no-store)", r.status === 200 && r.text.startsWith("%PDF-") && /no-store/.test(r.headers["cache-control"] || ""), r.status);
+  r = await call("GET", `/api/organizer/admin/applications/${WB}/documents/${DOC}`);
+  check("…without a sign-in: refused (401/404), no bytes", [401, 404].includes(r.status) && !r.text.startsWith("%PDF-"), r.status);
+  r = await call("GET", `/api/organizer/admin/applications/${WB}/documents/${DOC}`, { tok: T.brand });
+  check("…its own uploader (not an admin): no bytes", r.status >= 400 && !r.text.startsWith("%PDF-"), r.status);
   r = await call("GET", `/api/organizer/admin/applications/${WA}/documents/${DOC}`, { tok: T.admin });
   check("…a document under another application's id: 404", r.status === 404, r.status);
   r = await call("POST", `/api/organizer/admin/applications/${WA}/decide`, { tok: T.admin, body: { action: "reject" } });
@@ -137,6 +147,8 @@ const eventOf = (draftId) => rows(Event, (e) => e.ownerMeta && same(e.ownerMeta.
   check("approve the society: active", r.status === 200 && r.json?.workspace?.status === "active", r.text.slice(0, 120));
   r = await call("POST", `/api/organizer/admin/applications/${WB}/decide`, { tok: T.admin, body: { action: "approve" } });
   check("approve the brand's workspace: active", r.status === 200 && r.json?.workspace?.status === "active", r.status);
+  const ttl = new Date(rows(OrganizerVerificationDocument, (d) => same(d._id, DOC))[0]?.deleteAfter || 0).getTime() - Date.now();
+  check("…its documents are deleted 90 days after the decision", ttl > 89.9 * day && ttl <= 90 * day, String(ttl / day));
   r = await call("POST", `/api/organizer/admin/applications/${WB}/decide`, { tok: T.admin, body: { action: "approve" } });
   check("approve it twice: 409 (already active)", r.status === 409, r.status);
   r = await call("GET", "/api/organizer/me", { tok: T.brand });
