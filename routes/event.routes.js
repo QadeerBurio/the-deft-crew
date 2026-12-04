@@ -1229,11 +1229,12 @@ router.get('/cities', async (req, res) => {
   }
 });
 
-// Purge expired events (admin). Above DELETE /:id so it is reachable.
+// Purge archived events (admin, manual only; never scheduled). Above DELETE /:id so it is reachable. Only events
+// archived over EVENT_EXPIRED_RETENTION_DAYS ago with no registration, dispute or payment proof (services/events/eventCleanup.js).
 router.delete('/expired', auth, isAdmin, async (req, res) => {
   try {
-    const count = await eventCleanup.purgeExpiredEvents();
-    res.json({ message: `Purged ${count} expired events.`, count });
+    const { deleted, skipped } = await eventCleanup.purgeExpiredEvents();
+    res.json({ message: `Purged ${deleted} archived events; kept ${skipped} with registrations or records.`, count: deleted, skipped });
   } catch (err) {
     res.status(500).json({ message: 'Purge failed' });
   }

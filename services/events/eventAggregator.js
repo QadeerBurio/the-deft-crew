@@ -36,8 +36,9 @@ class EventAggregator {
 
     try {
       // Expiration & Cleanup scan
+      // past events are archived (hidden, kept); nothing is deleted automatically (fix/event-visibility-archive):
+      // purgedCount stays 0 here, the purge is an admin's manual action only (DELETE /api/events/expired)
       summary.expiredCount = await eventCleanup.expirePastEvents();
-      summary.purgedCount = await eventCleanup.purgeExpiredEvents();
 
       // Emit Socket.io notifications to connected clients
       if (summary.insertedCount > 0) {
