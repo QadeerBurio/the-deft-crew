@@ -27,7 +27,7 @@ const userSchema = new mongoose.Schema(
     },
     role: {
       type: String,
-      enum: ["student", "brand", "admin", "traveler", "employee"],
+      enum: ["student", "brand", "admin", "traveler", "employee", "organizer"], // organizer: Event Creator (Phase 1)
       default: "student",
     },
     // Phase A: what an admin account may do (services/adminAccess.js). Missing = every admin today (all permissions

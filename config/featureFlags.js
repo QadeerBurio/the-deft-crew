@@ -125,6 +125,12 @@ const FLAGS = {
   // feat/admissions: the admissions tracker in the app (list, detail, save, deadline reminders for saved admissions and
   // scholarships; routes/admissions.routes.js, services/admissions/). Off = 404 and no reminders. Per user only.
   admissionsV1: { default: false, client: true, grant: { roles: ["student"], label: "Admissions tracker" } },
+  // Event Creator Portal, Phase 1 (routes/organizer.routes.js, services/events/organizerPublish.js): the Events portal
+  // type on the partner sign-up / log-in, organizer applications, private drafts, admin review and publish. Public (the
+  // sign-up page asks before anyone signs in: there only "on" counts) and per account (ids / roles, or an admin grant to
+  // a brand or employer for testing). Not in the public /api/app/flags reply: the sign-up page asks GET /api/organizer/meta
+  // (404 while off). Off = every /api/organizer route answers 404 and the portal shows no Events.
+  eventCreatorV1: { default: false, client: true, grant: { roles: ["brand", "employee", "organizer"], label: "Event Creator" } },
   // feat/store-connect: the brand portal's Store Connect page (Shopify / WooCommerce / custom website, one order
   // pipeline, code sync, event log) and its routes (routes/brandStore.routes.js, the signed API routes/storeApi.routes.js
   // works for connections made there). STORE_CONNECT_ENABLED stays the kill switch: off = all of it off. Per brand
