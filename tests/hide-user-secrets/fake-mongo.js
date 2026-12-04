@@ -120,7 +120,7 @@ function project(doc, projection, filter) {
     if (k.endsWith(".$")) { // positional: first element matching the filter on that array
       const field = k.slice(0, -2);
       const arr = doc[field] || [];
-      const sub = Object.fromEntries(Object.entries(filter || {}).filter(([fk]) => fk.startsWith(field + ".")).map(([fk, v]) => [fk.slice(field.length + 1), v]));
+      const sub = Object.fromEntries(Object.entries(filter || {}).filter(([fk]) => fk.startsWith(field + ".")).map(([fk, v]) => [fk.slice(field.length + 1), v])); if (isPlain(filter?.[field]) && isPlain(filter[field].$elemMatch)) Object.assign(sub, filter[field].$elemMatch); // { field: { $elemMatch } }: the element it matched, as MongoDB does
       const hit = arr.find((el) => matches(el, sub));
       if (hit) out[field] = [clone(hit)];
       continue;
@@ -138,7 +138,7 @@ function setPath(doc, path, value, filter) {
     let p = parts[i];
     if (p === "$") { // positional update: index of the element matched by the filter
       const field = parts.slice(0, i).join(".");
-      const sub = Object.fromEntries(Object.entries(filter || {}).filter(([fk]) => fk.startsWith(field + ".")).map(([fk, v]) => [fk.slice(field.length + 1), v]));
+      const sub = Object.fromEntries(Object.entries(filter || {}).filter(([fk]) => fk.startsWith(field + ".")).map(([fk, v]) => [fk.slice(field.length + 1), v])); if (isPlain(filter?.[field]) && isPlain(filter[field].$elemMatch)) Object.assign(sub, filter[field].$elemMatch); // { field: { $elemMatch } }: the element it matched, as MongoDB does
       p = String(o.findIndex((el) => matches(el, sub)));
       if (p === "-1") return;
     }
@@ -151,8 +151,21 @@ const getPath = (doc, path) => path.split(".").reduce((o, p) => (o == null ? und
 
 function applyUpdate(doc, update, filter, isInsert) {
   const ops = Object.keys(update).some((k) => k.startsWith("$")) ? update : { $set: update };
+  // the positional "$" is resolved once, against the document before the update (as MongoDB does): a $set that
+  // changes the matched field doesn't stop the update's other "tickets.$.x" paths from finding the same element
+  const pos = {};
+  const resolve = (path) => path.replace(/^(.*?)\.\$(?=\.|$)/, (all, field) => {
+    if (!(field in pos)) {
+      const arr = getPath(doc, field);
+      const sub = Object.fromEntries(Object.entries(filter || {}).filter(([fk]) => fk.startsWith(field + ".")).map(([fk, v]) => [fk.slice(field.length + 1), v]));
+      if (isPlain(filter?.[field]) && isPlain(filter[field].$elemMatch)) Object.assign(sub, filter[field].$elemMatch);
+      pos[field] = Array.isArray(arr) ? arr.findIndex((el) => matches(el, sub)) : -1;
+    }
+    return pos[field] < 0 ? all : `${field}.${pos[field]}`;
+  });
   for (const [op, fields] of Object.entries(ops)) {
-    for (const [path, val] of Object.entries(fields || {})) {
+    for (const [rawPath, val] of Object.entries(fields || {})) {
+      const path = resolve(rawPath);
       switch (op) {
         case "$set": setPath(doc, path, clone(val), filter); break;
         case "$setOnInsert": if (isInsert) setPath(doc, path, clone(val), filter); break;

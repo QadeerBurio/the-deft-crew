@@ -203,12 +203,17 @@ const RegistrationSchema = new mongoose.Schema({
       // admin = cancelled by hand; payment_rejected = comes back if the payment is verified again
       cancelReason: { type: String, enum: ['admin', 'payment_rejected'] },
       usedAt: { type: Date },
+      // Event Creator Phase 3a: who checked it in (the organizer's staff, owner or manager)
+      usedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
       // the public ticket page: GET /api/events/ticket/:pageToken (long random, not the code)
       pageToken: { type: String },
     }, { _id: false })],
     default: undefined,
   },
   ticketsIssuedAt: { type: Date },
+  // Event Creator Phase 3a: "share my contact details with the organizer", ticked by the student at registration (off
+  // by default). Only then does the organizer's export carry this registration's phone and e-mail.
+  shareContact: { type: Boolean, default: false },
   ticketDelivery: {
     notifiedAt: { type: Date },
     emailedAt: { type: Date },

@@ -157,6 +157,11 @@ connectDB().then(() => {
     require("./services/admissions/job").start();
   }
 
+  // Event Creator Phase 3a: the organizers' opt-in daily registration summary (nothing is sent while eventTeamV1 is off)
+  if (jobEnabled("organizerDigest")) {
+    require("./services/events/organizerEmails").start();
+  }
+
   // career data retention: daily; counts only (dry run) unless CAREER_RETENTION_MODE=apply
   if (jobEnabled("careerRetention")) {
     require("./services/career/careerRetentionJob").start();

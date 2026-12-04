@@ -33,6 +33,8 @@ const schema = new mongoose.Schema({
   notificationPrefs: {
     reviewEmails: { type: Boolean, default: true },
     registrationDigest: { type: Boolean, default: true },
+    // Phase 3a (eventTeamV1): the daily registration summary e-mail, opt-in (Settings)
+    dailySummary: { type: Boolean, default: false },
   },
   status: { type: String, enum: STATUSES, default: "pending", index: true },
   reason: { type: String, default: "", maxlength: 500 }, // the reviewer's reason (rejected / suspended)

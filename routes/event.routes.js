@@ -519,7 +519,7 @@ router.post('/register', auth, requireUser, async (req, res) => {
       return res.status(404).json({ error: 'Event not found' });
     }
 
-    const event = await Event.findById(eventId).select('+paymentAccounts');
+    const event = await Event.findById(eventId).select('+paymentAccounts +ownerMeta');
     // Phase 2: a university event can't be registered for by another university's students (the same 404)
     if (!event || !(await audience.canSeeAudience(req, event, { manages: canManageEvent }))) {
       return res.status(404).json({ error: 'Event not found' });
@@ -660,6 +660,10 @@ router.post('/register', auth, requireUser, async (req, res) => {
       ticket,
       seats: qty,
       payment,
+      // Event Creator Phase 3a: "share my contact details with the organizer" (off unless ticked). Only an organizer's
+      // event has someone to share with, and only while eventTeamV1 is on for the student.
+      shareContact: req.body.shareContact === true && !!event.ownerMeta?.workspaceId
+        && require('../config/featureFlags').isEnabled('eventTeamV1', { id: String(userId), role: req.userRole || 'student' }),
     });
     try {
       await newReg.save();
@@ -1573,11 +1577,15 @@ router.get('/:id/payment-info', auth, requireUser, async (req, res) => {
 router.get('/:id', softAuth, async (req, res) => {
   try {
     if (!isObjectId(req.params.id)) return res.status(404).json({ message: 'Event not found' });
-    const event = await Event.findById(req.params.id);
+    const event = await Event.findById(req.params.id).select('+ownerMeta');
     if (!event || !(await canSeeEvent(req, event))) return res.status(404).json({ message: 'Event not found' });
     // Event Creator (Phase 1): an organizer's published event counts its page views (the organizer's stats); never awaited
     if (isPublished(event)) Event.updateOne({ _id: event._id, 'ownerMeta.workspaceId': { $exists: true } }, { $inc: { viewCount: 1 } }).catch(() => {});
-    res.json(event);
+    // Phase 3a: an organizer's event says so (the app offers "share my contact details with the organizer"); who owns
+    // it stays private (ownerMeta never leaves the server)
+    const out = event.toJSON();
+    if (event.ownerMeta?.workspaceId) out.organizerEvent = true;
+    res.json(out);
   } catch (err) {
     res.status(500).json({ message: 'Server Error' });
   }
