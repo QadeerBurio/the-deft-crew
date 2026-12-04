@@ -48,7 +48,8 @@ const CONTACT_TEXT = /[^\s@]+@[^\s@]+\.[^\s@]{2,}|\+?\d[\d\s-]{9,}\d/;
 
 /**
  * A save: cleans what was sent onto the existing content. Partial drafts are fine; wrong values are errors.
- * ctx: { workspaceId, registeredCount }
+ * ctx: { workspaceId, registeredCount, audience } (audience: already checked against the directory by the route,
+ * services/events/audience.cleanAudience)
  */
 function cleanContent(input = {}, existing = {}, ctx = {}) {
   const errors = [];
@@ -108,6 +109,8 @@ function cleanContent(input = {}, existing = {}, ctx = {}) {
       }
     }
   }
+  if (ctx.audience) Object.assign(out, ctx.audience);
+  else if (has("audience") || has("universityId")) errors.push("Choose the audience again");
   if (has("details")) {
     const d = validateDetails(out.category || "General", input.details || {});
     // a draft may leave required details empty (submit checks them)
@@ -127,6 +130,7 @@ function submitErrors(c = {}, ctx = {}) {
   if (!c.category) errors.push("Pick a category");
   if (!c.venue && !c.onlineLink) errors.push("Add a venue or an online link");
   if (c.venue && !c.city) errors.push("Add the city");
+  if (c.audience === "university" && !c.audienceUniversity) errors.push("Choose the university for a university event");
   if (!c.startAt) errors.push("Add the start time");
   if (!c.endAt) errors.push("Add the end time");
   if (c.startAt && c.endAt && new Date(c.endAt) <= new Date(c.startAt)) errors.push("The end time must be after the start time");
@@ -142,7 +146,7 @@ function submitErrors(c = {}, ctx = {}) {
   return errors;
 }
 
-const SNAP = ["category", "title", "description", "image", "venue", "onlineLink", "city", "startAt", "endAt", "registrationCloses", "capacity", "questions", "details"];
+const SNAP = ["category", "title", "description", "image", "venue", "onlineLink", "city", "startAt", "endAt", "registrationCloses", "capacity", "questions", "details", "audience", "audienceUniversity"];
 const valueOf = (v) => (v instanceof Date ? v.toISOString() : v && typeof v === "object" ? JSON.stringify(v) : v ?? null);
 const plain = (c) => (c && typeof c.toObject === "function" ? c.toObject() : c || {});
 function changedFields(a, b) {
@@ -201,6 +205,10 @@ function toEventFields(content, workspace) {
     ticketTiers: [],
     registrationUrl: "",
     externalUrl: "",
+    // Phase 2: the audience (an older draft without it is public)
+    audience: c.audience === "university" && c.audienceUniversity ? "university" : "public",
+    audienceUniversity: c.audience === "university" && c.audienceUniversity ? c.audienceUniversity : null,
+    audienceUniversityName: c.audience === "university" && c.audienceUniversity ? c.audienceUniversityName || "" : "",
   };
 }
 

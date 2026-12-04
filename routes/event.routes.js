@@ -20,6 +20,7 @@ const {
   isProjectCloudinaryUrl,
 } = require('../services/events/eventValidation');
 const tickets = require('../services/events/tickets');
+const audience = require('../services/events/audience'); // Phase 2: public / university events (My Campus)
 
 // ============================================================
 // HELPERS
@@ -138,13 +139,19 @@ const canManageEvent = (req, event) => {
 // its creator, an admin with events.manage, or a student who has a registration for it (their ticket stays reachable).
 const PUBLISHED = { status: { $in: ['approved', null] } };
 const isPublished = (event) => !!event && (event.status == null || event.status === 'approved');
-async function canSeeEvent(req, event) {
+async function canSeeStatus(req, event) {
   if (isPublished(event)) return true;
   if (req.isGuest || !req.user) return false;
   if (canManageEvent(req, event)) return true;
   const userId = getUserId(req);
   if (!isObjectId(userId)) return false;
   return !!(await Registration.exists({ eventId: event._id, userId }));
+}
+// Phase 2: and its audience: a university event only for that university's students (resolved from their account),
+// its managers and students already registered (services/events/audience.js). Details, payment info and register.
+async function canSeeEvent(req, event) {
+  if (!(await canSeeStatus(req, event))) return false;
+  return audience.canSeeAudience(req, event, { manages: canManageEvent });
 }
 // Read routes that are public today: a valid sign-in is used when there is one, anything else (no token, an expired
 // or unknown token) reads as a guest. The shared auth would answer 401 to a stale token, which would break event
@@ -199,9 +206,10 @@ const uploadCsvMulter = multer({
 // PUBLIC & USER FEED ENDPOINTS
 // ============================================================
 
-router.get('/feed', async (req, res) => {
+router.get('/feed', softAuth, async (req, res) => {
   try {
     const {
+      scope,
       category,
       search,
       timeframe,
@@ -217,6 +225,18 @@ router.get('/feed', async (req, res) => {
       isExpired: false,
       ...PUBLISHED,
     };
+    // Phase 2 audience: the default feed is public and older events (All Events); ?scope=campus is only the signed-in
+    // student's own university's events (My Campus), decided from their account, never from a parameter
+    let campus = null;
+    if (scope === 'campus') {
+      if (req.isGuest || !req.user) return res.status(401).json({ success: false, message: SIGN_IN, error: SIGN_IN, campus: { state: 'guest' } });
+      const uni = await audience.studentUniversity(req);
+      if (!uni) return res.json({ events: [], pagination: { total: 0, page: 1, pages: 0 }, campus: { state: 'no_university' } });
+      Object.assign(query, audience.campusOf(uni.id));
+      campus = { state: 'matched', university: uni };
+    } else {
+      Object.assign(query, audience.PUBLIC);
+    }
      // 👇 City filter
     if (city && city !== 'All') {
       query.city = new RegExp(`^${city}$`, 'i');   // case-insensitive exact match
@@ -293,6 +313,7 @@ router.get('/feed', async (req, res) => {
         page: parseInt(page),
         pages: Math.ceil(total / parseInt(limit)),
       },
+      ...(campus ? { campus } : {}),
     });
   } catch (err) {
     console.error('Feed error:', err);
@@ -302,7 +323,7 @@ router.get('/feed', async (req, res) => {
 
 router.get('/latest', async (req, res) => {
   try {
-    const events = await Event.find({ isExpired: false, status: 'approved' })
+    const events = await Event.find({ isExpired: false, status: 'approved', ...audience.PUBLIC })
       .sort({ createdAt: -1 })
       .limit(10);
     res.json(events);
@@ -312,7 +333,7 @@ router.get('/latest', async (req, res) => {
   }
 });
 
-router.get('/search', async (req, res) => {
+router.get('/search', softAuth, async (req, res) => {
   try {
     const { q } = req.query;
     if (!q || q.trim() === '') return res.json([]);
@@ -321,6 +342,7 @@ router.get('/search', async (req, res) => {
     const events = await Event.find({
       isExpired: false,
       ...PUBLISHED,
+      $and: [await audience.visibleFilter(req)], // public events, plus the signed-in student's own university's
       $or: [
         { title: regex },
         { description: regex },
@@ -346,6 +368,7 @@ router.get('/category/:category', async (req, res) => {
     const events = await Event.find({
       isExpired: false,
       ...PUBLISHED,
+      ...audience.PUBLIC,
       $or: [
         { type: new RegExp(`^${category}$`, 'i') },
         { categories: new RegExp(`^${category}$`, 'i') },
@@ -365,6 +388,7 @@ router.get('/provider/:provider', async (req, res) => {
       source: provider,
       isExpired: false,
       ...PUBLISHED,
+      ...audience.PUBLIC,
     }).sort({ createdAt: -1 });
     res.json(events);
   } catch (err) {
@@ -426,6 +450,12 @@ router.post('/create', auth, requireEventsAdmin, async (req, res) => {
       v2.set.registrationForm = getTemplate(type).registrationFields.map((f) => ({ ...f }));
     }
     const legacy = legacyText(req.body, v2.set);
+    // Phase 2: audience (public unless sent; a university from the directory)
+    let aud = { audience: 'public', audienceUniversity: null, audienceUniversityName: '' };
+    if (req.body.audience !== undefined) {
+      try { aud = await audience.cleanAudience({ audience: req.body.audience, universityId: req.body.audienceUniversityId ?? req.body.audienceUniversity }); }
+      catch (e) { return badRequest(res, e.message, { field: e.field }); }
+    }
 
     const newEvent = new Event({
       title,
@@ -451,6 +481,7 @@ router.post('/create', auth, requireEventsAdmin, async (req, res) => {
       isImported: false,
       status: 'approved',
       ...v2.set,
+      ...aud,
     });
 
     const event = await newEvent.save();
@@ -489,7 +520,8 @@ router.post('/register', auth, requireUser, async (req, res) => {
     }
 
     const event = await Event.findById(eventId).select('+paymentAccounts');
-    if (!event) {
+    // Phase 2: a university event can't be registered for by another university's students (the same 404)
+    if (!event || !(await audience.canSeeAudience(req, event, { manages: canManageEvent }))) {
       return res.status(404).json({ error: 'Event not found' });
     }
 
@@ -1242,6 +1274,18 @@ const updateEventController = async (req, res) => {
     if (v2.errors.length) return badRequest(res, v2.errors[0], { errors: v2.errors });
     const legacy = legacyText(req.body, v2.set);
 
+    // Phase 2: audience: changed only by its managers, and never once students have registered (their tickets and
+    // the people who can see the event would no longer match)
+    let aud = null;
+    if (req.body.audience !== undefined) {
+      try { aud = await audience.cleanAudience({ audience: req.body.audience, universityId: req.body.audienceUniversityId ?? req.body.audienceUniversity }); }
+      catch (e) { return badRequest(res, e.message, { field: e.field }); }
+      if (audience.audienceChanged(event, aud)) {
+        const booked = (event.registeredCount || 0) > 0 || !!(await Registration.exists({ eventId: event._id }));
+        if (booked) return conflict(res, audience.LOCKED, { code: 'AUDIENCE_LOCKED', field: 'audience' });
+      } else aud = null;
+    }
+
     // fix/events-security: verified / featured / pinned only by an admin with events.manage. An owner sending the
     // value the event already has (a client posting the whole event back) is fine; changing one is refused.
     const isEventsAdmin = isAdminReq(req);
@@ -1268,6 +1312,7 @@ const updateEventController = async (req, res) => {
     Object.entries(v2.set).forEach(([field, value]) => {
       event[field] = value;
     });
+    if (aud) Object.assign(event, aud);
     // keep the old text fields in step for old app builds
     Object.entries(legacy).forEach(([field, value]) => {
       if (req.body[field] === undefined) event[field] = value;
@@ -1707,9 +1752,9 @@ router.post('/track-external/:eventId', auth, async (req, res) => {
       return res.status(401).json({ error: 'Authentication required' });
     }
 
-    const event = await Event.findById(eventId).select('_id title isImported source status');
-    // fix/events-security: points only for a published event
-    if (!event || !isPublished(event)) {
+    const event = await Event.findById(eventId).select('_id title isImported source status audience audienceUniversity');
+    // fix/events-security: points only for a published event (Phase 2: that this student may see)
+    if (!event || !isPublished(event) || !(await audience.canSeeAudience(req, event, { manages: canManageEvent }))) {
       return res.status(404).json({ error: 'Event not found' });
     }
 

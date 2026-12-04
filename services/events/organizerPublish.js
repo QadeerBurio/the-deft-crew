@@ -67,6 +67,10 @@ async function publish(draftId, admin) {
 
   // 2. the one Event: created with this id, or updated in place (counts, status history and registrations untouched)
   const fields = content.toEventFields(draft.content, workspace);
+  // Phase 2: the audience is locked once students have registered (registrations may have come during the review)
+  if (before && require("./audience").audienceChanged(before, fields) && (booked > 0 || (await Registration.exists({ eventId })))) {
+    throw new PublishError(409, "AUDIENCE_LOCKED", require("./audience").LOCKED);
+  }
   await Event.findOneAndUpdate(
     { _id: eventId },
     {

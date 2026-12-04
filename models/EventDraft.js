@@ -36,6 +36,10 @@ const ContentSchema = new mongoose.Schema({
   capacity: { type: Number, default: null, min: 1 },
   questions: { type: [QuestionSchema], default: [] },
   details: { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
+  // Phase 2: who sees it (services/events/audience.js): public, or one directory university (My Campus)
+  audience: { type: String, enum: ["public", "university"], default: "public" },
+  audienceUniversity: { type: mongoose.Schema.Types.ObjectId, ref: "University", default: null },
+  audienceUniversityName: { type: String, default: "", trim: true, maxlength: 200 },
 }, { _id: false, minimize: false });
 
 const RevisionSchema = new mongoose.Schema({

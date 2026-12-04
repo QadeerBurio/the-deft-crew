@@ -138,6 +138,14 @@ city: { type: String, required: false, default: '', trim: true },
   startAt: { type: Date, default: null }, // organizer events: the real start and end (date stays the display text)
   endAt: { type: Date, default: null },
 
+  // ── Event audience (Phase 2, services/events/audience.js) ──
+  // "public": every student and guest (All Events). "university": only students whose saved university resolves to
+  // audienceUniversity (My Campus), plus the event's managers and students already registered. An event without the
+  // field (every older, admin and imported event) is public. Locked once the event has registrations.
+  audience: { type: String, enum: ['public', 'university'], default: 'public' },
+  audienceUniversity: { type: mongoose.Schema.Types.ObjectId, ref: 'University', default: null },
+  audienceUniversityName: { type: String, default: '', trim: true },
+
   createdAt: { type: Date, default: Date.now }
 }, {
   toJSON: { transform: hidePaymentData },
@@ -249,6 +257,8 @@ EventSchema.index(
   }
 );
 EventSchema.index({ status: 1, isExpired: 1, createdAt: -1 });
+// My Campus: a university's events (sparse: only events with a university audience carry the id)
+EventSchema.index({ audienceUniversity: 1, status: 1, isExpired: 1 }, { sparse: true });
 EventSchema.index({ city: 1, isExpired: 1 });
 EventSchema.index({ categories: 1 });
 EventSchema.index({ tags: 1 });

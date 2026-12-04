@@ -54,6 +54,7 @@ const OrganizerVerificationDocument = require("../models/OrganizerVerificationDo
 const OrganizerAuditLog = require("../models/OrganizerAuditLog");
 const EventDraft = require("../models/EventDraft");
 const { Event, Registration } = require("../models/Event");
+const audienceSvc = require("../services/events/audience"); // Phase 2: public / university events
 const content = require("../services/events/organizerContent");
 const cover = require("../services/events/organizerCover");
 const publisher = require("../services/events/organizerPublish");
@@ -271,12 +272,20 @@ const pushRevision = (draft, by, byKind, action, changed = [], note = "") => {
   draft.revisions.push({ n, at: new Date(), by, byKind, action, changed, note: String(note || "").slice(0, 1000) });
   if (draft.revisions.length > 100) draft.revisions.splice(0, draft.revisions.length - 100);
 };
-const liveEvent = async (draft) => (draft.publishedEventId ? Event.findById(draft.publishedEventId).select("status registeredCount capacity viewCount title date").lean() : null);
+const liveEvent = async (draft) => (draft.publishedEventId ? Event.findById(draft.publishedEventId).select("status registeredCount capacity viewCount title date audience audienceUniversity").lean() : null);
+// Phase 2: the audience sent with a save, checked against the directory (null = not sent)
+async function audienceFrom(body, before = {}) {
+  const has = (k) => Object.prototype.hasOwnProperty.call(body || {}, k);
+  if (!has("audience") && !has("universityId")) return null;
+  return audienceSvc.cleanAudience({ audience: has("audience") ? body.audience : before.audience, universityId: has("universityId") ? body.universityId : before.audienceUniversity });
+}
 function draftView(d, ev = null, { full = true } = {}) {
   const c = content.plain(d.content);
   return {
     id: String(d._id), status: d.status, version: d.version,
     title: c.title || "", category: c.category || "General", city: c.city || "", startAt: c.startAt || null, endAt: c.endAt || null, image: c.image || "",
+    audience: c.audience === "university" ? "university" : "public", audienceUniversityName: c.audience === "university" ? c.audienceUniversityName || "" : "",
+    audienceLocked: !!ev && (ev.registeredCount || 0) > 0, // Phase 2: no audience change once students registered
     submittedAt: d.submittedAt || null, reviewedAt: d.reviewedAt || null, reviewerNotes: ["changes_requested", "approved"].includes(d.status) ? d.reviewerNotes || "" : "",
     published: d.publishedEventId ? { eventId: String(d.publishedEventId), version: d.publishedVersion, at: d.publishedAt, live: !!ev && ev.status === "approved", eventStatus: ev?.status || null } : null,
     // an edit of a live event waiting for review: the live version stays as it was
@@ -369,7 +378,9 @@ router.get("/workspaces/:wid/events", ...member, handle(async (req, res) => {
 
 router.post("/workspaces/:wid/events", ...member, handle(async (req, res) => {
   if ((await EventDraft.countDocuments({ workspaceId: req.workspace._id, status: "draft" })) >= 50) return fail(res, 429, "TOO_MANY_DRAFTS", "You have 50 drafts. Finish or reuse one first.");
-  const c = content.cleanContent({ category: "General", ...(req.body || {}) }, {}, { workspaceId: String(req.workspace._id) });
+  let aud;
+  try { aud = await audienceFrom(req.body); } catch (e) { return fail(res, 400, "INVALID", e.message, { field: e.field }); }
+  const c = content.cleanContent({ category: "General", ...(req.body || {}) }, {}, { workspaceId: String(req.workspace._id), audience: aud });
   if (c.errors.length) return fail(res, 400, "INVALID", c.errors[0], { errors: c.errors });
   const d = new EventDraft({ workspaceId: req.workspace._id, createdBy: req.userId, status: "draft", content: c.value, version: 1 });
   pushRevision(d, req.userId, "organizer", "created");
@@ -388,7 +399,13 @@ router.put("/workspaces/:wid/events/:id", ...member, handle(async (req, res) => 
   if (d.status === "submitted") return fail(res, 409, "IN_REVIEW", "This event is being reviewed. You can edit it again after the review.");
   const ev = await liveEvent(d);
   const before = content.plain(d.content);
-  const c = content.cleanContent(req.body || {}, before, { workspaceId: String(req.workspace._id), registeredCount: ev?.registeredCount || 0 });
+  let aud;
+  try { aud = await audienceFrom(req.body, before); } catch (e) { return fail(res, 400, "INVALID", e.message, { field: e.field }); }
+  // Phase 2: the audience is locked once the live event has registrations
+  if (aud && ev && audienceSvc.audienceChanged(ev, aud) && ((ev.registeredCount || 0) > 0 || (await Registration.exists({ eventId: ev._id })))) {
+    return fail(res, 409, "AUDIENCE_LOCKED", audienceSvc.LOCKED, { field: "audience" });
+  }
+  const c = content.cleanContent(req.body || {}, before, { workspaceId: String(req.workspace._id), registeredCount: ev?.registeredCount || 0, audience: aud });
   if (c.errors.length) return fail(res, 400, "INVALID", c.errors[0], { errors: c.errors });
   const changed = content.changedFields(before, c.value);
   if (!changed.length) return res.json({ draft: draftView(d, ev) });

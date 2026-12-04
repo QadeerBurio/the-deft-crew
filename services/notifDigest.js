@@ -38,7 +38,7 @@ async function todayCounts(now = new Date()) {
   const authors = [...new Set(posts.map((p) => String(p.author)).filter((id) => mongoose.Types.ObjectId.isValid(id)))];
   const uniOf = new Map((await User.find({ _id: { $in: authors } }).select("university").lean()).map((u) => [String(u._id), u.university]));
   for (const p of posts) { const uni = uniOf.get(String(p.author)); if (uni) bump(uni, "posts"); }
-  const events = await Event.countDocuments({ createdAt: { $gte: since }, status: "approved" });
+  const events = await Event.countDocuments({ createdAt: { $gte: since }, status: "approved", audience: { $ne: "university" } }); // public events only (Phase 2)
   return { byUni, events };
 }
 
