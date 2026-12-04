@@ -43,7 +43,20 @@
 //   POST   /workspaces/:wid/checkin/events/:id/undo    { code } (owner, manager; logged)
 //   GET    /workspaces/:wid/events/:id/registrations.csv  (owner, manager; 10 an hour; logged) phone and e-mail only
 //                                                  for students who ticked "share my contact details with the organizer"
+// PHASE 3b (eventPaidV1 for the workspace's owner; owner and manager, never check-in staff; services/events/organizerPaid.js)
+//   GET  /workspaces/:wid/paid                         the new-organizer cap (price, seats, completed events, disputes)
+//   GET  /workspaces/:wid/events/:id/payments          ?status=pending|verified|rejected|refund_pending|refunded
+//   POST /workspaces/:wid/events/:id/payments/:regId/decide       { action: verify | reject, reason } (logged)
+//   POST /workspaces/:wid/events/:id/payments/:regId/proof-link   → a 5-minute signed link to the proof (logged)
+//   POST /workspaces/:wid/events/:id/payments/:regId/refund       { status: refunded | refund_pending, note } (logged)
+//   GET  /proofs/:token                                the proof behind a signed link (no-store); nothing else opens it
 // ADMIN
+//   GET  /admin/refunds                          open refunds of cancelled paid events (events.review)
+//   GET  /admin/disputes                         ?status=open|upheld|rejected (events.review)
+//   GET  /admin/disputes/:id                     the dispute, the registration's payment and refund, the organizer
+//   POST /admin/disputes/:id/proof-link          a 5-minute link to the proof (logged: the only way admins see proofs)
+//   POST /admin/disputes/:id/decide              { outcome: upheld | rejected, note, pause } (pause: the workspace)
+//   POST /admin/workspaces/:id/paid-cap          { lifted, reason } the new-organizer cap (organizers.review; logged)
 //   GET  /admin/applications                     ?status (organizers.review)
 //   GET  /admin/applications/:id/documents/:documentId   the file (organizers.review; logged)
 //   POST /admin/applications/:id/decide          { action: approve | reject | suspend, reason }
@@ -73,6 +86,9 @@ const audienceSvc = require("../services/events/audience"); // Phase 2: public /
 const content = require("../services/events/organizerContent");
 const cover = require("../services/events/organizerCover");
 const publisher = require("../services/events/organizerPublish");
+const paidSvc = require("../services/events/organizerPaid"); // Phase 3b (eventPaidV1)
+const EventDispute = require("../models/EventDispute");
+const PaymentProof = require("../models/PaymentProof");
 const { audit, PublishError } = publisher;
 // Phase 3a (eventTeamV1): team roles, check-in, export, organizer e-mails
 const teamSvc = require("../services/events/organizerTeam");
@@ -241,6 +257,8 @@ router.get("/me", ...partner, handle(async (req, res) => {
       if (w) memberships.push({ role: t.role, workspace: workspaceView(w, { owner: false }), ...(t.role === "checkin" ? { draftIds: (t.draftIds || []).map(String) } : {}) });
     }
   }
+  // Phase 3b: paid events follow the workspace owner's eventPaidV1 (the portal's "payments" page); check-in staff: never
+  for (const m of memberships) m.paid = m.role !== "checkin" && m.workspace.status === "active" && (await paidSvc.ownerPaidOn(m.workspace.id));
   res.json({ memberships, canApply, team: teamOn(req) });
 }));
 
@@ -299,6 +317,9 @@ const inWorkspace = (ability) => [...partner, (req, res, next) => (async () => {
 })().catch(() => fail(res, 500, "SERVER_ERROR", "Something went wrong. Try again."))];
 // the Phase 3a routes exist only with eventTeamV1 on for the caller
 const teamGate = (req, res, next) => (teamOn(req) ? next() : notFound(res));
+// Phase 3b: paid events follow the workspace owner's eventPaidV1 (a manager edits the owner's paid events)
+const paidCtx = async (req) => { const on = await paidSvc.ownerPaidOn(req.workspace._id); return { on, caps: on ? await paidSvc.capsFor(req.workspace._id) : null }; };
+const paidGate = (req, res, next) => paidSvc.ownerPaidOn(req.workspace._id).then((on) => (on ? next() : notFound(res))).catch(() => notFound(res));
 // the draft must belong to this workspace (another organizer's id is "not found")
 async function ownDraft(req, res) {
   if (!isId(req.params.id)) { notFound(res); return null; }
@@ -324,6 +345,7 @@ function draftView(d, ev = null, { full = true } = {}) {
   return {
     id: String(d._id), status: d.status, version: d.version,
     title: c.title || "", category: c.category || "General", city: c.city || "", startAt: c.startAt || null, endAt: c.endAt || null, image: c.image || "",
+    price: Number(c.fee?.amount || 0), // Phase 3b: 0 = free
     audience: c.audience === "university" ? "university" : "public", audienceUniversityName: c.audience === "university" ? c.audienceUniversityName || "" : "",
     audienceLocked: !!ev && (ev.registeredCount || 0) > 0, // Phase 2: no audience change once students registered
     submittedAt: d.submittedAt || null, reviewedAt: d.reviewedAt || null, reviewerNotes: ["changes_requested", "approved"].includes(d.status) ? d.reviewerNotes || "" : "",
@@ -421,7 +443,7 @@ router.post("/workspaces/:wid/events", ...inWorkspace("events.edit"), handle(asy
   if ((await EventDraft.countDocuments({ workspaceId: req.workspace._id, status: "draft" })) >= 50) return fail(res, 429, "TOO_MANY_DRAFTS", "You have 50 drafts. Finish or reuse one first.");
   let aud;
   try { aud = await audienceFrom(req.body); } catch (e) { return fail(res, 400, "INVALID", e.message, { field: e.field }); }
-  const c = content.cleanContent({ category: "General", ...(req.body || {}) }, {}, { workspaceId: String(req.workspace._id), audience: aud });
+  const c = content.cleanContent({ category: "General", ...(req.body || {}) }, {}, { workspaceId: String(req.workspace._id), audience: aud, paid: await paidCtx(req) });
   if (c.errors.length) return fail(res, 400, "INVALID", c.errors[0], { errors: c.errors });
   const d = new EventDraft({ workspaceId: req.workspace._id, createdBy: req.userId, status: "draft", content: c.value, version: 1 });
   pushRevision(d, req.userId, "organizer", "created");
@@ -446,7 +468,7 @@ router.put("/workspaces/:wid/events/:id", ...inWorkspace("events.edit"), handle(
   if (aud && ev && audienceSvc.audienceChanged(ev, aud) && ((ev.registeredCount || 0) > 0 || (await Registration.exists({ eventId: ev._id })))) {
     return fail(res, 409, "AUDIENCE_LOCKED", audienceSvc.LOCKED, { field: "audience" });
   }
-  const c = content.cleanContent(req.body || {}, before, { workspaceId: String(req.workspace._id), registeredCount: ev?.registeredCount || 0, audience: aud });
+  const c = content.cleanContent(req.body || {}, before, { workspaceId: String(req.workspace._id), registeredCount: ev?.registeredCount || 0, audience: aud, paid: await paidCtx(req) });
   if (c.errors.length) return fail(res, 400, "INVALID", c.errors[0], { errors: c.errors });
   const changed = content.changedFields(before, c.value);
   if (!changed.length) return res.json({ draft: draftView(d, ev) });
@@ -466,7 +488,7 @@ router.post("/workspaces/:wid/events/:id/submit", ...inWorkspace("events.edit"),
   if (d.status === "approved" && d.publishedVersion === d.version) return fail(res, 409, "NO_CHANGES", "Nothing changed since it was published");
   const ev = await liveEvent(d);
   if (ev && ev.status === "cancelled") return fail(res, 409, "CANCELLED", "This event was cancelled");
-  const errs = content.submitErrors(content.plain(d.content), { workspaceId: String(req.workspace._id), registeredCount: ev?.registeredCount || 0, published: !!ev });
+  const errs = content.submitErrors(content.plain(d.content), { workspaceId: String(req.workspace._id), registeredCount: ev?.registeredCount || 0, published: !!ev, paid: await paidCtx(req) });
   if (errs.length) return fail(res, 400, "INCOMPLETE", errs[0], { errors: errs });
   const regs = ev ? ev.registeredCount || 0 : 0;
   d.sensitiveChanges = d.publishedContent ? content.sensitiveChanges(content.plain(d.publishedContent), content.plain(d.content), regs) : [];
@@ -742,6 +764,93 @@ router.get("/workspaces/:wid/events/:id/registrations.csv", ...inWorkspace("regi
   res.send("\uFEFF" + lines.join("\r\n") + "\r\n");
 }));
 
+// ── Phase 3b: paid events (owner, manager) ──────────────────────────────────
+router.get("/workspaces/:wid/paid", ...inWorkspace("events.view"), paidGate, handle(async (req, res) => {
+  res.json({ caps: await paidSvc.capsFor(req.workspace._id), cap: paidSvc.CAP });
+}));
+
+const PAY_FILTER = {
+  pending: { "payment.status": "pending" }, verified: { "payment.status": "verified" }, rejected: { "payment.status": "rejected" },
+  refund_pending: { "refund.status": "refund_pending" }, refunded: { "refund.status": "refunded" },
+};
+const paymentRow = (r) => ({
+  id: String(r._id), name: r.studentName || "", university: r.university || "", seats: r.ticket?.quantity || r.seats || 1,
+  amount: r.payment?.amount || 0, method: r.payment?.method || "", transactionId: r.payment?.transactionId || "",
+  status: r.payment?.status || "not_required", submittedAt: r.payment?.submittedAt || null, reviewedAt: r.payment?.reviewedAt || null,
+  rejectReason: r.payment?.rejectReason || "", hasProof: !!r.payment?.receiptId,
+  refund: { status: r.refund?.status || "none", note: r.refund?.note || "", markedAt: r.refund?.markedAt || null },
+});
+async function paidRegistration(req, res, d) {
+  if (!isId(req.params.regId) || !d.publishedEventId) { notFound(res); return null; }
+  const reg = await Registration.findOne({ _id: req.params.regId, eventId: d.publishedEventId });
+  if (!reg || !reg.payment || reg.payment.status === "not_required") { notFound(res); return null; }
+  return reg;
+}
+
+router.get("/workspaces/:wid/events/:id/payments", ...inWorkspace("payments.view"), paidGate, handle(async (req, res) => {
+  const d = await ownDraft(req, res); if (!d) return;
+  if (!d.publishedEventId) return res.json({ items: [], counts: {} });
+  const st = str(req.query.status);
+  const base = { eventId: d.publishedEventId, "payment.status": { $ne: "not_required" } };
+  const q = { ...base, ...(PAY_FILTER[st] || {}) };
+  const rows = await Registration.find(q).select("studentName university seats ticket payment refund createdAt").sort({ "payment.submittedAt": 1, createdAt: 1 }).limit(500).lean();
+  const all = await Registration.find(base).select("payment.status refund.status").lean();
+  const counts = { pending: 0, verified: 0, rejected: 0, refund_pending: 0, refunded: 0 };
+  for (const r of all) { if (counts[r.payment?.status] != null) counts[r.payment.status]++; if (counts[r.refund?.status] != null) counts[r.refund.status]++; }
+  res.json({ items: rows.map(paymentRow), counts });
+}));
+
+router.post("/workspaces/:wid/events/:id/payments/:regId/decide", ...inWorkspace("payments.decide"), paidGate, handle(async (req, res) => {
+  const d = await ownDraft(req, res); if (!d) return;
+  const reg = await paidRegistration(req, res, d); if (!reg) return;
+  const action = str(req.body?.action);
+  const reason = str(req.body?.reason).slice(0, 300);
+  if (action === "reject" && reason.length < 3) return fail(res, 400, "INVALID", "Tell the student why (they see it)", { field: "reason" });
+  try {
+    const { registration } = await require("../services/events/payments").decidePayment(reg, action, reason, req.userId);
+    await audit({ workspaceId: req.workspace._id, actorId: req.userId, actorKind: "organizer", action: action === "verify" ? "payment.verified" : "payment.rejected", draftId: d._id, eventId: d.publishedEventId, note: reason, meta: { registrationId: String(reg._id), amount: reg.payment?.amount || 0 } });
+    res.json({ payment: paymentRow(registration.toObject ? registration.toObject() : registration) });
+  } catch (e) {
+    if (!(e instanceof require("../services/events/payments").PaymentError)) throw e;
+    return fail(res, e.status, e.status === 409 ? "FULL" : "INVALID", e.message);
+  }
+}));
+
+router.post("/workspaces/:wid/events/:id/payments/:regId/proof-link", ...inWorkspace("payments.view"), paidGate, handle(async (req, res) => {
+  const d = await ownDraft(req, res); if (!d) return;
+  const reg = await paidRegistration(req, res, d); if (!reg) return;
+  if (!reg.payment.receiptId || !(await PaymentProof.exists({ _id: reg.payment.receiptId, registrationId: reg._id }))) return fail(res, 404, "NO_PROOF", "No screenshot for this payment (it may have been deleted 180 days after the event)");
+  const link = paidSvc.proofLink(reg.payment.receiptId, req.userId);
+  await audit({ workspaceId: req.workspace._id, actorId: req.userId, actorKind: "organizer", action: "payment.proof_viewed", draftId: d._id, eventId: d.publishedEventId, meta: { registrationId: String(reg._id) } });
+  res.json({ url: `/api/organizer/proofs/${link.token}`, expiresAt: link.expiresAt });
+}));
+
+router.post("/workspaces/:wid/events/:id/payments/:regId/refund", ...inWorkspace("refunds.mark"), paidGate, handle(async (req, res) => {
+  const d = await ownDraft(req, res); if (!d) return;
+  const reg = await paidRegistration(req, res, d); if (!reg) return;
+  const to = str(req.body?.status);
+  if (!["refunded", "refund_pending"].includes(to)) return fail(res, 400, "INVALID", "status: refunded or refund_pending");
+  if (!reg.refund || reg.refund.status === "none") return fail(res, 409, "NO_REFUND", "Refunds open when a paid event is cancelled");
+  const note = str(req.body?.note).slice(0, 300);
+  const r = await Registration.findOneAndUpdate({ _id: reg._id, "refund.status": { $in: ["refund_pending", "refunded"] } }, { $set: { "refund.status": to, "refund.note": note, "refund.markedBy": req.userId, "refund.markedAt": new Date() } }, { returnDocument: "after" });
+  await audit({ workspaceId: req.workspace._id, actorId: req.userId, actorKind: "organizer", action: "refund.marked", draftId: d._id, eventId: d.publishedEventId, note, meta: { registrationId: String(reg._id), status: to } });
+  res.json({ payment: paymentRow(r.toObject ? r.toObject() : r) });
+}));
+
+// the proof behind a signed link (5 minutes). The link is the only key: no account header (an <img> can't send one)
+router.get("/proofs/:token", metaLimit, handle(async (req, res) => {
+  const t = paidSvc.readProofLink(req.params.token);
+  if (!t) return fail(res, 410, "LINK_EXPIRED", "This link has expired. Open the payment again.");
+  const p = await PaymentProof.findById(t.proofId).select("+data").lean();
+  if (!p) return notFound(res);
+  res.set("Content-Type", p.mimeType);
+  res.set("Content-Disposition", `inline; filename="payment-proof.${paidSvc.PROOF_MIME[p.mimeType] || "bin"}"`);
+  res.set("Cache-Control", "no-store, private");
+  res.set("X-Content-Type-Options", "nosniff");
+  res.set("Referrer-Policy", "no-referrer");
+  res.send(Buffer.from(p.data.buffer || p.data));
+}));
+
 // ── admin ───────────────────────────────────────────────────────────────────
 const admin = (permission) => [auth, userLimit, (req, res, next) => {
   if (!signedIn(req) || !flagOn(req)) return notFound(res);
@@ -764,6 +873,7 @@ router.get("/admin/applications", ...admin("organizers.review"), handle(async (r
       const u = o ? uById.get(String(o.userId)) : null;
       return {
         ...workspaceView(w),
+        paidCap: { lifted: !!w.paidCap?.lifted, reason: w.paidCap?.reason || "", at: w.paidCap?.at || null }, // Phase 3b
         owner: u ? { id: String(u._id), name: u.name || "", email: u.email || "", accountType: u.role, since: u.createdAt } : null,
         verification: { method: w.verification?.method, universityEmail: w.verification?.universityEmail || "", domainMatches: !!w.verification?.domainMatches },
         documents: docs.filter((x) => String(x.workspaceId) === String(w._id)).map((x) => ({ id: String(x._id), kind: x.kind, fileName: x.fileName, mimeType: x.mimeType, size: x.size, uploadedAt: x.createdAt })),
@@ -884,6 +994,96 @@ router.post("/admin/reviews/:id/cancel", ...admin("events.review"), handle(async
   res.json({ draft: draftView(fresh, await liveEvent(fresh)), studentsNotified: r.notice ? r.notice.students : 0 });
 }));
 
+// ── Phase 3b admin: open refunds, disputes, the new-organizer cap ──────────
+router.get("/admin/refunds", ...admin("events.review"), handle(async (req, res) => {
+  const rows = await Registration.find({ "refund.status": "refund_pending" }).select("eventId refund.openedAt payment.amount").limit(5000).lean();
+  const byEvent = new Map();
+  for (const r of rows) {
+    const k = String(r.eventId);
+    const e = byEvent.get(k) || { eventId: k, open: 0, amount: 0, oldest: null };
+    e.open++; e.amount += r.payment?.amount || 0;
+    if (r.refund?.openedAt && (!e.oldest || r.refund.openedAt < e.oldest)) e.oldest = r.refund.openedAt;
+    byEvent.set(k, e);
+  }
+  const evs = await Event.find({ _id: { $in: [...byEvent.keys()] } }).select("+ownerMeta title date refundContact cancelledAt").lean();
+  const wss = await OrganizerWorkspace.find({ _id: { $in: evs.map((e) => e.ownerMeta?.workspaceId).filter(Boolean) } }).select("name").lean();
+  const wsName = new Map(wss.map((w) => [String(w._id), w.name]));
+  const items = evs.map((e) => ({ ...byEvent.get(String(e._id)), title: e.title, date: e.date || "", cancelledAt: e.cancelledAt || null, refundContact: e.refundContact || "", workspaceId: e.ownerMeta?.workspaceId ? String(e.ownerMeta.workspaceId) : null, workspace: wsName.get(String(e.ownerMeta?.workspaceId)) || "" }))
+    .sort((a, b) => new Date(a.oldest || 0) - new Date(b.oldest || 0));
+  res.json({ items, total: rows.length });
+}));
+
+async function disputeRow(d, { full = false } = {}) {
+  const [reg, ev, ws, user] = await Promise.all([
+    Registration.findById(d.registrationId).select("studentName university payment refund seats ticket").lean(),
+    Event.findById(d.eventId).select("title date status fee refundContact").lean(),
+    OrganizerWorkspace.findById(d.workspaceId).select("name status").lean(),
+    full ? User.findById(d.userId).select("name email").lean() : null,
+  ]);
+  return {
+    ...paidSvc.disputeView(d), decisionNote: d.decisionNote || "", paused: !!d.paused,
+    event: ev ? { id: String(ev._id), title: ev.title, date: ev.date || "", status: ev.status, price: ev.fee?.amount || 0, refundContact: ev.refundContact || "" } : null,
+    workspace: ws ? { id: String(ws._id), name: ws.name, status: ws.status } : null,
+    student: { name: reg?.studentName || user?.name || "", university: reg?.university || "", ...(full ? { email: user?.email || "" } : {}) },
+    payment: reg ? { status: reg.payment?.status, amount: reg.payment?.amount || 0, method: reg.payment?.method || "", transactionId: full ? reg.payment?.transactionId || "" : undefined, hasProof: !!reg.payment?.receiptId, refund: reg.refund?.status || "none" } : null,
+    ...(full ? { upheldForWorkspace: await EventDispute.countDocuments({ workspaceId: d.workspaceId, status: "upheld" }) } : {}),
+  };
+}
+router.get("/admin/disputes", ...admin("events.review"), handle(async (req, res) => {
+  const st = ["open", "upheld", "rejected"].includes(str(req.query.status)) ? str(req.query.status) : "open";
+  const list = await EventDispute.find({ status: st }).sort({ createdAt: st === "open" ? 1 : -1 }).limit(200).lean();
+  res.json({ items: await Promise.all(list.map((d) => disputeRow(d))) });
+}));
+router.get("/admin/disputes/:id", ...admin("events.review"), handle(async (req, res) => {
+  if (!isId(req.params.id)) return notFound(res);
+  const d = await EventDispute.findById(req.params.id).lean();
+  if (!d) return notFound(res);
+  res.json({ dispute: await disputeRow(d, { full: true }) });
+}));
+// the only way a tdc admin sees a payment proof: from a dispute, logged twice (admin action log + organizer audit)
+router.post("/admin/disputes/:id/proof-link", ...admin("events.review"), handle(async (req, res) => {
+  if (!isId(req.params.id)) return notFound(res);
+  const d = await EventDispute.findById(req.params.id).lean();
+  if (!d) return notFound(res);
+  const reg = await Registration.findById(d.registrationId).select("payment.receiptId").lean();
+  if (!reg?.payment?.receiptId || !(await PaymentProof.exists({ _id: reg.payment.receiptId }))) return fail(res, 404, "NO_PROOF", "No screenshot for this payment (it may have been deleted 180 days after the event)");
+  const link = paidSvc.proofLink(reg.payment.receiptId, req.userId);
+  require("../services/adminActionLog").recordSafe({ admin: req.userId, action: "organizer.payment_proof.view", targetType: "EventDispute", targetId: String(d._id), reason: "dispute review" });
+  await audit({ workspaceId: d.workspaceId, actorId: req.userId, actorKind: "admin", action: "payment.proof_viewed", eventId: d.eventId, meta: { registrationId: String(d.registrationId), disputeId: String(d._id) } });
+  res.json({ url: `/api/organizer/proofs/${link.token}`, expiresAt: link.expiresAt });
+}));
+router.post("/admin/disputes/:id/decide", ...admin("events.review"), handle(async (req, res) => {
+  if (!isId(req.params.id)) return notFound(res);
+  const outcome = str(req.body?.outcome);
+  if (!["upheld", "rejected"].includes(outcome)) return fail(res, 400, "INVALID", "outcome: upheld or rejected");
+  const note = str(req.body?.note).slice(0, 1000);
+  if (note.length < 5) return fail(res, 400, "INVALID", "Add a note (the student sees it)", { field: "note" });
+  const pause = req.body?.pause === true && outcome === "upheld";
+  const d = await EventDispute.findOneAndUpdate({ _id: req.params.id, status: "open" }, { $set: { status: outcome, decidedBy: req.userId, decidedAt: new Date(), decisionNote: note, paused: pause } }, { returnDocument: "after" });
+  if (!d) {
+    const cur = await EventDispute.findById(req.params.id).select("status").lean();
+    return cur ? fail(res, 409, "DECIDED", `This dispute is already ${cur.status}`) : notFound(res);
+  }
+  if (pause) await OrganizerWorkspace.updateOne({ _id: d.workspaceId, status: "active" }, { $set: { status: "suspended", reason: `Paused after a dispute: ${note}`.slice(0, 500), reviewedBy: req.userId, reviewedAt: new Date() } });
+  await audit({ workspaceId: d.workspaceId, actorId: req.userId, actorKind: "admin", action: "dispute.decided", eventId: d.eventId, note, meta: { disputeId: String(d._id), outcome, paused: pause } });
+  if (pause) await audit({ workspaceId: d.workspaceId, actorId: req.userId, actorKind: "admin", action: "workspace.suspended", note: `dispute ${d._id}` });
+  try {
+    await require("../models/Notification").create({ recipient: d.userId, title: outcome === "upheld" ? "your report was upheld" : "your report was reviewed", description: note, type: "Event", mood: "urgent", metadata: { kind: "event_dispute", disputeId: String(d._id), eventId: String(d.eventId) } });
+  } catch (e) { console.warn("[organizer] dispute notice:", e.message); }
+  res.json({ dispute: await disputeRow(d.toObject ? d.toObject() : d, { full: true }) });
+}));
+router.post("/admin/workspaces/:id/paid-cap", ...admin("organizers.review"), handle(async (req, res) => {
+  if (!isId(req.params.id)) return notFound(res);
+  const lifted = req.body?.lifted === true;
+  const reason = str(req.body?.reason).slice(0, 500);
+  if (reason.length < 5) return fail(res, 400, "INVALID", "Give a reason (logged)", { field: "reason" });
+  const ws = await OrganizerWorkspace.findOneAndUpdate({ _id: req.params.id }, { $set: { paidCap: { lifted, by: req.userId, at: new Date(), reason } } }, { returnDocument: "after" });
+  if (!ws) return notFound(res);
+  await audit({ workspaceId: ws._id, actorId: req.userId, actorKind: "admin", action: "paid_cap.changed", note: reason, meta: { lifted } });
+  require("../services/adminActionLog").recordSafe({ admin: req.userId, action: lifted ? "organizer.paid_cap.lift" : "organizer.paid_cap.restore", targetType: "OrganizerWorkspace", targetId: String(ws._id), reason });
+  res.json({ caps: await paidSvc.capsFor(ws._id) });
+}));
+
 // admin permissions (Phase A): checked inside each handler too (admin(...) above), the map tags them for the
 // coverage test and the shadow / enforce modes
 require("../middleware/adminAccess").applyPermissions(router, {
@@ -894,6 +1094,12 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "GET /admin/reviews/:id": "events.review",
   "POST /admin/reviews/:id/decide": "events.review",
   "POST /admin/reviews/:id/cancel": "events.review",
+  "GET /admin/refunds": "events.review",
+  "GET /admin/disputes": "events.review",
+  "GET /admin/disputes/:id": "events.review",
+  "POST /admin/disputes/:id/proof-link": "events.review",
+  "POST /admin/disputes/:id/decide": "events.review",
+  "POST /admin/workspaces/:id/paid-cap": "organizers.review",
 }, "organizer.routes");
 
 module.exports = router;

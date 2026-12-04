@@ -12,11 +12,14 @@ const ACTIONS = [
   // Phase 3a (eventTeamV1): the team, check-in and export
   "team.invited", "team.invite_revoked", "team.joined", "team.role_changed", "team.removed",
   "checkin.undone", "checkin.override", "registrations.exported",
+  // Phase 3b (eventPaidV1): payments, refunds, the new-organizer cap, disputes
+  "payment.verified", "payment.rejected", "payment.proof_viewed", "refund.marked", "refunds.opened",
+  "paid_cap.changed", "dispute.opened", "dispute.decided",
 ];
 const schema = new mongoose.Schema({
   workspaceId: { type: ObjectId, ref: "OrganizerWorkspace", required: true },
   actorId: { type: ObjectId, ref: "User", required: true },
-  actorKind: { type: String, enum: ["organizer", "admin"], required: true },
+  actorKind: { type: String, enum: ["organizer", "admin", "student"], required: true }, // student: Phase 3b disputes
   action: { type: String, enum: ACTIONS, required: true },
   draftId: { type: ObjectId, default: null },
   eventId: { type: ObjectId, default: null },

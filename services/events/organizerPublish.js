@@ -9,6 +9,8 @@
 //   cancel(draftId, actor)    the event's status becomes "cancelled" (Phase 0): it leaves the feed, registration stops,
 //                             registrations and tickets stay. Each registered student gets an in-app notice (its own
 //                             push). Organizers never send pushes themselves: these two notices are tdc's.
+//                             Phase 3b: a paid event's paid (or paying) registrations become refund_pending and the
+//                             notice gives the organizer's refund contact.
 //   audit(entry)              one OrganizerAuditLog row (never throws)
 const mongoose = require("mongoose");
 const { Event, Registration } = require("../../models/Event");
@@ -17,6 +19,7 @@ const OrganizerWorkspace = require("../../models/OrganizerWorkspace");
 const OrganizerAuditLog = require("../../models/OrganizerAuditLog");
 const Notification = require("../../models/Notification");
 const content = require("./organizerContent");
+const paidRules = require("./organizerPaid");
 
 class PublishError extends Error {
   constructor(status, code, message) { super(message); this.status = status; this.code = code; }
@@ -62,7 +65,9 @@ async function publish(draftId, admin) {
   const before = await Event.findById(eventId).lean();
   if (before && before.status === "cancelled") throw new PublishError(409, "CANCELLED", "This event was cancelled");
   const booked = before?.registeredCount || 0;
-  const errs = content.submitErrors(content.plain(draft.content), { workspaceId: String(workspace._id), registeredCount: booked, published: !!before });
+  // Phase 3b: a paid draft needs eventPaidV1 for the owner, and the new-organizer cap (checked again here)
+  const paid = { on: await paidRules.ownerPaidOn(workspace._id), caps: await paidRules.capsFor(workspace._id) };
+  const errs = content.submitErrors(content.plain(draft.content), { workspaceId: String(workspace._id), registeredCount: booked, published: !!before, paid });
   if (errs.length) throw new PublishError(400, "INVALID_CONTENT", errs[0]);
 
   // 2. the one Event: created with this id, or updated in place (counts, status history and registrations untouched)
@@ -70,6 +75,10 @@ async function publish(draftId, admin) {
   // Phase 2: the audience is locked once students have registered (registrations may have come during the review)
   if (before && require("./audience").audienceChanged(before, fields) && (booked > 0 || (await Registration.exists({ eventId })))) {
     throw new PublishError(409, "AUDIENCE_LOCKED", require("./audience").LOCKED);
+  }
+  // Phase 3b: the price is locked once students have registered (they paid that price)
+  if (before && (before.fee?.amount || 0) !== (fields.fee?.amount || 0) && (booked > 0 || (await Registration.exists({ eventId })))) {
+    throw new PublishError(409, "PRICE_LOCKED", "The price can't change after students have registered");
   }
   await Event.findOneAndUpdate(
     { _id: eventId },
@@ -96,6 +105,8 @@ async function publish(draftId, admin) {
   // 4. time / venue changed after students registered: tell them
   let notice = null;
   const moved = changed.filter((k) => k === "time" || k === "venue");
+  // Phase 3b: payment proofs are deleted 180 days after the event ends (the end may have moved)
+  if (republish && (before.endAt?.toString() !== fields.endAt?.toString() || before.startAt?.toString() !== fields.startAt?.toString())) await paidRules.moveRetention(eventId, fields);
   if (moved.length) {
     const what = moved.length === 2 ? "time and venue" : moved[0];
     notice = await notifyStudents(eventId, {
@@ -119,13 +130,19 @@ async function cancel(draftId, actor, reason = "") {
   if (draft.publishedEventId) {
     const r = await Event.updateOne({ _id: draft.publishedEventId, status: { $ne: "cancelled" } }, { $set: { status: "cancelled", cancelledAt: now, cancelledBy: actor.id } });
     if (r.modifiedCount) {
-      const ev = await Event.findById(draft.publishedEventId).select("title date").lean();
+      const ev = await Event.findById(draft.publishedEventId).select("title date fee refundContact").lean();
+      // Phase 3b: a paid event: everyone who paid (or whose payment is waiting) is owed a refund by the organizer
+      const paidEvent = (ev?.fee?.amount || 0) > 0;
+      const refunds = paidEvent ? await paidRules.openRefunds(draft.publishedEventId, now) : 0;
       notice = await notifyStudents(draft.publishedEventId, {
         title: `${ev?.title || "An event"} is cancelled`,
-        description: `${ev?.title || "This event"}${ev?.date && ev.date !== "TBA" ? ` (${ev.date})` : ""} has been cancelled by the organizer. You don't need to do anything.`,
+        description: paidEvent
+          ? `${ev?.title || "This event"}${ev?.date && ev.date !== "TBA" ? ` (${ev.date})` : ""} has been cancelled by the organizer. If you paid, the organizer owes you a refund${ev.refundContact ? `: contact ${ev.refundContact}` : ""}. You can report a problem from your ticket.`
+          : `${ev?.title || "This event"}${ev?.date && ev.date !== "TBA" ? ` (${ev.date})` : ""} has been cancelled by the organizer. You don't need to do anything.`,
         kind: "event_cancelled",
         mood: "urgent",
       });
+      if (refunds) await audit({ workspaceId: draft.workspaceId, actorId: actor.id, actorKind: actor.kind, action: "refunds.opened", draftId: draft._id, eventId: draft.publishedEventId, meta: { registrations: refunds } });
     }
   }
   await EventDraft.updateOne({ _id: draft._id }, { $set: { "cancel.status": "cancelled", "cancel.cancelledAt": now, "cancel.cancelledBy": actor.id, ...(reason ? { "cancel.reason": String(reason).slice(0, 500) } : {}) } });

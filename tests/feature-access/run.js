@@ -139,7 +139,7 @@ const on = (flag, who, role) => flags.isEnabled(flag, { id: String(ids[who] || w
   const r0 = await early;
   check("…then answers with the loaded access (taha has Surprise Box)", r0.status === 200 && r0.json.surplusBoxes === true && r0.json.loyaltyV2 === false, JSON.stringify(r0.json));
   const line = logs.find((l) => l.startsWith("[flags] admin access:")) || "";
-  check("startup line: '[flags] admin access: <flag> <count>, …'", /^\[flags\] admin access: resumeStudioV2 0, careerRatings 0, loyaltyV2 0, careerTimeline 0, careerMatching 0, surplusBoxes 1, employerFirstHireFree 0, growthV2 0, ambassadorV2 0, resumeV2 0, confessionsV2 0, confessionSafety 0, shareCards 0, chatPushV1 0, pushOpenTracking 0, pushBudgetV1 0, pushAskV2 0, unifiedInbox 0, admissionsV1 0, eventCreatorV1 0, eventTeamV1 0, storeConnectV1 0, storeConnectWooPlugin 0, notifSettingsV2 0, pushCopyV2 0, squadMission 0, resumeCoach 0, resumeSpeak 0, resumeTemplatesV2 0, resumeFeedback 0, resumeFinish 0, resumeVerified 0, resumePublicPage 0, resumeOutcomeStats 0, confessionPolls 0, confessionFollow 0, confessionShare 0, confessionRecap 0, lowDataImages 0, persistCache 0, optimisticActions 0, prefetchDetails 0, headerSearch 0, cityCheck 0, polishEmptyStates 0, celebrationsPlus 0, onboardingGoals 0, homeNextAction 0, nativeStackDrawer 0, tabletLayout 0, confessionHandles 0, confessionsVoting 0, resumeWriter 0, launchV2 0, launchLinks 0$/.test(line), line);
+  check("startup line: '[flags] admin access: <flag> <count>, …'", /^\[flags\] admin access: resumeStudioV2 0, careerRatings 0, loyaltyV2 0, careerTimeline 0, careerMatching 0, surplusBoxes 1, employerFirstHireFree 0, growthV2 0, ambassadorV2 0, resumeV2 0, confessionsV2 0, confessionSafety 0, shareCards 0, chatPushV1 0, pushOpenTracking 0, pushBudgetV1 0, pushAskV2 0, unifiedInbox 0, admissionsV1 0, eventCreatorV1 0, eventTeamV1 0, eventPaidV1 0, storeConnectV1 0, storeConnectWooPlugin 0, notifSettingsV2 0, pushCopyV2 0, squadMission 0, resumeCoach 0, resumeSpeak 0, resumeTemplatesV2 0, resumeFeedback 0, resumeFinish 0, resumeVerified 0, resumePublicPage 0, resumeOutcomeStats 0, confessionPolls 0, confessionFollow 0, confessionShare 0, confessionRecap 0, lowDataImages 0, persistCache 0, optimisticActions 0, prefetchDetails 0, headerSearch 0, cityCheck 0, polishEmptyStates 0, celebrationsPlus 0, onboardingGoals 0, homeNextAction 0, nativeStackDrawer 0, tabletLayout 0, confessionHandles 0, confessionsVoting 0, resumeWriter 0, launchV2 0, launchLinks 0$/.test(line), line);
   check("…and carries no id", !Object.values(ids).some((i) => line.includes(String(i))));
   check("an enabled:false row gives no access", !on("surplusBoxes", "S3", "student"));
 
@@ -216,7 +216,7 @@ const on = (flag, who, role) => flags.isEnabled(flag, { id: String(ids[who] || w
   const lf = listed.json?.data?.flags?.find((f) => f.flag === "loyaltyV2");
   check("account view: Railway-listed but forced off → fromRailway true, forced off, effective FALSE (the admin off decides)", lf && lf.fromRailway === true && lf.granted === false && lf.forced === "off" && lf.source === "account" && lf.effective === false && lf.killed === false, JSON.stringify(lf));
   check("…lastChange shows the stored row and the admin's name", lf?.lastChange?.enabled === false && lf.lastChange.reason === "pilot paused" && lf.lastChange.setBy.name === "Ayesha Admin");
-  check("…brand view lists only the brand's features (Event Creator, its team, Loyalty, Store Connect, WooCommerce plugin, Surprise Box)", listed.json.data.flags.map((f) => f.flag).sort().join() === "eventCreatorV1,eventTeamV1,loyaltyV2,storeConnectV1,storeConnectWooPlugin,surplusBoxes");
+  check("…brand view lists only the brand's features (Event Creator, its team, paid events, Loyalty, Store Connect, WooCommerce plugin, Surprise Box)", listed.json.data.flags.map((f) => f.flag).sort().join() === "eventCreatorV1,eventPaidV1,eventTeamV1,loyaltyV2,storeConnectV1,storeConnectWooPlugin,surplusBoxes");
 
   console.log("── 7. a brand's students (one-sided pilot is visible)");
   await call("PUT", `/api/admin/features/account/${B}/loyaltyV2`, { body: { enabled: true, reason: "pilot back on" }, t: T.A });
@@ -228,12 +228,12 @@ const on = (flag, who, role) => flags.isEnabled(flag, { id: String(ids[who] || w
   v = (await withEnvAsync({ FLAG_LOYALTY_V2: "roles:student" }, () => call("GET", `/api/admin/features/account/${B}`, { t: T.A }))).json.data.flags.find((f) => f.flag === "loyaltyV2");
   check("roles:student in Railway → allStudentsFromRailway", v.students.allStudentsFromRailway === true);
   const ev = (await call("GET", `/api/admin/features/account/${ids.E}`, { t: T.A })).json.data;
-  check("employer view: the five career flags + Event Creator and its team, no students block", ev.flags.map((f) => f.flag).sort().join() === "careerMatching,careerRatings,careerTimeline,employerFirstHireFree,eventCreatorV1,eventTeamV1,resumeStudioV2" && ev.flags.every((f) => !f.students));
+  check("employer view: the five career flags + Event Creator, its team and paid events, no students block", ev.flags.map((f) => f.flag).sort().join() === "careerMatching,careerRatings,careerTimeline,employerFirstHireFree,eventCreatorV1,eventPaidV1,eventTeamV1,resumeStudioV2" && ev.flags.every((f) => !f.students));
   const sv = (await call("GET", `/api/admin/features/account/${S}`, { t: T.A })).json.data;
   // 6 older student features + 6 upgrade-v2 flags (growthV2, ambassadorV2, resumeV2, confessionsV2, confessionSafety, shareCards)
   // + chatPushV1 (CHAT-1) + pushOpenTracking (N-6) + pushBudgetV1 (N-2) + pushAskV2 (N-3) + unifiedInbox (N-4) + notifSettingsV2 (N-5) + pushCopyV2 (N-7) + squadMission (P2-7) + resumeCoach + resumeSpeak (P3b) + resumeTemplatesV2 (P3c) + resumeFeedback + resumeFinish + resumeVerified + resumePublicPage + resumeOutcomeStats (P3d)
-  // + admissionsV1 (feat/admissions)
-  check("student view: no First Hire Free", sv.flags.length === 50 && !sv.flags.some((f) => f.flag === "employerFirstHireFree"));
+  // + admissionsV1 (feat/admissions) + eventPaidV1 (Event Creator 3b: the dispute button)
+  check("student view: no First Hire Free", sv.flags.length === 51 && !sv.flags.some((f) => f.flag === "employerFirstHireFree"));
 
   console.log("── 8. bulk");
   const before = logRows().length;
@@ -267,7 +267,7 @@ const on = (flag, who, role) => flags.isEnabled(flag, { id: String(ids[who] || w
   check("…non-grantable flag → 400", r.status === 400);
   r = await withEnvAsync({ FLAG_LOYALTY_V2: `ids:${X},${S}` }, () => call("GET", "/api/admin/features/flags", { t: T.A }));
   const lo = r.json?.data?.find((f) => f.flag === "loyaltyV2");
-  check("overview: 55 grantable flags (7 + 6 upgrade-v2 + chatPushV1 + pushOpenTracking + pushBudgetV1 + pushAskV2 + unifiedInbox + notifSettingsV2 + pushCopyV2 + squadMission + resumeCoach + resumeSpeak + resumeTemplatesV2 + 5 P3d + 2 P4b + 2 P4c + lowDataImages + 3 Q-c + 4 P5b + 2 P5c + nativeStackDrawer + tabletLayout + confessionHandles + confessionsVoting + resumeWriter + launchV2 + launchLinks + admissionsV1 + storeConnectV1 + storeConnectWooPlugin + eventCreatorV1 + eventTeamV1); Loyalty: 2 admin access, Railway '2 ids', railwayIdCount 2, not killed", r.json.data.length === 55 && lo.adminAccessCount === 2 && lo.railway === "2 ids" && lo.railwayIdCount === 2 && lo.killed === false, JSON.stringify(lo));
+  check("overview: 56 grantable flags (7 + 6 upgrade-v2 + chatPushV1 + pushOpenTracking + pushBudgetV1 + pushAskV2 + unifiedInbox + notifSettingsV2 + pushCopyV2 + squadMission + resumeCoach + resumeSpeak + resumeTemplatesV2 + 5 P3d + 2 P4b + 2 P4c + lowDataImages + 3 Q-c + 4 P5b + 2 P5c + nativeStackDrawer + tabletLayout + confessionHandles + confessionsVoting + resumeWriter + launchV2 + launchLinks + admissionsV1 + storeConnectV1 + storeConnectWooPlugin + eventCreatorV1 + eventTeamV1 + eventPaidV1); Loyalty: 2 admin access, Railway '2 ids', railwayIdCount 2, not killed", r.json.data.length === 56 && lo.adminAccessCount === 2 && lo.railway === "2 ids" && lo.railwayIdCount === 2 && lo.killed === false, JSON.stringify(lo));
   check("…the overview carries no Railway id", !r.text.includes(X));
 
   console.log("── 10. refresh: rows written by another server process, failures");

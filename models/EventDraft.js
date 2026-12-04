@@ -40,6 +40,12 @@ const ContentSchema = new mongoose.Schema({
   audience: { type: String, enum: ["public", "university"], default: "public" },
   audienceUniversity: { type: mongoose.Schema.Types.ObjectId, ref: "University", default: null },
   audienceUniversityName: { type: String, default: "", trim: true, maxlength: 200 },
+  // Phase 3b (eventPaidV1): a paid event. The organizer's own accounts (never public: GET /api/events/:id/payment-info),
+  // the refund policy students read before paying, and where students ask for a refund
+  fee: { amount: { type: Number, default: 0, min: 0 }, currency: { type: String, default: "PKR" } },
+  paymentAccounts: { type: [mongoose.Schema.Types.Mixed], default: [] },
+  refundPolicy: { type: String, default: "", maxlength: 2000 },
+  refundContact: { type: String, default: "", trim: true, maxlength: 200 },
 }, { _id: false, minimize: false });
 
 const RevisionSchema = new mongoose.Schema({

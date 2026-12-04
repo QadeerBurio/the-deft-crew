@@ -136,6 +136,10 @@ const FLAGS = {
   // for contact details, and organizer e-mails (decisions, opt-in daily summary). Needs eventCreatorV1 too. For students
   // it only shows "share my contact details with the organizer" on an organizer's event. Off = owner-only, as Phase 1.
   eventTeamV1: { default: false, client: true, grant: { roles: ["brand", "employee", "organizer"], label: "Event Creator team" } },
+  // Event Creator Phase 3b: paid organizer events (the organizer collects and verifies; tdc never holds money), private
+  // payment proofs, refunds after a cancellation, student disputes. The owner's flag allows a paid draft; a student's
+  // flag shows the dispute button.
+  eventPaidV1: { default: false, client: true, grant: { roles: ["student", "brand", "employee", "organizer"], label: "Paid organizer events" } },
   // feat/store-connect: the brand portal's Store Connect page (Shopify / WooCommerce / custom website, one order
   // pipeline, code sync, event log) and its routes (routes/brandStore.routes.js, the signed API routes/storeApi.routes.js
   // works for connections made there). STORE_CONNECT_ENABLED stays the kill switch: off = all of it off. Per brand

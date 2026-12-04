@@ -1,6 +1,8 @@
 // services/events/organizerContent.js
 // Event Creator Portal (Phase 1): what an organizer may write in an event draft, checked on every save and in full on
-// submit. Free, public events only: no fee, tiers, payment accounts or external registration links.
+// submit. Free events, or (Phase 3b, flag eventPaidV1 for the owner: ctx.paid) paid events where the organizer collects
+// on their own account: a price, the payment accounts, a refund policy and a refund contact (services/events/
+// organizerPaid.js). Never ticket tiers or external registration links.
 //   CONTENT_RULES / REVIEW_CHECKLIST   shown on the create form and in the admin review queue
 //   templates()                        the categories an organizer can pick (no ticket-tier categories)
 //   cleanContent(input, existing, ctx) { value, errors } for a save (partial drafts are fine)
@@ -9,9 +11,10 @@
 //   toEventFields(content, workspace)  the Event fields a publish writes
 const { CATEGORIES, GENERIC, BASE_REGISTRATION, getTemplate } = require("../../config/eventCategories");
 const { validateDetails, isProjectCloudinaryUrl, validateRegistrationForm } = require("./eventValidation");
+const paidRules = require("./organizerPaid");
 
 const CONTENT_RULES = [
-  "Free events only: no ticket price, and no payment collected outside tdc (no bank, Easypaisa or JazzCash details).",
+  "Free events, or paid events where students pay you directly: payment details go only in the payment section (never in the text), with a refund policy students read before paying.",
   "No alcohol, sheesha, vaping or gambling.",
   "No hate speech, harassment or adult content.",
   "The venue, date and time are accurate. Online events give a working link.",
@@ -22,7 +25,7 @@ const REVIEW_CHECKLIST = [
   { key: "noAlcoholSheeshaGambling", label: "no alcohol, sheesha, vaping or gambling" },
   { key: "noHateOrAdult", label: "no hate, harassment or adult content" },
   { key: "venueAndDateAccurate", label: "an accurate venue (or online link), date and time" },
-  { key: "noExternalPayment", label: "no external payment collection (free event, no account details)" },
+  { key: "noExternalPayment", label: "payment details only in the payment section (none in the text); a paid event has a fair refund policy and a refund contact" },
 ];
 // question types an organizer may ask (no phone, e-mail or file: tdc already has the student's contact details, and
 // the organizer never sees them)
@@ -55,8 +58,8 @@ function cleanContent(input = {}, existing = {}, ctx = {}) {
   const errors = [];
   const out = { ...(existing || {}) };
   const has = (k) => Object.prototype.hasOwnProperty.call(input, k);
-  for (const k of ["fee", "ticketTiers", "paymentAccounts", "registrationUrl", "externalUrl"]) {
-    if (has(k) && input[k] != null && input[k] !== "" && !(k === "fee" && Number(input[k]?.amount ?? input[k]) === 0)) errors.push("Only free events can be created here (no fee, tickets, payment details or outside registration links)");
+  for (const k of ["ticketTiers", "registrationUrl", "externalUrl"]) {
+    if (has(k) && input[k] != null && input[k] !== "" && !(Array.isArray(input[k]) && !input[k].length)) errors.push("Ticket tiers and outside registration links aren't available here");
   }
   if (has("category")) {
     const name = str(input.category);
@@ -118,7 +121,9 @@ function cleanContent(input = {}, existing = {}, ctx = {}) {
     if (real.length) errors.push(...real);
     else out.details = d.value || {};
   }
-  return { value: out, errors };
+  // Phase 3b: the price, payment accounts, refund policy and refund contact (free events only without ctx.paid.on)
+  errors.push(...paidRules.cleanPaid(input, out, existing || {}, ctx));
+  return { value: out, errors: [...new Set(errors)] };
 }
 
 /** What's still missing or wrong before the draft can go to review. now: a Date (tests) */
@@ -141,12 +146,13 @@ function submitErrors(c = {}, ctx = {}) {
   const d = validateDetails(c.category || "General", c.details || {});
   errors.push(...d.errors);
   const text = `${c.title || ""}\n${c.description || ""}\n${c.venue || ""}`;
-  if (PAYMENT_TEXT.test(text)) errors.push("Remove payment details from the text: events here are free");
+  if (PAYMENT_TEXT.test(text)) errors.push("Remove payment details from the text (a paid event's accounts go in the payment section)");
+  errors.push(...paidRules.paidSubmitErrors(c, ctx));
   if (CONTACT_TEXT.test(text)) errors.push("Remove e-mail addresses and phone numbers from the text (your public contact is in Settings)");
   return errors;
 }
 
-const SNAP = ["category", "title", "description", "image", "venue", "onlineLink", "city", "startAt", "endAt", "registrationCloses", "capacity", "questions", "details", "audience", "audienceUniversity"];
+const SNAP = ["category", "title", "description", "image", "venue", "onlineLink", "city", "startAt", "endAt", "registrationCloses", "capacity", "questions", "details", "audience", "audienceUniversity", "fee", "paymentAccounts", "refundPolicy", "refundContact"];
 const valueOf = (v) => (v instanceof Date ? v.toISOString() : v && typeof v === "object" ? JSON.stringify(v) : v ?? null);
 const plain = (c) => (c && typeof c.toObject === "function" ? c.toObject() : c || {});
 function changedFields(a, b) {
@@ -201,7 +207,8 @@ function toEventFields(content, workspace) {
     capacity: c.capacity ?? null,
     registrationForm: form,
     details: { ...(c.details || {}), ...(c.onlineLink ? { onlineLink: c.onlineLink } : {}) },
-    fee: { amount: 0, currency: "PKR" },
+    // Phase 3b: a paid draft's price, accounts and refund texts (a free draft: fee 0 and no accounts, as before)
+    ...paidRules.paidEventFields(c),
     ticketTiers: [],
     registrationUrl: "",
     externalUrl: "",

@@ -116,6 +116,9 @@ city: { type: String, required: false, default: '', trim: true },
   ticketTiers: { type: [TicketTierSchema], default: [] },
   // never in list / feed responses (select: false + toJSON); see GET /:id/payment-info
   paymentAccounts: { type: [PaymentAccountSchema], default: [], select: false },
+  // Event Creator Phase 3b: a paid organizer event's refund policy (shown before payment) and refund contact
+  refundPolicy: { type: String, default: '', maxlength: 2000 },
+  refundContact: { type: String, default: '', maxlength: 200 },
   capacity: { type: Number, default: null, min: 0 }, // null = unlimited
   registeredCount: { type: Number, default: 0, min: 0 }, // seats taken (ticket quantity)
   registrationCloses: { type: Date, default: null },
@@ -182,6 +185,8 @@ const RegistrationSchema = new mongoose.Schema({
     method: { type: String, enum: ['easypaisa', 'jazzcash', 'bank'] },
     transactionId: { type: String, trim: true, maxlength: 40 },
     receiptUrl: { type: String, maxlength: 500 },
+    // Phase 3b: an organizer event's proof is private (PaymentProof, signed short-lived links), never a public URL
+    receiptId: { type: mongoose.Schema.Types.ObjectId, ref: 'PaymentProof' },
     amount: { type: Number, default: 0, min: 0 }, // whole PKR, computed by the server
     submittedAt: { type: Date },
     reviewedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
@@ -214,6 +219,14 @@ const RegistrationSchema = new mongoose.Schema({
   // Event Creator Phase 3a: "share my contact details with the organizer", ticked by the student at registration (off
   // by default). Only then does the organizer's export carry this registration's phone and e-mail.
   shareContact: { type: Boolean, default: false },
+  // Event Creator Phase 3b: after a paid organizer event is cancelled, the organizer marks each refund
+  refund: {
+    status: { type: String, enum: ['none', 'refund_pending', 'refunded'], default: 'none' },
+    note: { type: String, default: '', maxlength: 300 },
+    markedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    markedAt: { type: Date },
+    openedAt: { type: Date },
+  },
   ticketDelivery: {
     notifiedAt: { type: Date },
     emailedAt: { type: Date },
@@ -277,6 +290,8 @@ RegistrationSchema.index(
   { unique: true, partialFilterExpression: { 'payment.transactionId': { $type: 'string' } } }
 );
 RegistrationSchema.index({ 'payment.status': 1, createdAt: -1 });
+// Phase 3b: the admin open-refunds list
+RegistrationSchema.index({ 'refund.status': 1, eventId: 1 }, { partialFilterExpression: { 'refund.status': 'refund_pending' } });
 // every ticket code exists once. Partial: registrations without tickets are not indexed.
 RegistrationSchema.index(
   { 'tickets.code': 1 },
