@@ -100,6 +100,9 @@ function paidSubmitErrors(c, ctx = {}) {
   if (feeOf(c) <= 0) return errors;
   const paid = ctx.paid;
   if (!paid?.on) return ["Paid events aren't open for your account yet: set the price to 0"];
+  // the Organizer Agreement: only on the organizer's submit (ctx.paid.agreement); tdc's publish doesn't re-check it
+  const agreementBlock = paid.agreement ? require("./organizerAgreement").submitError(paid.agreement) : null;
+  if (agreementBlock) errors.push(agreementBlock);
   if (!(c.paymentAccounts || []).length) errors.push("Add where students pay you (JazzCash, Easypaisa or a bank account)");
   if (String(c.refundPolicy || "").trim().length < 30) errors.push("Write your refund policy (at least 30 characters): students read it before they pay");
   if (!str(c.refundContact)) errors.push("Add a refund contact (a phone number or e-mail students can reach about refunds)");

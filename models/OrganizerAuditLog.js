@@ -14,6 +14,7 @@ const ACTIONS = [
   "checkin.undone", "checkin.override", "registrations.exported",
   // Phase 3b (eventPaidV1): payments, refunds, the new-organizer cap, disputes
   "payment.verified", "payment.rejected", "payment.proof_viewed", "refund.marked", "refunds.opened",
+  "agreement.accepted", // the Organizer Agreement (services/events/organizerAgreement.js)
   "paid_cap.changed", "dispute.opened", "dispute.decided",
 ];
 const schema = new mongoose.Schema({
