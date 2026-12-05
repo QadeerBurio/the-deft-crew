@@ -92,7 +92,10 @@
   {
    "name": "Aga Khan University",
    "shortName": "AKU",
-   "aliases": [],
+   "aliases": [
+    "AKU",
+    "Aga Khan University Karachi"
+   ],
    "city": "Karachi",
    "province": "Sindh",
    "sector": "Private",
@@ -276,7 +279,10 @@
   {
    "name": "Bahauddin Zakariya University",
    "shortName": "BZU",
-   "aliases": [],
+   "aliases": [
+    "BZU",
+    "BZU Multan"
+   ],
    "city": "Multan",
    "province": "Punjab",
    "sector": "Public",
@@ -294,7 +300,8 @@
     "Bahria University Karachi",
     "Bahria University Islamabad",
     "Bahria University Lahore",
-    "BUKC"
+    "BUKC",
+    "Bahria"
    ],
    "city": "Islamabad",
    "province": "Islamabad Capital Territory",
@@ -496,7 +503,8 @@
     "COMSATS University",
     "COMSATS University Lahore Campus",
     "COMSATS University Islamabad",
-    "CIIT"
+    "CIIT",
+    "CUI"
    ],
    "city": "Islamabad",
    "province": "Islamabad Capital Territory",
@@ -540,7 +548,8 @@
    "name": "Dawood University of Engineering & Technology",
    "shortName": "DUET",
    "aliases": [
-    "Dawood University"
+    "Dawood University",
+    "DUET"
    ],
    "city": "Karachi",
    "province": "Sindh",
@@ -569,7 +578,10 @@
   {
    "name": "DHA Suffa University",
    "shortName": "DSU",
-   "aliases": [],
+   "aliases": [
+    "DSU",
+    "DHA Suffa"
+   ],
    "city": "Karachi",
    "province": "Sindh",
    "sector": "Private",
@@ -585,7 +597,9 @@
    "shortName": "DUHS",
    "aliases": [
     "Dow University",
-    "Dow Medical College"
+    "Dow Medical College",
+    "DUHS",
+    "Dow University Karachi"
    ],
    "city": "Karachi",
    "province": "Sindh",
@@ -686,7 +700,8 @@
    "shortName": "FCCU",
    "aliases": [
     "FCC",
-    "Forman Christian College University"
+    "Forman Christian College University",
+    "FCCU"
    ],
    "city": "Lahore",
    "province": "Punjab",
@@ -772,7 +787,8 @@
    "name": "Ghulam Ishaq Khan Institute of Engineering Sciences & Technology",
    "shortName": "GIKI",
    "aliases": [
-    "GIK"
+    "GIK",
+    "GIKI"
    ],
    "city": "Topi",
    "province": "Khyber Pakhtunkhwa",
@@ -1144,7 +1160,10 @@
   {
    "name": "Information Technology University of the Punjab",
    "shortName": "ITU",
-   "aliases": [],
+   "aliases": [
+    "ITU",
+    "ITU Lahore"
+   ],
    "city": "Lahore",
    "province": "Punjab",
    "sector": "Public",
@@ -1173,7 +1192,8 @@
    "name": "Institute of Business Administration",
    "shortName": "IBA",
    "aliases": [
-    "IBA Karachi"
+    "IBA Karachi",
+    "Institute of Business Administration Karachi"
    ],
    "city": "Karachi",
    "province": "Sindh",
@@ -1233,7 +1253,9 @@
   {
    "name": "Institute of Space Technology",
    "shortName": "IST",
-   "aliases": [],
+   "aliases": [
+    "IST Islamabad"
+   ],
    "city": "Islamabad",
    "province": "Islamabad Capital Territory",
    "sector": "Public",
@@ -1263,7 +1285,8 @@
    "shortName": "IIUI",
    "aliases": [
     "IIU",
-    "International Islamic University Islamabad"
+    "International Islamic University Islamabad",
+    "IIUI"
    ],
    "city": "Islamabad",
    "province": "Islamabad Capital Territory",
@@ -1364,7 +1387,9 @@
   {
    "name": "Jinnah Sindh Medical University",
    "shortName": "JSMU",
-   "aliases": [],
+   "aliases": [
+    "JSMU"
+   ],
    "city": "Karachi",
    "province": "Sindh",
    "sector": "Public",
@@ -1406,7 +1431,9 @@
   {
    "name": "Karachi Institute of Economics & Technology",
    "shortName": "KIET",
-   "aliases": [],
+   "aliases": [
+    "KIET"
+   ],
    "city": "Karachi",
    "province": "Sindh",
    "sector": "Private",
@@ -1518,7 +1545,9 @@
   {
    "name": "Khyber Medical University",
    "shortName": "KMU",
-   "aliases": [],
+   "aliases": [
+    "KMU"
+   ],
    "city": "Peshawar",
    "province": "Khyber Pakhtunkhwa",
    "sector": "Public",
@@ -1532,7 +1561,9 @@
   {
    "name": "King Edward Medical University",
    "shortName": "KEMU",
-   "aliases": [],
+   "aliases": [
+    "KEMU"
+   ],
    "city": "Lahore",
    "province": "Punjab",
    "sector": "Public",
@@ -1590,7 +1621,9 @@
   {
    "name": "Lahore College for Women University",
    "shortName": "LCWU",
-   "aliases": [],
+   "aliases": [
+    "LCWU"
+   ],
    "city": "Lahore",
    "province": "Punjab",
    "sector": "Public",
@@ -1660,7 +1693,10 @@
   {
    "name": "Lahore University of Management Sciences",
    "shortName": "LUMS",
-   "aliases": [],
+   "aliases": [
+    "LUMS",
+    "LUMS Lahore"
+   ],
    "city": "Lahore",
    "province": "Punjab",
    "sector": "Private",
@@ -1688,7 +1724,11 @@
   {
    "name": "Liaquat University of Medical & Health Sciences",
    "shortName": "LUMHS",
-   "aliases": [],
+   "aliases": [
+    "LUMHS",
+    "Liaquat University",
+    "Liaquat Medical University"
+   ],
    "city": "Jamshoro",
    "province": "Sindh",
    "sector": "Public",
@@ -1717,7 +1757,12 @@
    "name": "Mehran University of Engineering & Technology",
    "shortName": "MUET",
    "aliases": [
-    "Mehran University"
+    "Mehran University",
+    "MUET",
+    "Mehran UET",
+    "Mehran University Jamshoro",
+    "MUET Jamshoro",
+    "Mehran Engineering University"
    ],
    "city": "Jamshoro",
    "province": "Sindh",
@@ -1830,7 +1875,9 @@
   {
    "name": "Muhammad Ali Jinnah University",
    "shortName": "MAJU",
-   "aliases": [],
+   "aliases": [
+    "MAJU"
+   ],
    "city": "Karachi",
    "province": "Sindh",
    "sector": "Private",
@@ -2012,7 +2059,10 @@
   {
    "name": "National Textile University",
    "shortName": "NTU",
-   "aliases": [],
+   "aliases": [
+    "NTU",
+    "NTU Faisalabad"
+   ],
    "city": "Faisalabad",
    "province": "Punjab",
    "sector": "Public",
@@ -2032,7 +2082,12 @@
     "FAST University",
     "FAST NUCES Karachi",
     "FAST NUCES Lahore",
-    "FAST NUCES Islamabad"
+    "FAST NUCES Islamabad",
+    "FAST",
+    "FAST Karachi",
+    "FAST Lahore",
+    "FAST Islamabad",
+    "FAST NU"
    ],
    "city": "Islamabad",
    "province": "Islamabad Capital Territory",
@@ -2061,7 +2116,9 @@
   {
    "name": "National University of Modern Languages",
    "shortName": "NUML",
-   "aliases": [],
+   "aliases": [
+    "NUML"
+   ],
    "city": "Islamabad",
    "province": "Islamabad Capital Territory",
    "sector": "Public",
@@ -2091,7 +2148,9 @@
    "shortName": "NUST",
    "aliases": [
     "NUST University",
-    "PNEC"
+    "PNEC",
+    "NUST",
+    "NUST Islamabad"
    ],
    "city": "Islamabad",
    "province": "Islamabad Capital Territory",
@@ -2122,7 +2181,10 @@
    "shortName": "NED",
    "aliases": [
     "NEDUET",
-    "NED University"
+    "NED University",
+    "NED",
+    "NED University Karachi",
+    "NED UET"
    ],
    "city": "Karachi",
    "province": "Sindh",
@@ -2277,7 +2339,9 @@
   {
    "name": "Pakistan Institute of Engineering & Applied Sciences",
    "shortName": "PIEAS",
-   "aliases": [],
+   "aliases": [
+    "PIEAS"
+   ],
    "city": "Islamabad",
    "province": "Islamabad Capital Territory",
    "sector": "Public",
@@ -2449,7 +2513,9 @@
    "shortName": "QUEST",
    "aliases": [
     "Quaid Awam University",
-    "Quaid-e-Awam University"
+    "Quaid-e-Awam University",
+    "QUEST",
+    "QUEST Nawabshah"
    ],
    "city": "Nawabshah",
    "province": "Sindh",
@@ -2465,7 +2531,9 @@
    "name": "Quaid-i-Azam University",
    "shortName": "QAU",
    "aliases": [
-    "Quaid-e-Azam University"
+    "Quaid-e-Azam University",
+    "QAU",
+    "Quaid-i-Azam University Islamabad"
    ],
    "city": "Islamabad",
    "province": "Islamabad Capital Territory",
@@ -2740,7 +2808,8 @@
    "shortName": "SZABIST",
    "aliases": [
     "SZABIST University",
-    "SZABIST Karachi"
+    "SZABIST Karachi",
+    "SZABIST"
    ],
    "city": "Karachi",
    "province": "Sindh",
@@ -2854,7 +2923,8 @@
    "name": "Sindh Madresatul Islam University",
    "shortName": "SMIU",
    "aliases": [
-    "Sindh Madressatul Islam University"
+    "Sindh Madressatul Islam University",
+    "SMIU"
    ],
    "city": "Karachi",
    "province": "Sindh",
@@ -2884,7 +2954,8 @@
    "name": "Sir Syed University of Engineering & Technology",
    "shortName": "SSUET",
    "aliases": [
-    "Sir Syed University"
+    "Sir Syed University",
+    "SSUET"
    ],
    "city": "Karachi",
    "province": "Sindh",
@@ -2928,7 +2999,9 @@
    "name": "Sukkur IBA University",
    "shortName": "SIBAU",
    "aliases": [
-    "Sukkur IBA"
+    "Sukkur IBA",
+    "SIBAU",
+    "IBA Sukkur"
    ],
    "city": "Sukkur",
    "province": "Sindh",
@@ -3224,7 +3297,8 @@
    "name": "University of Agriculture",
    "shortName": "UAF",
    "aliases": [
-    "University of Agriculture Faisalabad"
+    "University of Agriculture Faisalabad",
+    "UAF"
    ],
    "city": "Faisalabad",
    "province": "Punjab",
@@ -3309,7 +3383,9 @@
   {
    "name": "University of Central Punjab",
    "shortName": "UCP",
-   "aliases": [],
+   "aliases": [
+    "UCP"
+   ],
    "city": "Lahore",
    "province": "Punjab",
    "sector": "Private",
@@ -3709,7 +3785,10 @@
   {
    "name": "University of Management & Technology",
    "shortName": "UMT",
-   "aliases": [],
+   "aliases": [
+    "UMT",
+    "UMT Lahore"
+   ],
    "city": "Lahore",
    "province": "Punjab",
    "sector": "Private",
@@ -3906,7 +3985,9 @@
    "name": "University of Sindh",
    "shortName": "UoS",
    "aliases": [
-    "Sindh University"
+    "Sindh University",
+    "Sindh University Jamshoro",
+    "University of Sindh Jamshoro"
    ],
    "city": "Mirpur Khas",
    "province": "Sindh",
@@ -3992,7 +4073,9 @@
    "name": "University of the Punjab",
    "shortName": "PU",
    "aliases": [
-    "Punjab University"
+    "Punjab University",
+    "Punjab University Lahore",
+    "PU Lahore"
    ],
    "city": "Lahore",
    "province": "Punjab",

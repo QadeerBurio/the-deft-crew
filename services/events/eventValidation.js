@@ -144,7 +144,12 @@ function validateDetails(type, details) {
 
 // ── registrationForm definition (editable by creator / admin) ──
 const KEY_RE = /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/;
-function validateRegistrationForm(form) {
+// the contact base fields: an Event Creator (organizer) event never asks for them (fix/university-match-contact); the
+// student's tdc account phone and e-mail are used, and the organizer sees them only when the student ticks "share my
+// contact details with the organizer"
+const CONTACT_KEYS = new Set(["email", "whatsapp"]);
+// { contact: false } (organizer events): no e-mail / WhatsApp on the form, even if a saved form had them
+function validateRegistrationForm(form, { contact = true } = {}) {
   if (!Array.isArray(form)) return { value: undefined, errors: ["registrationForm must be a list of fields"] };
   if (form.length > 30) return { value: undefined, errors: ["registrationForm has too many fields (max 30)"] };
   const errors = [];
@@ -153,6 +158,7 @@ function validateRegistrationForm(form) {
   for (const raw of form) {
     const key = str(raw?.key);
     if (!KEY_RE.test(key)) { errors.push(`registrationForm: invalid key "${key}"`); continue; }
+    if (!contact && CONTACT_KEYS.has(key)) continue;
     if (seen.has(key)) { errors.push(`registrationForm: duplicate key "${key}"`); continue; }
     seen.add(key);
     const type = str(raw.type);
@@ -173,7 +179,7 @@ function validateRegistrationForm(form) {
     });
   }
   // the base fields are always on the form
-  for (const b of BASE_REGISTRATION.slice().reverse()) if (!seen.has(b.key)) value.unshift({ ...b });
+  for (const b of BASE_REGISTRATION.slice().reverse()) if (!seen.has(b.key) && (contact || !CONTACT_KEYS.has(b.key))) value.unshift({ ...b });
   return { value, errors };
 }
 
@@ -342,6 +348,7 @@ function legacyText(body, set) {
 const isV2Body = (body) => body.formVersion === 2 || body.details !== undefined || body.registrationForm !== undefined;
 
 module.exports = {
+  CONTACT_KEYS,
   MAX_PKR,
   normalizePkMobile,
   normalizePkIban,

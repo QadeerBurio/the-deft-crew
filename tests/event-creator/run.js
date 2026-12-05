@@ -240,7 +240,10 @@ const eventOf = (draftId) => rows(Event, (e) => e.ownerMeta && same(e.ownerMeta.
   const e1 = evs[0] || {};
   check("one Event: approved, source manual, not imported, organizer = the workspace name", evs.length === 1 && e1.status === "approved" && e1.source === "manual" && e1.isImported === false && e1.organizer === "IBA Debating Society", JSON.stringify({ n: evs.length, s: e1.status, o: e1.organizer }));
   check("…ownership in ownerMeta, never creator (no edits through the admin event routes)", !e1.creator && same(e1.ownerMeta?.workspaceId, WA) && same(e1.ownerMeta?.draftId, D1));
-  check("…free, with tdc's base questions + the organizer's question", (e1.fee?.amount || 0) === 0 && (e1.ticketTiers || []).length === 0 && (e1.registrationForm || []).some((f) => f.key === "why") && (e1.registrationForm || []).some((f) => f.key === "whatsapp"));
+  // fix/university-match-contact: tdc's base questions without e-mail / WhatsApp (the account's are used, shared only
+  // when the student ticks "share my contact details")
+  const formKeys = (e1.registrationForm || []).map((f) => f.key);
+  check("…free, with tdc's base questions (no e-mail / WhatsApp) + the organizer's question", (e1.fee?.amount || 0) === 0 && (e1.ticketTiers || []).length === 0 && formKeys.includes("why") && formKeys.includes("studentName") && formKeys.includes("university") && !formKeys.includes("whatsapp") && !formKeys.includes("email"), formKeys.join(","));
   check("…the date shown in Asia/Karachi time", /6:00 pm/i.test(e1.date || ""), e1.date);
   r = await call("POST", `/api/organizer/admin/reviews/${D1}/decide`, { tok: T.admin, body: { action: "approve", checklist: CHECKLIST } });
   check("approve again (a retry): the same event, nothing new", r.status === 200 && r.json?.alreadyPublished === true && r.json?.eventId === EV1 && eventOf(D1).length === 1, r.text.slice(0, 160));

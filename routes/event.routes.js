@@ -18,7 +18,10 @@ const {
   isV2Body,
   checkField,
   isProjectCloudinaryUrl,
+  normalizePkMobile,
+  CONTACT_KEYS,
 } = require('../services/events/eventValidation');
+const User = require('../models/User'); // fix/university-match-contact: an organizer event's registration uses the account's phone and e-mail
 const tickets = require('../services/events/tickets');
 const audience = require('../services/events/audience'); // Phase 2: public / university events (My Campus)
 
@@ -462,7 +465,8 @@ router.post('/register', auth, requireUser, async (req, res) => {
     const userId = getUserId(req);
     const v2 = Number(req.body.formVersion) === 2;
 
-    if (!eventId || !studentName || !whatsapp) {
+    // WhatsApp: required for tdc's own events; an organizer's event never asks for it (below)
+    if (!eventId || !studentName) {
       return res.status(400).json({ error: 'Missing required fields' });
     }
     if (!userId) {
@@ -486,6 +490,15 @@ router.post('/register', auth, requireUser, async (req, res) => {
     if (existingRegistration) {
       return res.status(400).json(ALREADY_REGISTERED);
     }
+    // fix/university-match-contact: an Event Creator event doesn't ask for e-mail or WhatsApp. The student's tdc account
+    // phone and e-mail are stored (tdc's own records; admins see them as before) and reach the organizer only when the
+    // student ticks "share my contact details with the organizer" (shareContact). Anything typed into an older form is
+    // ignored.
+    const organizerEvent = !!event.ownerMeta?.workspaceId;
+    if (!organizerEvent && !whatsapp) {
+      return res.status(400).json({ error: 'Missing required fields' });
+    }
+    const account = organizerEvent ? await User.findById(userId).select('email phone').lean() : null;
 
     if (event.status !== 'approved' || event.isExpired) {
       return badRequest(res, 'Registration for this event is closed.');
@@ -498,7 +511,7 @@ router.post('/register', auth, requireUser, async (req, res) => {
     // became a base field have it under "answers")
     const form = (event.registrationForm?.length ? event.registrationForm : LEGACY_REGISTRATION).map((f) =>
       BASE_KEYS.has(f.key) ? { ...(f.toObject ? f.toObject() : f), store: 'base' } : f
-    );
+    ).filter((f) => !(organizerEvent && CONTACT_KEYS.has(f.key)));
     const tiers = event.ticketTiers || [];
     const paid = isPaid(event.fee, tiers);
     // old builds need an update for: a price, ticket tiers, or a required extra question.
@@ -509,12 +522,19 @@ router.post('/register', auth, requireUser, async (req, res) => {
     }
 
     // today's fields
-    const base = {
-      studentName,
-      email: email || req.user?.email,
-      whatsapp,
-      studentId: studentId || 'Not provided',
-    };
+    const base = organizerEvent
+      ? {
+          studentName,
+          email: account?.email || req.user?.email || 'not provided',
+          whatsapp: normalizePkMobile(account?.phone) || String(account?.phone || '').trim().slice(0, 30) || 'Not provided',
+          studentId: studentId || 'Not provided',
+        }
+      : {
+          studentName,
+          email: email || req.user?.email,
+          whatsapp,
+          studentId: studentId || 'Not provided',
+        };
     // university: optional for old payloads (kept if sent), required for formVersion 2
     const uniRaw = req.body.university ?? req.body.answers?.university;
     if (!v2 && typeof uniRaw === 'string' && uniRaw.trim()) base.university = uniRaw.trim().slice(0, 200);
@@ -1568,7 +1588,12 @@ router.get('/:id', softAuth, async (req, res) => {
     // Phase 3a: an organizer's event says so (the app offers "share my contact details with the organizer"); who owns
     // it stays private (ownerMeta never leaves the server)
     const out = event.toJSON();
-    if (event.ownerMeta?.workspaceId) out.organizerEvent = true;
+    if (event.ownerMeta?.workspaceId) {
+      out.organizerEvent = true;
+      // fix/university-match-contact: an organizer's event never asks for e-mail / WhatsApp (events published before
+      // this fix still have them in the saved form; the app builds the form from this reply)
+      if (Array.isArray(out.registrationForm)) out.registrationForm = out.registrationForm.filter((f) => !CONTACT_KEYS.has(f.key));
+    }
     res.json(out);
   } catch (err) {
     res.status(500).json({ message: 'Server Error' });
