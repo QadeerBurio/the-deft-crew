@@ -2101,7 +2101,11 @@ router.post('/confessions/create', auth, limitIfSafety('confession_post'), async
       if (typeof req.body.tag === 'string' && visibleTags.includes(req.body.tag)) v2Extras.tag = req.body.tag;
       if (CONFESSION_MOODS.includes(req.body.mood)) v2Extras.mood = req.body.mood;
       if (req.body.postAs === 'handle') {
-        const handle = await confessionHandles.ensureHandle(req.user._id);
+        const choice = req.body.customHandle === undefined
+          ? { handle: await confessionHandles.ensureHandle(req.user._id) }
+          : await confessionHandles.customizeHandle(req.user._id, req.body.customHandle);
+        if (choice.error) return res.status(422).json({ code: 'INVALID_CONFESSION_HANDLE', error: choice.error });
+        const { handle } = choice;
         if (handle) { v2Extras.handle = handle; if (currentUser.status === 'Verified') v2Extras.handleVerified = true; }
       }
     }

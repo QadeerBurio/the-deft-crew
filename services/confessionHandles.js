@@ -49,9 +49,9 @@ async function ensureHandle(userId, { rand = cryptoRand } = {}) {
   for (let i = 0; i < 25; i++) {
     const h = candidate(rand);
     if (!clean(h, banned)) continue;
-    if (await User.exists({ confessionHandle: h })) continue;
+    if (await User.exists({ $or: [{ confessionHandle: h }, { reservedConfessionHandles: h }] })) continue;
     try {
-      const r = await User.updateOne(old ? { _id: userId, confessionHandle: old } : { _id: userId, confessionHandle: { $exists: false } }, { $set: { confessionHandle: h } });
+      const r = await User.updateOne(old ? { _id: userId, confessionHandle: old } : { _id: userId, confessionHandle: { $exists: false } }, { $set: { confessionHandle: h }, $addToSet: { reservedConfessionHandles: h } });
       if (r.modifiedCount || r.nModified) return h;
       const again = await User.findById(userId).select("+confessionHandle").lean(); // made at the same moment elsewhere
       if (again?.confessionHandle && !hasBlockedWord(again.confessionHandle, blocked)) return again.confessionHandle;
@@ -62,4 +62,37 @@ async function ensureHandle(userId, { rand = cryptoRand } = {}) {
   return null; // practically never: the post goes out "anon."
 }
 
-module.exports = { enabled, hasBlockedWord, candidate, clean, ensureHandle };
+async function customizeHandle(userId, value) {
+  if (!enabled(userId)) return { error: "Username posting is unavailable." };
+  const handle = typeof value === "string" ? value.trim().toLowerCase().replace(/^@/, "") : "";
+  const [adjective, noun, number] = handle.split("-");
+  const settings = await require("./safetySettings").get();
+  if (!lists.ADJECTIVES.includes(adjective) || !lists.NOUNS.includes(noun) ||
+      Number(number) < 100 || !clean(handle, [...(settings.bannedWords || []), ...(settings.blockedHandleWords || [])])) {
+    return { error: "Use approved words and three digits (100?999), like chill-samosa-343." };
+  }
+
+  const User = require("../models/User");
+  const owner = await User.exists({
+    _id: { $ne: userId },
+    $or: [{ confessionHandle: handle }, { reservedConfessionHandles: handle }],
+  });
+  if (owner) return { error: "That username is taken. Try changing the number." };
+
+  const me = await User.findById(userId).select("+confessionHandle").lean();
+  if (!me) return { error: "Username posting is unavailable." };
+  const previous = me.confessionHandle;
+  const filter = { _id: userId, confessionHandle: previous || { $exists: false } };
+  try {
+    const result = await User.updateOne(filter, {
+      $set: { confessionHandle: handle },
+      $addToSet: { reservedConfessionHandles: { $each: previous ? [previous, handle] : [handle] } },
+    });
+    return result.matchedCount || result.n ? { handle } : { error: "Your username changed. Please try again." };
+  } catch (error) {
+    if (error.code === 11000) return { error: "That username is taken. Try changing the number." };
+    throw error;
+  }
+}
+
+module.exports = { enabled, hasBlockedWord, candidate, clean, ensureHandle, customizeHandle };

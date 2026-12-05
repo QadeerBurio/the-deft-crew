@@ -56,6 +56,18 @@ const settle = () => new Promise((r) => setTimeout(r, 50));
   const svc = reqS("./services/confessionHandles");
   let ok200 = true; for (let i = 0; i < 300; i++) { const c = svc.candidate(); if (svc.clean(c, [adj]) && c.split("-").includes(adj)) { ok200 = false; break; } }
   check("a handle with the blocked word never passes the filter", ok200 && svc.hasBlockedWord(`${adj}-${noun}-123`, [adj]) && !svc.hasBlockedWord(`${adj}-${noun}-123`, []));
+  const [newAdj, newNoun] = second.split("-");
+  const editedHandle = [143, 243, 343].map((n) => [newAdj, newNoun, n].join("-"))
+    .find((handle) => handle !== second && handle !== bHandle && svc.clean(handle, [adj]));
+  r = await create(T.A, { text: "edited handle post", postAs: "handle", customHandle: editedHandle });
+  check("edited handle appears on the post and is saved", r.status === 201 && r.json.confession.handle === editedHandle && handleOf(ids.A) === editedHandle);
+  r = await create(T.B, { text: "taken handle post", postAs: "handle", customHandle: second });
+  check("another student cannot claim a previously used handle", r.status === 422 && r.json.code === "INVALID_CONFESSION_HANDLE");
+  r = await create(T.A, { text: "invalid handle post", postAs: "handle", customHandle: "my-realname-123" });
+  check("custom handles require approved words", r.status === 422 && handleOf(ids.A) === editedHandle);
+  r = await create(T.A, { text: "anonymous after editing", postAs: "anon", customHandle: editedHandle });
+  check("fully anon never attaches the edited handle", r.status === 201 && !r.json.confession.handle);
+
   delete process.env.FLAG_CONFESSION_HANDLES;
   list = await feed(T.B);
   r = await call("GET", "/api/social/confessions/v2/config", { tok: T.A });
