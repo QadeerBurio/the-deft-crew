@@ -186,7 +186,9 @@ const displayDate = (start, end) => {
 /** The Event fields a publish writes (the event's id, ownership, counts and status are the publisher's) */
 function toEventFields(content, workspace) {
   const c = plain(content);
-  const form = validateRegistrationForm((c.questions || []).map((q) => ({ ...plain(q), store: "answers" }))).value;
+  // fix/university-match-contact: no e-mail / WhatsApp on an organizer's form (the account's are used, shared only with
+  // the student's consent): name, university, student ID and the organizer's own questions
+  const form = validateRegistrationForm((c.questions || []).map((q) => ({ ...plain(q), store: "answers" })), { contact: false }).value;
   const closes = c.registrationCloses ? new Date(c.registrationCloses) : null;
   return {
     title: c.title,

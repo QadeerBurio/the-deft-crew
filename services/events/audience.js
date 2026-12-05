@@ -23,7 +23,10 @@ const PUBLIC = { audience: { $ne: "university" } };
 const isCampusEvent = (ev) => !!ev && ev.audience === "university";
 const campusOf = (universityId) => ({ audience: "university", audienceUniversity: new mongoose.Types.ObjectId(String(universityId)) });
 
-const norm = (s) => String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
+// exact, but not fussy about how it's written (fix/university-match-contact): case, spaces, "&" / "and", accents and
+// punctuation don't matter ("Mehran University of Engineering and Technology" = "… Engineering & Technology",
+// "Quaid-i-Azam" = "Quaid i Azam"); a shorter or different name still never matches
+const norm = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[̀-ͯ]/g, "").replace(/&/g, " and ").replace(/[^a-z0-9]+/g, " ").trim();
 const isId = (v) => /^[a-f0-9]{24}$/i.test(String(v || ""));
 
 /**

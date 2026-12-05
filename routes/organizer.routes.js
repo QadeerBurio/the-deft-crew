@@ -751,6 +751,8 @@ const csvCell = (v) => {
   if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 };
+// the student's phone / e-mail only when they ticked "share my contact details" ("not provided": the account had none)
+const shared = (r, k) => (r.shareContact === true && r[k] && !/^not provided$/i.test(String(r[k])) ? r[k] : "");
 router.get("/workspaces/:wid/events/:id/registrations.csv", ...inWorkspace("registrations.export"), teamGate, exportLimit, handle(async (req, res) => {
   const d = await ownDraft(req, res); if (!d) return;
   const questions = (d.publishedContent?.questions || d.content?.questions || []).map((x) => ({ key: x.key, label: x.label }));
@@ -765,7 +767,7 @@ router.get("/workspaces/:wid/events/:id/registrations.csv", ...inWorkspace("regi
       r.studentName || "", r.university || "", r.createdAt ? new Date(r.createdAt).toISOString() : "", r.seats || 1, ticketStatusOf(r),
       used.length ? used[0].toISOString() : "",
       ...questions.map((q) => (r.answers || {})[q.key] ?? ""),
-      r.shareContact === true ? r.whatsapp || "" : "", r.shareContact === true ? r.email || "" : "",
+      shared(r, "whatsapp"), shared(r, "email"),
     ].map(csvCell).join(","));
   }
   await audit({ workspaceId: req.workspace._id, actorId: req.userId, actorKind: "organizer", action: "registrations.exported", draftId: d._id, eventId: d.publishedEventId || null, meta: { rows: rows.length, withContact: rows.filter((r) => r.shareContact === true).length } });
