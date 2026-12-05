@@ -6,7 +6,8 @@
 // What it does, per HEC entry:
 //   - not in the database: added (approved, or hidden for a suspended institute)
 //   - already there from an earlier seed run: aliases / HEC details added; an admin's edits (name, short name, city,
-//     status) are kept
+//     status) are kept. A city in the seed's cityOverrides (tdc's correction of HEC's city) replaces HEC's city when
+//     the database still has HEC's city (University of Sindh: Mirpur Khas → Jamshoro)
 //   - an old signup entry with exactly this name (no status yet): it becomes this university (status + details);
 //     its students stay where they are. Listed by name in the dry run.
 // It never changes a user, an offer or a confession, and never deletes anything.
@@ -41,6 +42,10 @@ async function run({ apply = false, log = console.log } = {}) {
     const changes = {};
     if (aliases.length !== (existing.aliases || []).length) changes.aliases = aliases;
     for (const k of ["shortName", "city", "province", "sector"]) if (!existing[k] && s[k]) changes[k] = s[k];
+    // a city tdc corrected (seed cityOverrides: HEC lists another city) is fixed when the database still has HEC's
+    // city; a city an admin set by hand is kept
+    const fix = (seed.cityOverrides || []).find((o) => o.name === s.name);
+    if (fix && existing.city === fix.hecCity && s.city && s.city !== existing.city) changes.city = s.city;
     if (!existing.key) changes.key = keyOf(existing.name);
     if (!existing.hec?.page && hec.page) changes.hec = hec;
     if (!Object.keys(changes).length) { out.unchanged++; continue; }

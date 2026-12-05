@@ -174,5 +174,19 @@ fake.seed(coll(OrganizerMembership), [{ _id: oid(), userId: ORG, workspaceId: WS
   const nu = rows(User, (x) => x.email === "new.mehran@student.pk")[0];
   check("signup with a university picked from the list: its id and its name saved", (r.status === 200 || r.status === 201) && same(nu?.university, MUET) && nu.universityName === "Mehran University of Engineering & Technology", `${r.status} ${r.text.slice(0, 160)}`);
 
+  console.log("── 4. University of Sindh: Jamshoro (seed cityOverrides)");
+  check("the seed: University of Sindh in Jamshoro, listed as a correction of HEC's Mirpur Khas", seed.find((x) => x.name === "University of Sindh")?.city === "Jamshoro" && JSON.parse(fs.readFileSync(path.join(SERVER, "seeds", "universities-pk.json"), "utf8")).cityOverrides.some((o) => o.name === "University of Sindh" && o.hecCity === "Mirpur Khas" && o.city === "Jamshoro"));
+  const uniRow = (name) => rows(University, (x) => x.name === name)[0];
+  uniRow("University of Sindh").city = "Mirpur Khas"; // as the database has it (HEC's city, from the first seed run)
+  const GIKI = oid();
+  fake.seed(coll(University), [{ _id: GIKI, name: "Ghulam Ishaq Khan Institute of Engineering Sciences & Technology", shortName: "GIKI", aliases: [], city: "Swabi", status: "approved", source: "seed", createdAt: now, updatedAt: now }]); // an admin set Swabi
+  const seedRun = reqS("./scripts/seed-universities");
+  let sr = await seedRun.run({ apply: true, log: () => {} });
+  check("seed-universities --apply: the database's University of Sindh moves to Jamshoro", uniRow("University of Sindh").city === "Jamshoro" && sr.update.some((x) => /University of Sindh .*city/.test(x)), sr.update.filter((x) => /Sindh/.test(x)).join(" | "));
+  check("…a city an admin set by hand is kept (GIKI: Swabi, not the seed's Topi)", uniRow("Ghulam Ishaq Khan Institute of Engineering Sciences & Technology").city === "Swabi");
+  check("…MUET gets its new aliases from the seed", ["MUET", "Mehran UET", "Mehran University Jamshoro"].every((x) => uniRow("Mehran University of Engineering & Technology").aliases.includes(x)), JSON.stringify(uniRow("Mehran University of Engineering & Technology").aliases));
+  sr = await seedRun.run({ apply: true, log: () => {} });
+  check("a second run: nothing to add or update (idempotent)", sr.add.length === 0 && sr.update.length === 0, JSON.stringify({ add: sr.add.length, update: sr.update.slice(0, 3) }));
+
   finish(server);
 })().catch((e) => { console.error("FATAL", e); process.exit(2); });

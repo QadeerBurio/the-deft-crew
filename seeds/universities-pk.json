@@ -29,6 +29,11 @@
    "name": "University of Engineering & Technology, Taxila",
    "hecCity": "Rawalpindi",
    "city": "Taxila"
+  },
+  {
+   "name": "University of Sindh",
+   "hecCity": "Mirpur Khas",
+   "city": "Jamshoro"
   }
  ],
  "count": 285,
@@ -3989,7 +3994,7 @@
     "Sindh University Jamshoro",
     "University of Sindh Jamshoro"
    ],
-   "city": "Mirpur Khas",
+   "city": "Jamshoro",
    "province": "Sindh",
    "sector": "Public",
    "status": "approved",
