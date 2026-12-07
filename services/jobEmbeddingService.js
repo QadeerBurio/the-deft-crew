@@ -108,7 +108,7 @@ async function generateJobEmbedding(jobId) {
         modelVersion: 1,
         generatedAt: new Date()
       },
-      { upsert: true, new: true, runValidators: false }
+      { upsert: true, returnDocument: 'after', runValidators: false }
     );
 
     // Embedded successfully, skip verbose log for clean terminal

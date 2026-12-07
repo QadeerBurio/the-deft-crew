@@ -200,7 +200,7 @@ router.put("/users/role/:id", auth, isAdmin, async (req, res) => {
     const user = await User.findByIdAndUpdate(
       req.params.id,
       { role },
-      { new: true }
+      { returnDocument: 'after' }
     ).select("-password");
 
     if (!user) {
@@ -350,7 +350,7 @@ router.post("/users/reset-password/:id", auth, isAdmin, async (req, res) => {
     const user = await User.findByIdAndUpdate(
       req.params.id,
       { password: hashedPassword },
-      { new: true }
+      { returnDocument: 'after' }
     ).select("-password");
 
     if (!user) {
@@ -967,7 +967,7 @@ router.put(
       }
 
       const updatedPackage = await Package.findByIdAndUpdate(id, updateData, {
-        new: true,
+        returnDocument: 'after',
       });
 
       if (!updatedPackage) {
@@ -1071,7 +1071,7 @@ router.post("/approve-payment/:id", auth, isAdmin, async (req, res) => {
       vipExpiry: expiryDate,
       paymentStatus: "Verified",
       cardStatus: "Printing",
-    }, { new: true });
+    }, { returnDocument: 'after' });
 
     if (user.fcmToken) {
       // sendPushNotification(user.fcmToken, "Gold Activated! ✨", "Welcome to the Gold Club. Your card is being printed.");
@@ -1114,7 +1114,7 @@ router.put("/bookings/:id", auth, isAdmin, async (req, res) => {
     const booking = await Booking.findByIdAndUpdate(
       req.params.id,
       { status, adminNotes },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     if (!booking) return res.status(404).json({ message: "Booking not found" });
@@ -1214,7 +1214,7 @@ router.patch("/verify-user/:targetUserId", auth, isAdmin, async (req, res) => {
     const updatedUser = await User.findByIdAndUpdate(
       req.params.targetUserId,
       { isVerified: true },
-      { new: true },
+      { returnDocument: 'after' },
     );
 
     await Notification.create({

@@ -135,7 +135,7 @@ router.post("/woocommerce/start", auth, brandOnly, switchedOn, brandLimit, async
         $unset: { apiKey: "" },
         $setOnInsert: { brand: req.userId },
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
     const params = new URLSearchParams({
       app_name: "tdc",
@@ -174,7 +174,7 @@ router.post("/woocommerce/callback", callbackLimit, switchedOn, async (req, res)
           stateExpiresAt: null,
         },
       },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!conn) return res.status(400).json(NOT_ACCEPTED);
     res.json({ success: true });
@@ -208,7 +208,7 @@ router.post("/woocommerce/manual", auth, brandOnly, switchedOn, brandLimit, asyn
         $unset: { apiKey: "" },
         $setOnInsert: { brand: req.userId },
       },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
     const done = await woo.finalize(conn._id);
     res.status(done.status === "connected" ? 200 : 502).json({ ...(await statusPayload(req, done)), success: done.status === "connected", message: done.status === "connected" ? "Store connected" : done.lastError });
@@ -241,7 +241,7 @@ router.post("/shopify/start", auth, brandOnly, pageOn, brandLimit, async (req, r
     const conn = await BrandStoreConnection.findOneAndUpdate(
       { brand: req.userId },
       { $set: { ...sc.CLEAR_PLATFORM, platform: "shopify", storeUrl: "", status: "pending", connectMethod: "shopify-app", connectedBy: req.userId }, $unset: { apiKey: "" }, $setOnInsert: { brand: req.userId } },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     );
     res.json({ ...(await statusPayload(req, conn)), installUrl: url });
   } catch (err) {
@@ -278,7 +278,7 @@ async function startSigned(req, res, { platform, method }) {
       $set: { ...sc.CLEAR_PLATFORM, platform, storeUrl: site.url, status: "pending", connectMethod: method, apiKey: creds.apiKey, apiSecretEnc: box.seal(creds.secret), apiSecretSetAt: new Date(), connectedBy: req.userId },
       $setOnInsert: { brand: req.userId },
     },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
   return { conn, creds };
 }

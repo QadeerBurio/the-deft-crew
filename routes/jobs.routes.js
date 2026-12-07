@@ -373,7 +373,7 @@ router.put("/update/:id", authMiddleware, isAdminOrEmployee, async (req, res) =>
         const updatedJob = await Job.findByIdAndUpdate(
             req.params.id,
             { ...changes, updatedAt: Date.now() },
-            { new: true, runValidators: true }
+            { returnDocument: 'after', runValidators: true }
         );
 
         res.json({ message: "Job updated successfully", data: updatedJob });
@@ -1732,7 +1732,7 @@ router.post('/bookmarks/:jobId', authMiddleware, async (req, res) => {
         await User.findByIdAndUpdate(
             req.userId,
             { $push: { savedJobs: { jobId: new mongoose.Types.ObjectId(jobId), savedAt: new Date(), tag } } },
-            { new: true }
+            { returnDocument: 'after' }
         );
 
         // Log save interaction
@@ -1809,7 +1809,7 @@ router.post('/:jobId/interactions', authMiddleware, async (req, res) => {
         await JobInteraction.findOneAndUpdate(
             { userId: req.userId, jobId, interactionType },
             { userId: req.userId, jobId, interactionType, createdAt: new Date() },
-            { upsert: true, new: true }
+            { upsert: true, returnDocument: 'after' }
         );
 try {
   await track(req.userId, 'job_applied', {

@@ -264,7 +264,7 @@ async function analyseSkillGap(resumeId, jobId, forceRefresh = false) {
     await SkillGapCache.findOneAndUpdate(
       { resumeId, jobId },
       { $set: cacheDoc },
-      { upsert: true, new: true, runValidators: false }
+      { upsert: true, returnDocument: 'after', runValidators: false }
     );
     console.log(`✅ [SkillGap] Analysis cached for resume:${resumeId} job:${jobId}`);
   } catch (cacheErr) {

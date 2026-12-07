@@ -105,7 +105,7 @@ async function linkShopify({ brandId, shop, by = null, method = "shopify-app", s
       $unset: { apiKey: "" },
       $setOnInsert: { brand: brandId },
     },
-    { upsert: true, new: true, session }
+    { upsert: true, returnDocument: 'after', session }
   );
   await User.updateOne({ _id: brandId }, { $set: { platform: "shopify" } }, { session });
   return conn;

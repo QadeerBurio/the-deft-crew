@@ -170,7 +170,7 @@ async function setVisibility(outcomeId, userId, visibility) {
   const o = await CareerOutcome.findOne({ _id: outcomeId, candidate: userId }).lean();
   if (!o) throw new CareerError(404, "NOT_FOUND", "Outcome not found");
   if (visibility === "public" && o.verificationLevel === "revoked") throw new CareerError(409, "REVOKED", "A revoked outcome can't be shown");
-  const updated = await CareerOutcome.findOneAndUpdate({ _id: o._id }, { $set: { visibility } }, { new: true }).lean();
+  const updated = await CareerOutcome.findOneAndUpdate({ _id: o._id }, { $set: { visibility } }, { returnDocument: 'after' }).lean();
   return outcomeView(updated);
 }
 

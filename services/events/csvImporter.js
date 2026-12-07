@@ -263,23 +263,37 @@ async function importEventsToDatabase(filePathOrBuffer, originalFilename = '') {
     const dateTrimmed = eventData.date.trim();
     const locationTrimmed = eventData.location.trim();
 
+    // fix/meta-health: an event already imported is skipped, whether it matches by title + date + location or by the
+    // unique source + sourceId (the same link, or the same title and date, imported again with other text): before,
+    // the second kind threw E11000 and stopped the whole import
     const existing = await Event.findOne({
-      title: { $regex: new RegExp(`^${escapeRegExp(titleTrimmed)}$`, 'i') },
-      date: { $regex: new RegExp(`^${escapeRegExp(dateTrimmed)}$`, 'i') },
-      location: { $regex: new RegExp(`^${escapeRegExp(locationTrimmed)}$`, 'i') }
-    });
+      $or: [
+        {
+          title: { $regex: new RegExp(`^${escapeRegExp(titleTrimmed)}$`, 'i') },
+          date: { $regex: new RegExp(`^${escapeRegExp(dateTrimmed)}$`, 'i') },
+          location: { $regex: new RegExp(`^${escapeRegExp(locationTrimmed)}$`, 'i') }
+        },
+        { source: eventData.source, sourceId: eventData.sourceId }
+      ]
+    }).select('_id').lean();
 
     if (existing) {
       skipped++;
-    } else {
-      const newEvent = new Event({
-        ...eventData,
-        isImported: true,
-        lastSynced: new Date()
-      });
+      continue;
+    }
+    const newEvent = new Event({
+      ...eventData,
+      isImported: true,
+      lastSynced: new Date()
+    });
+    try {
       const savedEvent = await newEvent.save();
       added++;
       insertedEvents.push(savedEvent);
+    } catch (err) {
+      // the same row twice in one file, or another import saving it at the same moment: already there, skipped
+      if (err && err.code === 11000) { skipped++; continue; }
+      throw err;
     }
   }
 

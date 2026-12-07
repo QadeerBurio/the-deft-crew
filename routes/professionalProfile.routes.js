@@ -80,12 +80,12 @@ router.post('/', auth, async (req, res) => {
     const profile = await ProfessionalProfile.findOneAndUpdate(
       { userId },
       { $set: update, $setOnInsert: { userId } },
-      { new: true, upsert: true, runValidators: true }
+      { returnDocument: 'after', upsert: true, runValidators: true }
     );
 
     const identity = accountFields(profile, update);
     if (Object.keys(identity).length) {
-      const account = await User.findByIdAndUpdate(userId, { $set: identity }, { new: true, runValidators: true })
+      const account = await User.findByIdAndUpdate(userId, { $set: identity }, { returnDocument: 'after', runValidators: true })
         .select('name headline bio profileImage');
       if (!account) return res.status(404).json({ error: 'User not found' });
       return res.json({ profile, hasProfile: true, account });
@@ -106,7 +106,7 @@ router.patch('/complete', auth, async (req, res) => {
     const profile = await ProfessionalProfile.findOneAndUpdate(
       { userId },
       { $set: { isComplete: true, completedAt: new Date(), lastCompletedStep: 5 } },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     if (!profile) return res.status(404).json({ error: 'Profile not found. Save at least one step first.' });

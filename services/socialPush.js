@@ -279,7 +279,7 @@ async function enqueue(kind, item, { now = clock() } = {}) {
   const group = await SocialPushGroup.findOneAndUpdate(
     { kind, scope, status: "open" },
     { $push: { items: stored }, $setOnInsert: { sendAfter, morning: isMorning(sendAfter), createdAt: now } },
-    { upsert: true, new: true, setDefaultsOnInsert: true }
+    { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
   ).lean();
   if (group && new Date(group.sendAfter) <= now) await flush(group._id, { now });
   return { queued: true, groupId: group?._id, sendAfter: group?.sendAfter };
@@ -305,7 +305,7 @@ async function flush(groupId, { now = clock() } = {}) {
     // quiet hours off: groups that were only waiting for the morning go now
     quietOn() ? { _id: groupId, status: "open", sendAfter: { $lte: now } } : { _id: groupId, status: "open", $or: [{ sendAfter: { $lte: now } }, { morning: true }] },
     { $set: { status: "sending", sentAt: now } },
-    { new: true }
+    { returnDocument: 'after' }
   ).lean();
   if (!group) return { sent: false, reason: "not_due" };
 

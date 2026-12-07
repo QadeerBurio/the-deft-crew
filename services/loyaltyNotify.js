@@ -108,7 +108,7 @@ async function notifyRow(row, progress, { thisVisitPct = null, gateway = null } 
 async function notifyRewardUsed(reward, breakdown, { gateway = null, breakdownText = null } = {}) {
   try {
     const LoyaltyReward = require("../models/LoyaltyReward");
-    const first = await LoyaltyReward.findOneAndUpdate({ _id: reward._id, usedNotifiedAt: null }, { $set: { usedNotifiedAt: new Date() } }, { new: true }).lean();
+    const first = await LoyaltyReward.findOneAndUpdate({ _id: reward._id, usedNotifiedAt: null }, { $set: { usedNotifiedAt: new Date() } }, { returnDocument: 'after' }).lean();
     if (!first) return { skipped: "already notified" };
     const { name, ref } = await brandOf(reward.brand);
     const saved = Number(breakdown?.totalDiscount) || 0;
