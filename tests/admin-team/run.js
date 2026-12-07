@@ -42,6 +42,19 @@ const acc = (id) => rows("User", (u) => String(u._id) === String(id))[0]?.adminA
   r = await call("GET", "/api/admin/me/access", { tok: T.STU });
   check("a student: 403", r.status === 403);
 
+  const pendingStudent = oid();
+  const pausedStudent = oid();
+  fake.seed(coll("User"), [
+    user(pendingStudent, "student", "Pending Student", { status: "Not Verified" }),
+    user(pausedStudent, "student", "Paused Student", { status: "Not Verified", accountStatus: "suspended" }),
+  ]);
+  const bulk = (tok, ids) => call("POST", "/api/admin/students/bulk-verify", { tok, body: { ids: ids.map(String) } });
+  check("bulk verification requires students.verify even in shadow mode", (await bulk(T.MEM, [pendingStudent])).status === 403);
+  r = await bulk(T.SUP, [pendingStudent, pendingStudent, pausedStudent, LEG]);
+  check("bulk verification updates only eligible students and deduplicates selection", r.status === 200 && r.json.verified === 1 && r.json.skipped === 2 && r.json.failed === 0, r.text);
+  r = await bulk(T.SUP, [pendingStudent]);
+  check("bulk verification is safe to retry", r.status === 200 && r.json.verified === 0 && r.json.skipped === 1, r.text);
+
   console.log("-- the team page: super admins only, never shadowed");
   r = await call("GET", "/api/admin/team", { tok: T.LEG });
   check("an admin today (no team.manage): 403 even in shadow mode", r.status === 403 && r.json.code === "ADMIN_PERMISSION_REQUIRED");

@@ -153,6 +153,48 @@ router.get("/users/password/:id", auth, isAdmin, (req, res) => {
 // });
 
 // ✅ Toggle User Verification (Approve/Revoke)
+router.post("/students/bulk-verify", auth, isAdmin, async (req, res) => {
+  const access = require("../services/adminAccess");
+  if (!access.has(await access.callerOf(req), "students.verify")) {
+    return res.status(403).json({ message: "You don't have permission to verify students." });
+  }
+  const { ids } = req.body || {};
+  if (!Array.isArray(ids) || !ids.length || ids.length > 100 ||
+      ids.some((id) => typeof id !== "string" || !/^[0-9a-f]{24}$/i.test(id))) {
+    return res.status(400).json({ message: "Select between 1 and 100 valid student IDs per request." });
+  }
+
+  const result = { verified: 0, skipped: 0, failed: 0 };
+  for (const id of new Set(ids.map((value) => value.toLowerCase()))) {
+    try {
+      const eligible = { _id: id, role: "student", status: { $ne: "Verified" }, accountStatus: { $nin: ["suspended", "banned", "deactivated"] } };
+      const pending = await User.findOne(eligible).select("verifiedAt").lean();
+      const student = pending && await User.findOneAndUpdate(
+        eligible,
+        { $set: { status: "Verified", verifiedAt: pending.verifiedAt || new Date() } },
+        { returnDocument: "after", projection: { _id: 1 } }
+      );
+      if (!student) { result.skipped += 1; continue; }
+      result.verified += 1;
+      try {
+        await Notification.create({
+          recipient: student._id,
+          title: "Account verified",
+          description: "Your account has been verified by the admin.",
+          type: "System",
+          icon: "checkmark-circle",
+        });
+      } catch (error) {
+        console.warn("Bulk verification notification failed:", error.message);
+      }
+    } catch (error) {
+      result.failed += 1;
+      console.error("Bulk student verification failed:", error.message);
+    }
+  }
+  return res.json(result);
+});
+
 router.post("/approve-user/:id", auth, isAdmin, async (req, res) => {
   try {
     const user = await User.findById(req.params.id);
@@ -1269,6 +1311,7 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "GET /users/details/:id": "students.view",
   "GET /users/password/:id": "students.view",
   "POST /approve-user/:id": "students.verify",
+  "POST /students/bulk-verify": "students.verify",
   "PUT /users/role/:id": "students.edit",
   "GET /users/:id/delete-preview": "students.delete",
   "DELETE /users/:id": "students.delete",
