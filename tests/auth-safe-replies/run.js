@@ -4,7 +4,7 @@
 // account has them; everything else as before (the reply shapes, the added fields like isVip / logo, the token).
 // Checked first: no app or portal screen reads any of the removed fields.
 //   node tests/auth-safe-replies/run.js [serverDir]
-const h = require("../hiring-fixes/harness")(process.argv[2], { extraRoutes: [["/api/auth", "./routes/auth.routes"]], models: ["EngagementEvent", "EngagementProfile", "PointsLedger", "OtpCode", "University"] });
+const h = require("../hiring-fixes/harness")(process.argv[2], { extraRoutes: [["/api/auth", "./routes/auth.routes"]], models: ["EngagementEvent", "EngagementProfile", "PointsLedger", "OtpCode", "University", "OrganizerWorkspace", "OrganizerMembership", "AdminActionLog"] });
 const { call, check, oid, user, token, fake, coll } = h;
 
 const SECRET_VALUES = {
@@ -50,6 +50,36 @@ const T = { S: token(S, "student"), B: token(B, "brand"), A: token(A, "admin") }
   check("…no store keys or secrets in the brand", leaks(r.json.user).length === 0, leaks(r.json.user).join());
   r = await call("POST", "/api/auth/admin-login-as-brand", { tok: T.S, body: { brandId: String(B) } });
   check("…a student still can't (403)", r.status === 403);
+
+  const employer = oid(), traveler = oid(), workspace = oid(), paused = oid();
+  fake.seed(coll("User"), [
+    ...h.rows("User"),
+    user(employer, "employee", "Employer", SECRET_VALUES),
+    user(traveler, "traveler", "Traveler", SECRET_VALUES),
+    user(paused, "traveler", "Paused traveler", { accountStatus: "suspended" }),
+  ]);
+  fake.seed(coll("OrganizerWorkspace"), [{ _id: workspace, status: "active" }]);
+  fake.seed(coll("OrganizerMembership"), [{ _id: oid(), workspaceId: workspace, userId: B, role: "owner" }]);
+  const partner = (tok, portal, id) => call("POST", "/api/auth/admin-login-as-partner", { tok, body: { portal, targetId: String(id) } });
+  check("legacy admin cannot switch partner sessions", (await partner(T.A, "employee", employer)).status === 403);
+  process.env.SUPER_ADMIN_IDS = String(A);
+  process.env.FLAG_EVENT_CREATOR_V1 = "on";
+  for (const [portal, id, role, redirect] of [
+    ["employee", employer, "employee", "/employee-dashboard"],
+    ["traveler", traveler, "traveler", "/traveler-dashboard"],
+    ["organizer", workspace, "brand", "/event-creator"],
+  ]) {
+    r = await partner(T.A, portal, id);
+    const decoded = r.json.token ? require("jsonwebtoken").decode(r.json.token) : null;
+    check(portal + " support sign-in is scoped to the selected account and expires in 15 minutes",
+      r.status === 200 && r.json.user.role === role && r.json.redirect === redirect &&
+      decoded.actingAdminId === String(A) && decoded.exp - decoded.iat === 900 &&
+      (portal !== "organizer" || r.json.workspaceId === String(workspace)) && !leaks(r.json.user).length, r.status);
+  }
+  check("student cannot switch partner sessions", (await partner(T.S, "employee", employer)).status === 403);
+  check("IDs cannot be used for another portal role", (await partner(T.A, "employee", traveler)).status === 404);
+  check("suspended partner cannot be opened", (await partner(T.A, "traveler", paused)).status === 403);
+  check("each successful switch leaves an admin audit record", h.rows("AdminActionLog").filter((row) => row.action === "partner.portal.signin").length === 3);
 
   h.finish(server);
 })().catch((e) => { console.error(e); process.exit(1); });

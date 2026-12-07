@@ -1481,6 +1481,67 @@ router.post("/change-password", authMiddleware, async (req, res) => {
 
 
 
+// Short-lived partner support access, limited to active super admins.
+router.post("/admin-login-as-partner", authMiddleware, async (req, res) => {
+  try {
+    const admin = req.userId && await User.findById(req.userId);
+    if (adminAccess.levelOf(admin) !== "super") {
+      return res.status(403).json({ message: "Only super admins can open partner portals as another account." });
+    }
+
+    const { portal, targetId } = req.body || {};
+    const routes = new Map([
+      ["employee", "/employee-dashboard"],
+      ["traveler", "/traveler-dashboard"],
+      ["organizer", "/event-creator"],
+    ]);
+    if (!routes.has(portal) || typeof targetId !== "string" || !/^[0-9a-f]{24}$/i.test(targetId)) {
+      return res.status(400).json({ message: "Choose a valid partner portal and account." });
+    }
+
+    let target;
+    if (portal === "organizer") {
+      const Workspace = require("../models/OrganizerWorkspace");
+      const Membership = require("../models/OrganizerMembership");
+      const workspace = await Workspace.findOne({ _id: targetId, status: "active" }).select("_id").lean();
+      const owner = workspace && await Membership.findOne({ workspaceId: workspace._id, role: "owner" }).select("userId").lean();
+      if (owner) target = await User.findOne({ _id: owner.userId, role: { $in: ["organizer", "brand", "employee"] } });
+    } else {
+      target = await User.findOne({ _id: targetId, role: portal });
+    }
+    if (!target) return res.status(404).json({ message: "An active partner account or workspace was not found." });
+    if (target.accountStatus && target.accountStatus !== "active") {
+      return res.status(403).json({ message: "This partner account is not active." });
+    }
+    if (portal === "organizer" && !require("../config/featureFlags").isEnabled("eventCreatorV1", { id: String(target._id), role: target.role })) {
+      return res.status(403).json({ message: "The Events Portal is not enabled for this organizer." });
+    }
+
+    await require("../models/AdminActionLog").create({
+      admin: admin._id,
+      action: "partner.portal.signin",
+      targetType: portal === "organizer" ? "OrganizerWorkspace" : "User",
+      targetId,
+      after: { portal, accountId: String(target._id) },
+    });
+    const token = jwt.sign(
+      { id: target._id, role: target.role, actingAdminId: String(admin._id) },
+      process.env.JWT_SECRET,
+      { expiresIn: "15m" }
+    );
+    res.set("Cache-Control", "no-store");
+    return res.json({
+      token,
+      user: require("../utils/safeRecord").safeRecord(target.toObject()),
+      redirect: routes.get(portal),
+      ...(portal === "organizer" ? { workspaceId: targetId } : {}),
+    });
+  } catch (error) {
+    console.error("Admin partner portal sign-in failed:", error.message);
+    return res.status(500).json({ message: "Could not open the partner portal." });
+  }
+});
+
 // ==========================================
 // ADMIN LOGIN AS BRAND (Auto-Login)
 // ==========================================
