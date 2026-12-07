@@ -33,7 +33,7 @@ async function save(patch, adminId) {
     set.hiddenTemplates = ids;
   }
   if (adminId) set.updatedBy = adminId;
-  const doc = await ResumeSettings.findOneAndUpdate({ key: "resume" }, { $set: set, $setOnInsert: { key: "resume" } }, { upsert: true, new: true }).lean();
+  const doc = await ResumeSettings.findOneAndUpdate({ key: "resume" }, { $set: set, $setOnInsert: { key: "resume" } }, { upsert: true, returnDocument: 'after' }).lean();
   cache = merge(doc);
   cachedAt = Date.now();
   return cache;

@@ -90,7 +90,7 @@ async function save(patch, adminId) {
   if (patch.prompts !== undefined) set.prompts = (Array.isArray(patch.prompts) ? patch.prompts : String(patch.prompts).split(/\n/)).map((p) => String(p).trim().slice(0, 80)).filter(Boolean).slice(0, 40);
   if (patch.blockedHandleWords !== undefined) set.blockedHandleWords = [...new Set((Array.isArray(patch.blockedHandleWords) ? patch.blockedHandleWords : String(patch.blockedHandleWords).split(/[,\n]/)).map((w) => String(w).trim().toLowerCase()).filter((w) => /^[a-z]{2,20}$/.test(w)))].slice(0, 200);
   if (adminId) set.updatedBy = adminId;
-  const doc = await SafetySettings.findOneAndUpdate({ key: "confessions" }, { $set: set, $setOnInsert: { key: "confessions" } }, { upsert: true, new: true }).lean();
+  const doc = await SafetySettings.findOneAndUpdate({ key: "confessions" }, { $set: set, $setOnInsert: { key: "confessions" } }, { upsert: true, returnDocument: 'after' }).lean();
   cache = merge(doc);
   cachedAt = Date.now();
   return cache;

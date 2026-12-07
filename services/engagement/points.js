@@ -192,7 +192,7 @@ async function spend(userId, amount, reason = 'spend', refType = null, refId = n
   const profile = await EngagementProfile.findOneAndUpdate(
     { user: userId, 'points.balance': { $gte: cost } },
     { $inc: { 'points.balance': -cost }, $set: { 'stats.lastActiveAt': new Date() } },
-    { new: true }
+    { returnDocument: 'after' }
   );
   if (!profile) {
     const p = await EngagementProfile.findOne({ user: userId }).lean();
@@ -232,7 +232,7 @@ async function spend(userId, amount, reason = 'spend', refType = null, refId = n
 async function refund(userId, amount, reason, refType = null, refId = null) {
   const cost = Math.abs(Number(amount) || 0);
   if (!cost) return null;
-  const profile = await EngagementProfile.findOneAndUpdate({ user: userId }, { $inc: { 'points.balance': cost } }, { new: true });
+  const profile = await EngagementProfile.findOneAndUpdate({ user: userId }, { $inc: { 'points.balance': cost } }, { returnDocument: 'after' });
   if (!profile) return null;
   await PointsLedger.create({ user: userId, delta: cost, balanceAfter: profile.points.balance, reason, actorRole: 'system', refType, refId, metadata: {} });
   return profile.points.balance;

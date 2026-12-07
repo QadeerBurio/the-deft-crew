@@ -295,7 +295,7 @@ async function triggerCareerProfileEnrichment(resumeId, userId) {
     await Resume.findByIdAndUpdate(
       resumeId,
       { $set: { careerProfile } },
-      { new: false, runValidators: false }
+      { returnDocument: 'before', runValidators: false }
     );
     console.log(`✅ [CareerProfile] Saved to resume ${resumeId}`);
 

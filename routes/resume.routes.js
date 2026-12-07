@@ -109,7 +109,7 @@ async function acquireResumeLock(userId) {
     const taken = await ResumeCreationLock.findOneAndUpdate(
       { key, expiresAt: { $lt: new Date() } },
       { $set: { token, expiresAt: new Date(Date.now() + LOCK_TTL_MS) } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (taken) return { key, token };
     if (Date.now() > deadline) return null;
@@ -1271,7 +1271,7 @@ router.patch('/:id/version-tag', auth, rejectGuest, async (req, res) => {
     const resume = await Resume.findOneAndUpdate(
       { _id: req.params.id, user: req.user._id },
       { $set: updates },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     ).select('_id versionTag versionNotes isPrimary updatedAt');
 
     if (!resume) {

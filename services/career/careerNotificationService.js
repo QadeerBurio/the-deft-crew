@@ -130,7 +130,7 @@ async function deliver(rowId, now = new Date()) {
   const row = await CareerNotificationOutbox.findOneAndUpdate(
     { _id: rowId, status: { $in: ["pending", "failed"] }, attempts: { $lt: MAX_ATTEMPTS }, nextAttemptAt: { $lte: now } },
     { $set: { status: "sending" }, $inc: { attempts: 1 } },
-    { new: true }
+    { returnDocument: 'after' }
   ).lean();
   if (!row) return null;
   let r;

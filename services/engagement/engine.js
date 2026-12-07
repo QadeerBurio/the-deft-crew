@@ -71,7 +71,7 @@ async function ensureProfile(userId) {
         'stats.totalSaved': 0,
       },
     },
-    { new: true, upsert: true, setDefaultsOnInsert: true }
+    { returnDocument: 'after', upsert: true, setDefaultsOnInsert: true }
   );
 }
 
@@ -146,7 +146,7 @@ async function process(userId, name, opts = {}) {
           },
           $inc: { sortedCount: 1 },
         },
-        { new: true }
+        { returnDocument: 'after' }
       );
 
       if (updated) {
@@ -611,7 +611,7 @@ async function onReferralVerified(referrerId, referredUserId, referredSortKey) {
     await EngagementProfile.findOneAndUpdate(
       { user: referrerIdStr },
       { $set: { verifiedReferralCount: verifiedCount } },
-      { new: true, upsert: true }
+      { returnDocument: 'after', upsert: true }
     );
 
     console.log(

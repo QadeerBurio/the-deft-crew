@@ -22,7 +22,7 @@ async function archiveJob(jobId, byUserId) {
   return Job.findOneAndUpdate(
     { _id: jobId, archivedAt: null },
     { $set: { active: false, archivedAt: new Date(), archivedReason: "deleted", archivedBy: byUserId || null } },
-    { new: true }
+    { returnDocument: 'after' }
   );
 }
 

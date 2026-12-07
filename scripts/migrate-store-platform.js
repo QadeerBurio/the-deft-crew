@@ -118,7 +118,7 @@ async function plan({ mode = "dry-run", say = console.log } = {}) {
         const conn = await BrandStoreConnection.findOneAndUpdate(
           { brand: raw._id },
           { $set: { platform: "shopify", shopDomain: r.shop, storeUrl: `https://${r.shop}`, status: "connected", connectMethod: "migrated", connectedAt: new Date(), disconnectedAt: null, disconnectedBy: "", lastError: "" }, $setOnInsert: { brand: raw._id } },
-          { upsert: true, new: true }
+          { upsert: true, returnDocument: 'after' }
         );
         entry[existing ? "connectionUpdated" : "connectionCreated"] = true;
         entry.connectionId = conn._id;

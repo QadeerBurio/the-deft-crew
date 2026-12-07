@@ -1542,7 +1542,7 @@ router.put('/profile/update', auth, async (req, res) => {
       }, ...rest];
     }
 
-    const updatedUser = await User.findByIdAndUpdate(userId, { $set: update }, { new: true, runValidators: true })
+    const updatedUser = await User.findByIdAndUpdate(userId, { $set: update }, { returnDocument: 'after', runValidators: true })
       .populate('university', 'name shortName city')
       .select('-password');
 
@@ -1924,9 +1924,11 @@ router.get('/confessions/feed', auth, async (req, res) => {
       filter.$and.push({ _id: { $in: savedIds } });
     }
 
+    // fix/meta-health (speed): comment authors are no longer populated. The feed only ever shows the viewer's OWN
+    // comments with a name (everyone else's are anonymous), so one small lookup of the viewer replaces loading every
+    // comment author on the page (the unpaged feed old builds ask for loaded them all)
     let query = Confession.find(filter)
       .sort({ createdAt: -1 })
-      .populate('comments.user', 'name profileImage')
       .populate('university', 'name')
       .lean();
     // +authorId only to decide whether a handle may show (owner: off = anon.); removed from every row below
@@ -1957,11 +1959,14 @@ router.get('/confessions/feed', auth, async (req, res) => {
     const votingOn = v2 && subOn(req, 'confessionsVoting');
     const myVotes = votingOn ? await require('../services/confessionVotes').myVotes(currentUserId, pageIds) : new Map();
     const savedSet = v2 ? new Set((await SavedItem.find({ user: currentUserId, kind: 'confession', refId: { $in: pageIds } }).select('refId').lean()).map((x) => String(x.refId))) : new Set();
+    // the viewer's own name and picture, only when the page has a comment of theirs (the only names this feed shows)
+    const hasMine = !!currentUserId && confessions.some((c) => (c.comments || []).some((cm) => String(cm.user || '') === currentUserId));
+    const me = hasMine ? await User.findById(currentUserId).select('name profileImage').lean() : null;
 
     const formattedConfessions = confessions.map(confession => {
       // Hide user identity of OTHER users' comments
       const sanitizedComments = (confession.comments || []).filter((c) => commentVisible(c, currentUserId)).map(comment => {
-        const commentUserId = comment.user?._id?.toString();
+        const commentUserId = comment.user ? String(comment.user._id || comment.user) : undefined;
         const isMyComment = !!currentUserId && commentUserId === currentUserId;
 
         return {
@@ -1969,10 +1974,11 @@ router.get('/confessions/feed', auth, async (req, res) => {
           text: comment.text,
           parentComment: comment.parentComment || null,
           createdAt: comment.createdAt,
-          user: isMyComment && comment.user ? {
-            _id: comment.user._id,
-            name: comment.user.name,
-            profileImage: comment.user.profileImage,
+          // (the same shape as before: my own comment with my name and picture; a deleted account's comment: null)
+          user: isMyComment && me ? {
+            _id: me._id,
+            name: me.name,
+            profileImage: me.profileImage,
           } : null,
           isMyComment,
           // my own held comment: "under review" (plan P4-1)

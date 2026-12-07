@@ -31,7 +31,7 @@ const authMiddleware = require('../middleware/auth.middleware');
 //     const updatedUser = await User.findByIdAndUpdate(
 //       targetId,
 //       { profileImage: req.file.path }, // Cloudinary URL
-//       { new: true, runValidators: true }
+//       { returnDocument: 'after', runValidators: true }
 //     ).select("-password").populate("university");
 
 //     if (!updatedUser) {
@@ -67,7 +67,7 @@ router.post("/update-profile", authMiddleware, async (req, res) => {
     const updatedUser = await User.findByIdAndUpdate(
       userId,
       { $set: changes },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     ).select('profileImage');
     if (!updatedUser) return res.status(404).json({ error: 'User not found' });
     await syncProfessionalIdentity(userId, updatedUser, changes);

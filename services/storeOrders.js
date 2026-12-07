@@ -190,7 +190,7 @@ async function countCodes(brandId, order, { platform = "woocommerce", connId = n
     const marked = await PromoCode.findOneAndUpdate(
       { _id: promo._id, status: "active" },
       { $set: { status: "used", usedAt: new Date(), usedBy: promo.student || null, redeemedVia: "webhook", externalOrderId: orderId, externalAmount: billAmount }, $unset: { storeClaim: "" }, $inc: { usedCount: 1 } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!marked) continue;
     if (promo.offer) {
@@ -239,7 +239,7 @@ async function record(conn, order, { test = false, now = new Date() } = {}) {
     const event = await StoreOrderEvent.findOneAndUpdate(
       { connection: conn._id, externalOrderId: `test:${order.externalOrderId}` },
       { $setOnInsert: { brand: brandId, platform: conn.platform }, $set: { test: true, outcome: "test", codes, subtotal: order.subtotal, total: order.total, discountTotal: order.discountTotal, currency: order.currency, paymentStatus: order.paymentStatus, orderCreatedAt: order.createdAt, raw: trimmed(order) }, $inc: { updates: 1 } },
-      { upsert: true, new: true }
+      { upsert: true, returnDocument: 'after' }
     ).lean();
     return { outcome: "test", counted: 0, codes: [], wouldMatch: known.map((k) => ({ code: k.code, status: k.status })), duplicate: false, event };
   }
@@ -247,7 +247,7 @@ async function record(conn, order, { test = false, now = new Date() } = {}) {
   const event = await StoreOrderEvent.findOneAndUpdate(
     { connection: conn._id, externalOrderId: order.externalOrderId },
     { $setOnInsert: { brand: brandId, platform: conn.platform, test: false }, $set: { codes, subtotal: order.subtotal, total: order.total, discountTotal: order.discountTotal, currency: order.currency, paymentStatus: order.paymentStatus, orderCreatedAt: order.createdAt, raw: trimmed(order) }, $inc: { updates: 1 } },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   ).lean();
   if (event.countedAt) {
     // cancelled / refunded after it counted: the sale is reversed (kept, marked, out of revenue)
@@ -265,7 +265,7 @@ async function record(conn, order, { test = false, now = new Date() } = {}) {
     return { outcome, counted: 0, codes: [], claimed: held, duplicate: false, event: { ...event, outcome } };
   }
 
-  const claimed = await StoreOrderEvent.findOneAndUpdate({ _id: event._id, countedAt: null }, { $set: { countedAt: now } }, { new: true }).lean();
+  const claimed = await StoreOrderEvent.findOneAndUpdate({ _id: event._id, countedAt: null }, { $set: { countedAt: now } }, { returnDocument: 'after' }).lean();
   if (!claimed) return { outcome: event.outcome, counted: 0, codes: [], duplicate: true, event };
   let out;
   try {
@@ -285,7 +285,7 @@ async function record(conn, order, { test = false, now = new Date() } = {}) {
  * The code stays used (it was spent on that order). Once only (reversedAt). → { reversed, codes }
  */
 async function reverseOrder(conn, event, now = new Date()) {
-  const ev = await StoreOrderEvent.findOneAndUpdate({ _id: event._id, countedAt: { $ne: null }, reversedAt: null }, { $set: { reversedAt: now, outcome: "reversed" } }, { new: true }).lean();
+  const ev = await StoreOrderEvent.findOneAndUpdate({ _id: event._id, countedAt: { $ne: null }, reversedAt: null }, { $set: { reversedAt: now, outcome: "reversed" } }, { returnDocument: 'after' }).lean();
   if (!ev) return { reversed: false, codes: [] };
   const orderId = String(event.externalOrderId);
   const codes = [];

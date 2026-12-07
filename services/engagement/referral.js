@@ -171,7 +171,7 @@ async function creditReferral(refereeUserId) {
   await EngagementProfile.findOneAndUpdate(
     { user: referrerId },
     { $set: { verifiedReferralCount: verifiedCount } },
-    { upsert: true, new: true }
+    { upsert: true, returnDocument: 'after' }
   );
 
   // ── Re-evaluate referrer level + badges ──

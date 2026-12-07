@@ -334,7 +334,7 @@ router.post('/drops', async (req, res) => {
     if (campusErr) return res.status(400).json({ message: campusErr });
     const existing = await DailyDrop.findOne({ dayKey: payload.dayKey });
     if (existing) {
-      const updated = await DailyDrop.findOneAndUpdate({ dayKey: payload.dayKey }, { $set: payload }, { new: true });
+      const updated = await DailyDrop.findOneAndUpdate({ dayKey: payload.dayKey }, { $set: payload }, { returnDocument: 'after' });
       return res.json(updated);
     }
     const drop = await DailyDrop.create(payload);
@@ -349,7 +349,7 @@ router.put('/drops/:dayKey', async (req, res) => {
     const drop = await DailyDrop.findOneAndUpdate(
       { dayKey: req.params.dayKey },
       { $set: req.body },
-      { new: true, upsert: true }
+      { returnDocument: 'after', upsert: true }
     );
     res.json(drop);
   } catch (err) { res.status(500).json({ message: err.message }); }
@@ -360,7 +360,7 @@ router.post('/drops/:dayKey/publish-now', async (req, res) => {
     const drop = await DailyDrop.findOneAndUpdate(
       { dayKey: req.params.dayKey },
       { $set: { status: 'live', publishedAt: new Date(), pushedAt: new Date() } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!drop) return res.status(404).json({ message: 'drop not found' });
     try {
@@ -436,7 +436,7 @@ router.post('/rewards', async (req, res) => {
 
 router.put('/rewards/:id', async (req, res) => {
   try {
-    const reward = await Reward.findByIdAndUpdate(req.params.id, { $set: req.body }, { new: true });
+    const reward = await Reward.findByIdAndUpdate(req.params.id, { $set: req.body }, { returnDocument: 'after' });
     if (!reward) return res.status(404).json({ message: 'reward not found' });
     res.json(reward);
   } catch (err) { res.status(500).json({ message: err.message }); }
@@ -1020,7 +1020,7 @@ router.put('/rewards/:id', async (req, res) => {
     const reward = await Reward.findByIdAndUpdate(
       req.params.id,
       { $set: req.body },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     );
     if (!reward) return res.status(404).json({ message: 'reward not found' });
     res.json(reward);

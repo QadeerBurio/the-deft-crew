@@ -176,7 +176,7 @@ router.post('/brand/redemptions/:id/use', auth, requireBrand, async (req, res) =
     const used = await RewardRedemption.findOneAndUpdate(
       { _id: redemption._id, status: 'active' },
       { $set: { status: 'used', usedAt: new Date(), usedBy: req.userId } }, // usedBy: audit trail
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!used) {
       return res.status(400).json({ message: 'already used', status: 'used' });
@@ -332,7 +332,29 @@ router.get('/me', auth, async (req, res) => {
 
     const userIdObj = new mongoose.Types.ObjectId(req.userId);
 
-    const profile = await EngagementProfile.findOne({ user: req.userId }).lean();
+    // fix/meta-health (speed): the four reads don't depend on each other: one round trip to the database instead of
+    // four in a row (the ledger total keeps its own fallback to the profile below)
+    const [profile, earnedBadges, userDoc, ledgerAgg] = await Promise.all([
+      EngagementProfile.findOne({ user: req.userId }).lean(),
+      UserBadge.countDocuments({ user: req.userId }),
+      User.findById(req.userId).select('referralCount referralCode').lean(),
+      // One pass over my positive ledger rows (was three aggregates every 60 s poll):
+      // total, and the part whose reason starts with "referral". Activity = the rest.
+      PointsLedger.aggregate([
+        { $match: { user: userIdObj, delta: { $gt: 0 } } },
+        {
+          $group: {
+            _id: null,
+            total: { $sum: '$delta' },
+            referral: {
+              $sum: {
+                $cond: [{ $eq: [{ $substrCP: [{ $ifNull: ['$reason', ''] }, 0, 8] }, 'referral'] }, '$delta', 0],
+              },
+            },
+          },
+        },
+      ]).then(([agg] = []) => ({ agg }), (e) => ({ error: e })),
+    ]);
     const today = dayKey();
     const flags = cfg.flags(cfg.STAGE);
     const sortedCount = profile?.sortedCount || 0;
@@ -358,11 +380,6 @@ router.get('/me', auth, async (req, res) => {
 
     const next = missions.nextCard(profile);
     const streakHealth = streakSvc.healthOf(profile?.streak, today);
-    const earnedBadges = await UserBadge.countDocuments({ user: req.userId });
-
-    const userDoc = await User.findById(req.userId)
-      .select('referralCount referralCode')
-      .lean();
     const referralCount = userDoc?.referralCount || 0;
     const referralCode = userDoc?.referralCode || '';
 
@@ -374,23 +391,8 @@ router.get('/me', auth, async (req, res) => {
     let lifetimeActivity = 0;
 
     try {
-      // One pass over my positive ledger rows (was three aggregates every 60 s poll):
-      // total, and the part whose reason starts with "referral". Activity = the rest.
-      const [agg] = await PointsLedger.aggregate([
-        { $match: { user: userIdObj, delta: { $gt: 0 } } },
-        {
-          $group: {
-            _id: null,
-            total: { $sum: '$delta' },
-            referral: {
-              $sum: {
-                $cond: [{ $eq: [{ $substrCP: [{ $ifNull: ['$reason', ''] }, 0, 8] }, 'referral'] }, '$delta', 0],
-              },
-            },
-          },
-        },
-      ]);
-
+      if (ledgerAgg.error) throw ledgerAgg.error;
+      const agg = ledgerAgg.agg;
       lifetime = agg?.total || 0;
       lifetimeReferral = agg?.referral || 0;
       lifetimeActivity = lifetime - lifetimeReferral;
@@ -928,7 +930,7 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
       const updated = await Reward.findOneAndUpdate(
         { _id: reward._id, stock: { $gte: 1 } },
         { $inc: { stock: -1 } },
-        { new: true }
+        { returnDocument: 'after' }
       );
       if (!updated) {
         return res.status(409).json({ message: 'out of stock' });
