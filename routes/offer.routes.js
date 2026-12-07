@@ -374,7 +374,7 @@ router.post('/redeem-payment', auth, async (req, res) => {
         updated = await Offer.findByIdAndUpdate(
           offer._id,
           { $push: { redemptions: { _id: redemptionId, student: userId, billAmount: bill, savedAmount: computedSaved, redeemedAt: new Date() } } },
-          { new: true }
+          { returnDocument: 'after' }
         );
       }
     } catch (err) {

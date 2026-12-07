@@ -21,7 +21,7 @@ async function takeSlot(key, limit, already, expiresAt) {
   } catch (err) {
     if (err?.code !== 11000) throw err; // another request created it at the same moment: fine
   }
-  const won = await RedemptionGuard.findOneAndUpdate({ key, count: { $lt: limit } }, { $inc: { count: 1 } }, { new: true });
+  const won = await RedemptionGuard.findOneAndUpdate({ key, count: { $lt: limit } }, { $inc: { count: 1 } }, { returnDocument: 'after' });
   return !!won;
 }
 

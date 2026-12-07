@@ -191,7 +191,7 @@ router.post("/generate", auth, async (req, res) => {
         if (!busy) {
           const offerPct = Number(offer.discountPercentage) || 0;
           const pct = ready.combine === "replace" ? Math.max(offerPct, Number(ready.value)) : Math.min(100, offerPct + Number(ready.value));
-          const reserved = await LoyaltyReward.findOneAndUpdate({ _id: ready.id, status: "available" }, { $set: { promoCodeId: newPromoCode._id, reservedOfferPct: offerPct } }, { new: true }).lean();
+          const reserved = await LoyaltyReward.findOneAndUpdate({ _id: ready.id, status: "available" }, { $set: { promoCodeId: newPromoCode._id, reservedOfferPct: offerPct } }, { returnDocument: 'after' }).lean();
           if (reserved) {
             newPromoCode.discountPercentage = pct;
             await PromoCode.updateOne({ _id: newPromoCode._id }, { $set: { discountPercentage: pct } });
@@ -427,7 +427,7 @@ router.post("/verify", auth, async (req, res) => {
     const won = await PromoCode.findOneAndUpdate(
       { _id: promoCodeDoc._id, status: "active" },
       { $set: { status: "used", usedAt: new Date(), usedBy: studentId }, $inc: { usedCount: 1 } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!won) {
       return res.status(409).json({ success: false, message: "This promo code has already been used" });
@@ -1078,7 +1078,7 @@ router.post("/confirm-redemption", auth, async (req, res) => {
     const won = await PromoCode.findOneAndUpdate(
       { _id: promoCodeDoc._id, status: "active" },
       { $set: { status: "used", usedAt: new Date(), usedBy: studentId, externalAmount: Number(billAmount) }, $inc: { usedCount: 1 } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!won) {
       return res.status(409).json({ success: false, message: "This promo code has already been used", status: "used" });

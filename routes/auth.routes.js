@@ -365,7 +365,7 @@ if (referrer) {
   const updatedReferrer = await User.findByIdAndUpdate(
     referrer._id,
     { $inc: { referralCount: 1 } },
-    { new: true }
+    { returnDocument: 'after' }
   );
 
   // 7b. Auto-unlock TDC card at 10 raw signups
@@ -1022,7 +1022,7 @@ router.post("/approve-user/:id", authMiddleware, async (req, res) => {
     // verifiedAt (feat/app-growth): only the first time; re-approving an already verified account keeps its date
     const before = await User.findById(req.params.id).select("status verifiedAt").lean();
     const set = { status: "Verified", ...(before && !before.verifiedAt && before.status !== "Verified" ? { verifiedAt: new Date() } : {}) };
-    const user = await User.findByIdAndUpdate(req.params.id, set, { new: true });
+    const user = await User.findByIdAndUpdate(req.params.id, set, { returnDocument: 'after' });
     res.json({ message: "User Verified", user });
   } catch (err) {
     res.status(500).json({ error: err.message });
@@ -1040,7 +1040,7 @@ router.patch("/verify-user/:targetUserId", authMiddleware, async (req, res) => {
     const updatedUser = await User.findByIdAndUpdate(
       req.params.targetUserId,
       { isVerified: true },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     await Notification.create({
@@ -1322,7 +1322,7 @@ router.put("/update/:id", authMiddleware, async (req, res) => {
     const updatedUser = await User.findByIdAndUpdate(
       id,
       { $set: updateData },
-      { new: true, runValidators: true }
+      { returnDocument: 'after', runValidators: true }
     ).populate('university');
 
     if (!updatedUser) {

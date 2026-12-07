@@ -41,7 +41,7 @@ async function publishPending(employerId, now = new Date()) {
     const done = await Job.findOneAndUpdate(
       { _id: j._id, pendingVerification: true },
       { $set: { pendingVerification: false, active: true, publishedAt: now, applicationDeadline: deadline, updatedAt: now } },
-      { new: true }
+      { returnDocument: 'after' }
     ).lean();
     if (!done) continue;
     published += 1;
@@ -60,7 +60,7 @@ async function closeExpired(now = new Date()) {
   let closed = 0;
   for (const j of due) {
     const reason = j.applicationDeadline && new Date(j.applicationDeadline) < now ? "deadline" : "batch_expired";
-    const done = await Job.findOneAndUpdate({ _id: j._id, active: true }, { $set: { active: false, closedAt: now, closedReason: reason, updatedAt: now } }, { new: true }).lean();
+    const done = await Job.findOneAndUpdate({ _id: j._id, active: true }, { $set: { active: false, closedAt: now, closedReason: reason, updatedAt: now } }, { returnDocument: 'after' }).lean();
     if (!done) continue; // closed or switched off meanwhile
     closed += 1;
     if (done.postedBy && reason === "deadline") {

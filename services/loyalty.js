@@ -279,7 +279,7 @@ async function useReward({ rewardId, brandId, actor, billAmount = null, useKey =
       const u = await LoyaltyReward.findOneAndUpdate(
         { _id: r._id, status: "available" },
         { $set: { status: "used", usedAt: now, usedBy: isId(actor) ? actor : null, useKey: key || `use:${r._id}`, billAmount: bill, savedAmount: saved } },
-        { new: true, session }
+        { returnDocument: 'after', session }
       ).lean();
       if (!u) throw new LoyaltyError(409, "ALREADY_USED", "This reward was already used");
       return u;
@@ -341,7 +341,7 @@ async function redeemWithReward(plan, { offerId, redemption, actor }) {
       const u = await LoyaltyReward.findOneAndUpdate(
         { _id: plan.reward._id, status: "available" },
         { $set: { status: "used", usedAt: new Date(), usedBy: isId(actor) ? actor : null, useKey: `redemption:${redemption._id}`, redemptionId: redemption._id, billAmount: bd.bill, savedAmount: bd.rewardDiscount, offerDiscount: bd.offerDiscount, totalDiscount: bd.totalDiscount, combine: bd.combine } },
-        { new: true, session }
+        { returnDocument: 'after', session }
       ).lean();
       if (!u) throw new LoyaltyError(409, "ALREADY_USED", "This reward was already used");
       took = u;
@@ -390,7 +390,7 @@ async function useCarriedReward({ promoCodeId, redemptionId, bill, saved }) {
     const u = await LoyaltyReward.findOneAndUpdate(
       { _id: r._id, status: "available" },
       { $set: { status: "used", usedAt: new Date(), useKey: `redemption:${redemptionId}`, redemptionId, billAmount: b, savedAmount: breakdown.rewardDiscount, offerDiscount: offerPart, totalDiscount: total, combine: breakdown.combine } },
-      { new: true }
+      { returnDocument: 'after' }
     ).lean();
     if (!u) return null;
     await Offer.updateOne({ "redemptions._id": redemptionId }, { $set: { "redemptions.$.loyaltyRewardId": u._id } });
@@ -789,7 +789,7 @@ async function updateProgram(program, body = {}, actor, isAdmin, opts = {}) {
       $inc: { version: 1 },
       $push: { history: { $each: [{ version: program.version, ...before, changedAt: new Date(), changedBy: actor }], $slice: -20 } },
     },
-    { new: true, session: opts.session || null }
+    { returnDocument: 'after', session: opts.session || null }
   ).lean();
   if (!updated) throw new LoyaltyError(409, "VERSION_CONFLICT", "The program changed meanwhile; reload it");
   await recordSafe("loyalty.program.updated", `${program._id}:v${updated.version}`, {
@@ -818,7 +818,7 @@ async function restartProgram(program, body = {}, actor, isAdmin, opts = {}) {
           $inc: { version: 1 },
           $push: { history: { $each: [{ version: program.version, ...before, changedAt: now, changedBy: actor, restarted: true }], $slice: -20 } },
         },
-        { new: true, session }
+        { returnDocument: 'after', session }
       ).lean();
       if (!updated) throw new LoyaltyError(409, "VERSION_CONFLICT", "The program changed meanwhile; reload it");
       await LoyaltyProgramRestart.create([{

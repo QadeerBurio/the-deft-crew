@@ -217,7 +217,7 @@ router.post('/partners', async (req, res) => {
           'partner.addedBy': req.userId,
         },
       },
-      { upsert: true, new: true, setDefaultsOnInsert: true }
+      { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true }
     );
 
     res.json({ ok: true, user: { _id: user._id, name: user.name, email: user.email } });
@@ -298,7 +298,7 @@ router.post('/posts/:postId/review', async (req, res) => {
           reviewedAt: new Date(),
         },
       },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     if (!post) return res.status(404).json({ message: 'post not found' });
@@ -341,7 +341,7 @@ router.post('/partners/applications/:appId/review', async (req, res) => {
     const app = await PartnerApplication.findByIdAndUpdate(
       req.params.appId,
       { $set: set },
-      { new: true }
+      { returnDocument: 'after' }
     );
 
     if (!app) return res.status(404).json({ message: 'application not found' });
@@ -440,7 +440,7 @@ router.put('/campaigns/:id', async (req, res) => {
     const c = await Campaign.findByIdAndUpdate(
       req.params.id,
       { $set: req.body },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!c) return res.status(404).json({ message: 'campaign not found' });
     res.json(c);
@@ -454,7 +454,7 @@ router.post('/campaigns/:id/end', async (req, res) => {
     const c = await Campaign.findByIdAndUpdate(
       req.params.id,
       { $set: { status: 'ended', endedAt: new Date() } },
-      { new: true }
+      { returnDocument: 'after' }
     );
     if (!c) return res.status(404).json({ message: 'campaign not found' });
     res.json(c);

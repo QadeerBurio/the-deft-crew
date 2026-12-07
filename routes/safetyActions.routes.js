@@ -60,7 +60,7 @@ router.post("/action/:token", actionLimit, async (req, res) => {
     const { a, error } = await findLink(req.params.token);
     if (error) return res.status(410).type("html").send(page("safety link", `<p>${esc(error)}</p>`));
     // one use: claim it first (a second click at the same moment finds it used)
-    const claimed = await SafetyAction.findOneAndUpdate({ _id: a._id, usedAt: null }, { $set: { usedAt: new Date() } }, { new: true }).lean();
+    const claimed = await SafetyAction.findOneAndUpdate({ _id: a._id, usedAt: null }, { $set: { usedAt: new Date() } }, { returnDocument: 'after' }).lean();
     if (!claimed) return res.status(410).type("html").send(page("safety link", "<p>this link was already used.</p>"));
     const u = await User.findById(a.user).select("email phone role accountStatus").lean();
     if (!u) return res.status(404).type("html").send(page("safety link", "<p>this account no longer exists.</p>"));

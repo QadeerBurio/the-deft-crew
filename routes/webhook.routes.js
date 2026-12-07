@@ -120,7 +120,7 @@ router.post("/confirm", confirmLimit, async (req, res) => {
         const marked = await PromoCode.findOneAndUpdate(
             { _id: promoCodeDoc._id, status: "active" },
             { $set: { status: "used", usedAt: new Date(), redeemedVia: "webhook", externalOrderId: orderId, externalAmount: billAmount }, $inc: { usedCount: 1 } },
-            { new: true }
+            { returnDocument: 'after' }
         );
         if (!marked) return res.json({ success: true, alreadyUsed: true, message: "Promo code already confirmed" });
 
