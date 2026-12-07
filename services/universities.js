@@ -157,11 +157,16 @@ async function unmatched() {
   const rows = await University.find(UNMATCHED).select("name city").lean();
   if (!rows.length) return [];
   const [counts, list] = await Promise.all([countsFor(rows.map((r) => r._id)), approved()]);
+  const { matchUniversity } = require("./events/audience");
+  const byId = new Map(list.map((u) => [String(u._id), u]));
   const out = rows.map((r) => {
-    const s = matcher.suggest(r.name, list, { city: r.city, view });
-    return { id: String(r._id), name: r.name, city: r.city || "", students: counts.get(String(r._id)) || 0, suggestion: s.match, confidence: s.confidence, score: s.score, reason: s.reason, alternatives: s.alternatives };
+    const exact = matchUniversity({ universityName: r.name }, () => null, list).id;
+    const s = exact
+      ? { match: view(byId.get(exact)), confidence: "high", score: 1, reason: "Exact directory name or alias", alternatives: [] }
+      : matcher.suggest(r.name, list, { city: r.city, view });
+    return { id: String(r._id), name: r.name, city: r.city || "", students: counts.get(String(r._id)) || 0, suggestion: s.match, exact: !!exact, confidence: s.confidence, score: s.score, reason: s.reason, alternatives: s.alternatives };
   });
-  return out.sort((a, b) => CONFIDENCE_ORDER[a.confidence] - CONFIDENCE_ORDER[b.confidence] || b.students - a.students || a.name.localeCompare(b.name));
+  return out.sort((a, b) => CONFIDENCE_ORDER[a.confidence] - CONFIDENCE_ORDER[b.confidence] || Number(b.exact) - Number(a.exact) || b.students - a.students || a.name.localeCompare(b.name));
 }
 
 // midnight in Pakistan (UTC+5, no daylight saving) as a Date
