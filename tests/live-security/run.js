@@ -485,7 +485,7 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
   const multi = {
     title: "Three-brand minimum-spend reward", active: true, claimMode: "free", costPoints: 0, stock: 4,
     brands: [ids.A, ids.B, thirdBrand].map(String),
-    benefit: { kind: "percent", value: 20, minBillAmount: 1000 },
+    benefit: { kind: "percent", value: 20, minBillAmount: 1000, maxDiscountAmount: 500 },
   };
   const limited = await call("POST", `${rewardAdmin}/rewards`, { tok: T.admin, body: multi });
   const badCap = await call("POST", `${rewardAdmin}/rewards`, {
@@ -506,7 +506,7 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
     limitedLookups.slice(0, 3).every(out => out.status === 200 && out.json.valid &&
       out.json.redemption.reward.benefit.minBillAmount === 1000) && limitedLookups[3].status === 403, statuses(limitedLookups));
   await call("PUT", `${rewardAdmin}/rewards/${limitedId}`, {
-    tok: T.admin, body: { brands: [], benefit: { ...multi.benefit, minBillAmount: 4000 } },
+    tok: T.admin, body: { brands: [], benefit: { ...multi.benefit, minBillAmount: 4000, maxDiscountAmount: 900 } },
   });
   const outsideHistory = await call("GET", "/api/engagement/brand/redemptions", { tok: excludedToken });
   check("changing the offer to all brands cannot expose the earlier restricted code in history",
@@ -519,9 +519,9 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
   const useLimited = await call("POST", `/api/engagement/brand/redemptions/${limitedClaim.json.redemption._id}/use`, {
     tok: T.B, body: { billAmount: 4000 },
   });
-  check("20% with a PKR 1,000 minimum saves PKR 800 on a PKR 4,000 bill, even after editing the reward",
-    useLimited.status === 200 && useLimited.json.redemption.bill.discountAmount === 800 &&
-    useLimited.json.redemption.bill.amountDue === 3200, useLimited.text);
+  check("20% with a PKR 1,000 minimum caps savings at PKR 500 on a PKR 4,000 bill, even after editing the reward",
+    useLimited.status === 200 && useLimited.json.redemption.bill.discountAmount === 500 &&
+    useLimited.json.redemption.bill.amountDue === 3500, useLimited.text);
   const useAgain = await call("POST", `/api/engagement/brand/redemptions/${limitedClaim.json.redemption._id}/use`, {
     tok: T.A, body: { billAmount: 4000 },
   });

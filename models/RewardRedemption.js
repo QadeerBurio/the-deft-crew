@@ -33,7 +33,7 @@ const redemptionSchema = new mongoose.Schema(
 
     snapshot: {
       title: String,
-      benefit: { kind: String, value: Number, item: String, minBillAmount: Number, maxBillAmount: Number },
+      benefit: { kind: String, value: Number, item: String, minBillAmount: Number, maxDiscountAmount: Number, maxBillAmount: Number },
       description: String,
       kind: String,
       brand: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

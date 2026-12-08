@@ -410,15 +410,15 @@ const redemptionsOf = (offerKey, who) => (offerDoc(ids[offerKey]).redemptions ||
     rewardsOf("E", "S3").find(item => same(item._id, waitingStamp?._id))?.status === "available", paid.text);
 
   const { quoteCheckout } = reqS("./services/engagement/offerCheckout");
-  const minReward = [{ id: String(rewardId), title: "Minimum spend", benefit: { kind: "percent", value: 40, minBillAmount: 1000 } }];
+  const minReward = [{ id: String(rewardId), title: "Minimum spend", benefit: { kind: "percent", value: 40, minBillAmount: 1000, maxDiscountAmount: 500 } }];
   const quoteMinimum = bill => quoteCheckout({ offer: { brand: ids.E, discountPercentage: 10 }, studentId: ids.S3,
     quote: { applies: false }, bill, pointsRewards: minReward });
   const below = await quoteMinimum(999.99);
   const exact = await quoteMinimum(1000);
   const above = await quoteMinimum(4000);
-  check("QR checkout skips the reward below the minimum and discounts the full bill at or above it",
+  check("QR checkout skips the reward below the minimum and caps the savings above the qualifying minimum",
     below.source === "offer" && exact.breakdown.totalDiscount === 400 &&
-    above.source === "points" && above.breakdown.totalDiscount === 1600);
+    above.source === "points" && above.breakdown.totalDiscount === 500);
   const tie = await quoteCheckout({
     offer: { brand: ids.E, discountPercentage: 10 }, studentId: ids.S3, quote: { applies: false }, bill: 1000,
   });

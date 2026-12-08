@@ -19,7 +19,7 @@ function notificationId(rewardId, studentId) {
 async function deliver(reward, student, id) {
   const rewardId = String(reward._id);
   const benefit = reward.benefit;
-  const details = benefit?.kind === 'percent' ? `${benefit.value}% off${benefit.minBillAmount != null ? ` on bills of PKR ${benefit.minBillAmount} or more` : ''}${benefit.maxBillAmount != null ? ` on the first PKR ${benefit.maxBillAmount}` : ''}`
+  const details = benefit?.kind === 'percent' ? `${benefit.value}% off${benefit.maxDiscountAmount != null ? `, up to PKR ${benefit.maxDiscountAmount.toLocaleString('en-PK')} off` : ''}${benefit.minBillAmount != null ? ` on bills of PKR ${benefit.minBillAmount} or more` : ''}${benefit.maxBillAmount != null ? ` on the first PKR ${benefit.maxBillAmount}` : ''}`
     : benefit?.kind === 'amount' ? `PKR ${benefit.value} off`
       : benefit?.kind === 'item' ? `Free item: ${benefit.item}` : '';
   const cost = reward.claimMode === 'free' ? 'Free to claim' : `${reward.costPoints} Crew Points`;

@@ -11,6 +11,7 @@ const benefitSchema = new mongoose.Schema({
   kind: { type: String, enum: ['percent', 'amount', 'item'], required: true },
   value: Number,
   minBillAmount: Number,
+  maxDiscountAmount: Number,
   maxBillAmount: Number,
   item: String,
 }, { _id: false });

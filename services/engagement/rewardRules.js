@@ -97,11 +97,15 @@ function validateBenefit(raw) {
     if (minimum != null && (raw.kind !== 'percent' || !Number.isSafeInteger(minimum) || minimum < 1 || minimum > 1_000_000 || raw.maxBillAmount != null)) {
       throw new TypeError('Enter a minimum bill amount from PKR 1 to 1,000,000 for a percentage reward.');
     }
+    const maxDiscount = raw.maxDiscountAmount;
+    if (maxDiscount != null && (raw.kind !== 'percent' || !Number.isSafeInteger(maxDiscount) || maxDiscount < 1 || maxDiscount > 1_000_000)) {
+      throw new TypeError('Enter a maximum discount from PKR 1 to 1,000,000 for a percentage reward.');
+    }
     const cap = raw.maxBillAmount;
     if (cap != null && (raw.kind !== 'percent' || !Number.isSafeInteger(cap) || cap < 1 || cap > 1_000_000)) {
       throw new TypeError('The percentage bill limit must be a whole PKR amount from 1 to 1,000,000.');
     }
-    return { kind: raw.kind, value: raw.value, ...(minimum != null ? { minBillAmount: minimum } : {}), ...(cap != null ? { maxBillAmount: cap } : {}) };
+    return { kind: raw.kind, value: raw.value, ...(minimum != null ? { minBillAmount: minimum } : {}), ...(maxDiscount != null ? { maxDiscountAmount: maxDiscount } : {}), ...(cap != null ? { maxBillAmount: cap } : {}) };
   }
   throw new TypeError('Enter a percentage from 1 to 100, a positive PKR amount, or an item name.');
 }
@@ -119,7 +123,9 @@ function billDiscount(benefit, amount) {
   if (billBelowMinimum(benefit, amount)) return null;
   const eligiblePaisa = benefit.kind === 'percent' && benefit.maxBillAmount != null
     ? Math.min(paisa, benefit.maxBillAmount * 100) : paisa;
-  const discount = benefit.kind === 'percent' ? Math.round(eligiblePaisa * benefit.value / 100) : Math.min(paisa, benefit.value * 100);
+  const discount = benefit.kind === 'percent'
+    ? Math.min(Math.round(eligiblePaisa * benefit.value / 100), (benefit.maxDiscountAmount ?? Infinity) * 100)
+    : Math.min(paisa, benefit.value * 100);
   return { billAmount: paisa / 100, discountAmount: discount / 100, amountDue: (paisa - discount) / 100 };
 }
 
