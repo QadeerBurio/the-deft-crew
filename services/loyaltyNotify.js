@@ -38,7 +38,7 @@ function messageFor(row, progress, brandName, thisVisitPct = null) {
     // reward mode: stamps toward a reward ("unlocked" when this visit earned it; the notice kinds are unchanged)
     if (!(row.visitsDelta > 0)) return null;
     // the app shows a celebration once per reward (data.event / data.rewardId)
-    if (progress.justEarned && progress.available) return { kind: "tier_unlocked", title: `Reward unlocked at ${brandName}`, body: `${rewardPhrase(progress.available)}. Show your QR on your next visit.`, data: { event: "reward_unlocked", rewardId: progress.available.id, rewardLabel: progress.available.label, rewardKind: progress.available.kind } };
+    if (progress.justEarned && progress.available) return { kind: "tier_unlocked", title: `Reward unlocked at ${brandName}`, body: `${rewardPhrase(progress.available)}. Show your QR on your next visit.`, data: { event: "reward_unlocked", rewardId: progress.available.id, rewardLabel: progress.available.label, rewardKind: progress.available.kind, rewardItem: progress.available.item } };
     if (progress.available) return { kind: "visit", title: `Visit counted at ${brandName}`, body: `Your reward (${progress.available.label}) is waiting. Use it on your next visit.` };
     const label = progress.reward?.label || "your reward";
     return { kind: "visit", title: `Visit ${progress.stamps} of ${progress.needed} at ${brandName}`, body: progress.limitReached ? `You've reached this program's reward limit${progress.limitReached === "monthly-limit" ? " for this month" : ""}.` : `${plural(progress.visitsToReward, "more visit")} to ${label}.` };
@@ -47,7 +47,7 @@ function messageFor(row, progress, brandName, thisVisitPct = null) {
     if (!(row.visitsDelta > 0)) return null;
     const next = progress?.currentTier; // what the next visit gets
     if (next && thisVisitPct != null && Number(next.discountPct) > Number(thisVisitPct)) {
-      return { kind: "tier_unlocked", title: `You've unlocked ${next.discountPct}% at ${brandName}`, body: `Visit ${row.visitNumber} done. Your next visit at ${brandName} gets ${next.discountPct}% off.` };
+      return { kind: "tier_unlocked", title: `You've unlocked ${next.discountPct}% at ${brandName}`, body: `Visit ${row.visitNumber} done. Your next visit at ${brandName} gets ${next.discountPct}% off.`, data: { event: "loyalty_tier_unlocked", rewardLabel: `${next.discountPct}% off` } };
     }
     const more = progress?.visitsBeforeNextTier;
     const body = progress?.nextTier && more != null
@@ -79,9 +79,10 @@ async function notifyRow(row, progress, { thisVisitPct = null, gateway = null } 
       if (err?.code === 11000) return { skipped: "already notified" };
       throw err;
     }
-    const data = { type: "loyalty", screen: "OfferScreen", params: { brand: ref }, brandId: String(row.brand), ledgerRow: String(row._id), brandName: name, ...(msg.data || {}) };
+    const data = { type: "loyalty", recipientId: String(row.student), screen: "OfferScreen", params: { brand: ref }, brandId: String(row.brand), ledgerRow: String(row._id), brandName: name, ...(msg.data || {}) };
     // in-app first (kept even when the push can't go out); its own push is off: the push is sent below
-    await Notification.create({ recipient: row.student, title: msg.title, description: msg.body, type: "Offer", metadata: { ...data, skipPush: true, loyaltyNoticeId: String(notice._id) } });
+    const notification = await Notification.create({ recipient: row.student, title: msg.title, description: msg.body, type: "Offer", metadata: { ...data, skipPush: true, loyaltyNoticeId: String(notice._id) } });
+    if (notification?._id) data.notificationId = String(notification._id);
     let push;
     if (!(await loyaltyPushOn(row.student))) push = "pref_off";
     else {
@@ -114,8 +115,9 @@ async function notifyRewardUsed(reward, breakdown, { gateway = null, breakdownTe
     const saved = Number(breakdown?.totalDiscount) || 0;
     const title = `Reward used at ${name}`;
     const body = `${reward.kind === "item" ? `Enjoy your ${reward.item || reward.label}. ` : ""}You saved PKR ${saved.toLocaleString("en-PK")}${breakdownText ? `: ${breakdownText}` : ""}.`;
-    const data = { type: "loyalty", event: "reward_used", screen: "OfferScreen", params: { brand: ref }, brandId: String(reward.brand), brandName: name, rewardId: String(reward._id), rewardLabel: reward.label, savedAmount: saved, breakdown: breakdown || null };
-    await Notification.create({ recipient: reward.student, title, description: body, type: "Offer", metadata: { ...data, skipPush: true } });
+    const data = { type: "loyalty", event: "reward_used", recipientId: String(reward.student), screen: "OfferScreen", params: { brand: ref }, brandId: String(reward.brand), brandName: name, rewardId: String(reward._id), rewardLabel: reward.label, savedAmount: saved, breakdown: breakdown || null };
+    const notification = await Notification.create({ recipient: reward.student, title, description: body, type: "Offer", metadata: { ...data, skipPush: true } });
+    if (notification?._id) data.notificationId = String(notification._id);
     let push = "pref_off";
     if (await loyaltyPushOn(reward.student)) {
       try {

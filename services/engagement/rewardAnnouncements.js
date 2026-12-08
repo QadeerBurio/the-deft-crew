@@ -16,7 +16,7 @@ function notificationId(rewardId, studentId) {
   return new Types.ObjectId(hex);
 }
 
-async function deliver(reward, student, id, targeted) {
+async function deliver(reward, student, id) {
   const rewardId = String(reward._id);
   const benefit = reward.benefit;
   const details = benefit?.kind === 'percent' ? `${benefit.value}% off${benefit.maxBillAmount != null ? ` on the first PKR ${benefit.maxBillAmount}` : ''}`
@@ -34,9 +34,9 @@ async function deliver(reward, student, id, targeted) {
       icon: 'gift',
       mood: 'excited',
       metadata: {
-        event: 'reward_available', pushType: 'reward_available', route: 'Rewards', params: { rewardId },
+        event: 'reward_available', pushType: 'reward_available', route: 'Rewards', params: { rewardId }, claimMode: reward.claimMode,
         ...(reward.image ? { rewardImage: reward.image.slice(0, 512) } : {}),
-        ...(targeted ? { recipientId: String(student._id) } : {}),
+        recipientId: String(student._id),
       },
     });
   } catch (err) {
@@ -64,8 +64,6 @@ async function processBatch() {
     return true;
   }
 
-  const audience = audienceOf(job);
-  const targeted = Object.values(audience).some(list => list.length);
   const students = await User.find(audienceQuery(job, job.afterStudent)).select('_id').sort({ _id: 1 }).limit(BATCH_SIZE).lean();
   const targets = students.map(student => ({ student, id: notificationId(reward._id, student._id) }));
   const saved = targets.length
@@ -74,7 +72,7 @@ async function processBatch() {
   const savedIds = new Set(saved.map(note => String(note._id)));
   const results = await Promise.allSettled(targets
     .filter(target => !savedIds.has(String(target.id)))
-    .map(({ student, id }) => deliver(reward, student, id, targeted)));
+    .map(({ student, id }) => deliver(reward, student, id)));
   const failed = results.find(result => result.status === 'rejected');
   if (failed) throw failed.reason; // Lease expiry permits a retry with the same notification IDs.
 
