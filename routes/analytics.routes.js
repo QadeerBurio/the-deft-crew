@@ -37,6 +37,25 @@ const role = (r) => async (req, res, next) => {
   next();
 };
 
+const publicChat = require("../services/analytics/publicChat");
+const { rateLimit } = require("express-rate-limit");
+const { clientIp } = require("../services/loginGuard");
+const chatLimit = rateLimit({
+  windowMs: 60_000, limit: 60, standardHeaders: "draft-7", legacyHeaders: false,
+  keyGenerator: (req) => clientIp(req), validate: false,
+});
+router.post("/public-chat", chatLimit, handle(async (req, res) => {
+  const fields = publicChat.eventFields(req.body);
+  if (!fields) return fail(req, res, 400, "INVALID_CHAT_EVENT", "Invalid chatbot usage event.");
+  await publicChat.record(fields);
+  return res.status(204).end();
+}));
+router.get("/admin/public-chat", auth, role("admin"), limit, handle(async (req, res) => {
+  const access = require("../services/adminAccess");
+  if (!access.has(await access.callerOf(req), "analytics.view")) return fail(req, res, 403, "FORBIDDEN", "Analytics access is required.");
+  ok(req, res, await publicChat.report(req.query.preset));
+}));
+
 router.get("/admin/overview", auth, role("admin"), limit, handle(async (req, res) => ok(req, res, await analytics.adminOverview(req.query))));
 // the metrics and overview pages (one calculation: services/analytics/adminMetrics.js)
 router.get("/admin/metrics", auth, role("admin"), limit, handle(async (req, res) => ok(req, res, await require("../services/analytics/adminMetrics").adminMetrics(req.query))));

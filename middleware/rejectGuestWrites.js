@@ -29,6 +29,7 @@ const ALLOW = [
   // an invite link was opened (the invite page, from the visitor's browser; rate limited per address, a salted hash
   // stored, never the address): routes/invites.routes.js. Refused here until fix/referral-count, so no click was logged.
   ["POST", /^\/invites\/[A-Za-z0-9]{1,32}\/open\/?$/i],
+  ["POST", /^\/analytics\/public-chat\/?$/i],
   ["POST", /^\/engagement\/events\/?$/i],
   // fix/organizer-apply-guest: the Events portal sign-up (gettdc.pk/signup, portal type Events) creates the account
   // and the application signed out (5 a minute per address, routes/organizer.routes.js applyLimit); an invited
