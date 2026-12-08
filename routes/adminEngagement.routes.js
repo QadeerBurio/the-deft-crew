@@ -14,6 +14,8 @@ const PointsLedger = require('../models/PointsLedger');
 const PushLog = require('../models/PushLog');
 const User = require('../models/User');
 
+const rewardRules = require('../services/engagement/rewardRules');
+const University = require('../models/University');
 const rewardAnnouncements = require('../services/engagement/rewardAnnouncements');
 const pushGateway = require('../services/engagement/pushGateway');
 
@@ -955,20 +957,43 @@ router.get('/reward-students', async (req, res) => {
     const matches = [{ name: term }, { email: term }, { rollNo: term }];
     if (isObjectIdOrHexString(q)) matches.push({ _id: q });
     const students = await User.find({ role: 'student', $or: matches })
-      .select('_id name rollNo university').sort({ name: 1, _id: 1 }).limit(15).lean();
+      .select('_id name rollNo universityName').sort({ name: 1, _id: 1 }).limit(15).lean();
     return res.json(students);
   } catch (err) {
     return res.status(500).json({ message: 'Could not find students' });
   }
 });
 
+router.get('/reward-audience', async (req, res) => {
+  try {
+    const [universities, cities] = await Promise.all([
+      University.find({ status: 'approved' }).select('_id name city').sort({ name: 1 }).lean(),
+      User.distinct('city', { role: 'student' }),
+    ]);
+    res.json({ universities, cities: [...new Set(cities.map(rewardRules.cityKey).filter(Boolean))].sort() });
+  } catch (err) {
+    res.status(500).json({ message: 'Could not load reward audiences.' });
+  }
+});
+
+router.post('/reward-audience/preview', async (req, res) => {
+  try {
+    const audience = await rewardRules.validateAudience(req.body?.audience);
+    res.json({ count: await User.countDocuments(rewardRules.audienceQuery({ audience })) });
+  } catch (err) {
+    res.status(err instanceof TypeError ? 400 : 500).json({ message: err.message });
+  }
+});
+
 async function validateReward(req, res, next) {
-  const fields = ['title', 'description', 'image', 'costPoints', 'stock', 'perUserLimit', 'validDays', 'kind', 'active', 'brand', 'recipientStudent'];
+  const fields = ['title', 'description', 'image', 'costPoints', 'stock', 'perUserLimit', 'validDays', 'kind', 'active', 'brand', 'recipientStudent', 'audience', 'claimMode', 'benefit'];
   req.body = Object.fromEntries(fields.filter(field => Object.hasOwn(req.body || {}, field)).map(field => [field, req.body[field]]));
   const body = req.body;
-  if ((req.method === 'POST' || Object.hasOwn(body, 'costPoints')) &&
-      (!Number.isSafeInteger(body.costPoints) || body.costPoints < 1)) {
-    return res.status(400).json({ message: 'Points cost must be a positive whole number.' });
+  if (req.method === 'POST' || Object.hasOwn(body, 'costPoints') || Object.hasOwn(body, 'claimMode')) {
+    body.claimMode = body.claimMode ?? 'points';
+    if (!['points', 'free'].includes(body.claimMode) || !rewardRules.validCost(body)) {
+      return res.status(400).json({ message: 'Free rewards cost 0 points. Points rewards need a positive whole number.' });
+    }
   }
   for (const [field, min] of [['stock', 0], ['perUserLimit', 0], ['validDays', 1]]) {
     if (!Object.hasOwn(body, field) || (field === 'stock' && body[field] === null)) continue;
@@ -977,6 +1002,11 @@ async function validateReward(req, res, next) {
     }
   }
   try {
+    if (Object.hasOwn(body, 'audience')) {
+      body.audience = await rewardRules.validateAudience(body.audience);
+      body.recipientStudent = null;
+    }
+    if (Object.hasOwn(body, 'benefit')) body.benefit = rewardRules.validateBenefit(body.benefit);
     for (const [field, role] of [['brand', 'brand'], ['recipientStudent', 'student']]) {
       if (!Object.hasOwn(body, field) || body[field] === null) continue;
       if (!isObjectIdOrHexString(body[field]) || !await User.exists({ _id: body[field], role })) {
@@ -985,7 +1015,7 @@ async function validateReward(req, res, next) {
     }
     return next();
   } catch (err) {
-    return res.status(500).json({ message: 'Could not validate reward details' });
+    return res.status(err instanceof TypeError ? 400 : 500).json({ message: err instanceof TypeError ? err.message : 'Could not validate reward details' });
   }
 }
 
@@ -994,7 +1024,8 @@ router.get('/rewards', async (req, res) => {
   try {
     const rewards = await Reward.find({})
       .populate('brand', 'name brandName logo')
-      .populate({ path: 'recipientStudent', select: 'name rollNo university', transform: (doc, id) => doc || id })
+      .populate({ path: 'recipientStudent', select: 'name rollNo universityName', transform: (doc, id) => doc || id })
+      .populate({ path: 'audience.students', select: 'name rollNo universityName', transform: (doc, id) => doc || id })
       .sort({ createdAt: -1 })
       .lean();
 
@@ -1023,7 +1054,7 @@ router.post('/rewards', validateReward, async (req, res) => {
   try {
     const reward = await Reward.create({
       ...req.body,
-      announcement: { status: req.body.active === false ? 'draft' : 'queued', recipientStudent: req.body.recipientStudent || null },
+      announcement: { status: req.body.active === false ? 'draft' : 'queued', recipientStudent: req.body.recipientStudent || null, audience: req.body.audience },
     });
     if (reward.announcement.status === 'queued') rewardAnnouncements.kick();
     res.status(201).json(reward);
@@ -1044,7 +1075,7 @@ router.put('/rewards/:id', validateReward, async (req, res) => {
     if (reward.active && reward.announcement?.status === 'draft') {
       const queued = await Reward.findOneAndUpdate(
         { _id: reward._id, active: true, 'announcement.status': 'draft', recipientStudent: reward.recipientStudent ?? null },
-        { $set: { 'announcement.status': 'queued', 'announcement.recipientStudent': reward.recipientStudent ?? null } },
+        { $set: { 'announcement.status': 'queued', 'announcement.recipientStudent': reward.recipientStudent ?? null, 'announcement.audience': reward.audience || null } },
         { returnDocument: 'after' }
       );
       if (queued) {
@@ -1096,7 +1127,7 @@ router.post('/redemptions/:id/cancel', async (req, res) => {
     await redemption.save();
 
     const { award } = require('../services/engagement/points');
-    await award(
+    if (redemption.costPoints > 0) await award(
       redemption.user,
       redemption.costPoints,
       'reward_refund',
@@ -1131,6 +1162,8 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "POST /drops/:dayKey/publish-now": "drops.manage",
   "DELETE /drops/:dayKey": "drops.manage",
   "GET /drops/:dayKey/results": "drops.manage",
+  "GET /reward-audience": "rewards.manage",
+  "POST /reward-audience/preview": "rewards.manage",
   "GET /reward-students": "rewards.manage",
   "GET /rewards": "rewards.manage",
   "POST /rewards": "rewards.manage",

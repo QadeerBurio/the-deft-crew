@@ -5,6 +5,8 @@ const router = express.Router();
 const auth = require('../middleware/auth.middleware');
 const Reward = require('../models/Reward');
 const RewardRedemption = require('../models/RewardRedemption');
+const User = require('../models/User');
+const rewardRules = require('../services/engagement/rewardRules');
 const PointsLedger = require('../models/PointsLedger');
 const EngagementProfile = require('../models/EngagementProfile');
 const { spend, refund } = require('../services/engagement/points');
@@ -18,13 +20,15 @@ router.use(auth);
 router.get('/', async (req, res) => {
   try {
     if (req.userRole !== 'student') return res.status(403).json({ message: 'Student access required' });
-    const rewards = await Reward.find({ active: true, costPoints: { $gte: 1 }, $or: [{ recipientStudent: null }, { recipientStudent: req.userId }] })
+    const student = await User.findById(req.userId).select('_id city university').lean();
+    const rewards = await Reward.find({ active: true, ...rewardRules.catalogCost })
       .populate('brand', 'name brandName logo')
       .sort({ costPoints: 1 })
       .lean();
 
-    res.json(rewards.map(({ recipientStudent, announcement, ...reward }) => ({
-      ...reward, personal: Boolean(recipientStudent), stockLeft: reward.stock ?? null,
+    res.json(rewards.filter(reward => rewardRules.validCost(reward) && rewardRules.eligible(reward, student))
+      .map(({ recipientStudent, audience, announcement, ...reward }) => ({
+      ...reward, personal: rewardRules.audienceOf({ recipientStudent, audience }).students.length === 1, stockLeft: reward.stock ?? null,
     })));
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -82,15 +86,17 @@ router.post('/:id/redeem', async (req, res) => {
     const userId = req.userId;
     const rewardId = req.params.id;
 
-    const reward = await Reward.findById(rewardId);
-    if (!reward || !reward.active || !Number.isSafeInteger(reward.costPoints) || reward.costPoints < 1 ||
-        (reward.recipientStudent && String(reward.recipientStudent) !== String(userId))) {
+    const [reward, student] = await Promise.all([
+      Reward.findById(rewardId),
+      User.findById(userId).select('_id city university').lean(),
+    ]);
+    if (!reward || !reward.active || !rewardRules.validCost(reward) || !rewardRules.eligible(reward, student)) {
       return res.status(404).json({ message: 'reward not available' });
     }
 
     let profile = await EngagementProfile.findOne({ user: userId }).lean();
-    if (!profile) profile = (await EngagementProfile.create({ user: userId })).toObject();
-    if ((profile.points?.balance || 0) < reward.costPoints) {
+    if (!profile && reward.costPoints > 0) profile = (await EngagementProfile.create({ user: userId })).toObject();
+    if ((profile?.points?.balance || 0) < reward.costPoints) {
       return res.status(400).json({ message: 'not enough points' });
     }
 
@@ -129,7 +135,7 @@ router.post('/:id/redeem', async (req, res) => {
     // deduct points atomically (only if the balance still covers it)
     const idem = `reward_redeem:${randomUUID()}`;
     try {
-      await spend(userId, reward.costPoints, 'reward_redeemed', 'reward', String(reward._id), idem);
+      if (reward.costPoints > 0) await spend(userId, reward.costPoints, 'reward_redeemed', 'reward', String(reward._id), idem);
     } catch (e) {
       await release();
       if (e.code === 'INSUFFICIENT_POINTS') return res.status(400).json({ message: 'not enough points' });
@@ -158,10 +164,11 @@ router.post('/:id/redeem', async (req, res) => {
           description: reward.description,
           kind: reward.kind,
           brand: reward.brand,
+          benefit: reward.benefit || undefined,
         },
       });
     } catch (e) {
-      await refund(userId, reward.costPoints, 'reward_redeem_failed', 'reward', String(reward._id));
+      if (reward.costPoints > 0) await refund(userId, reward.costPoints, 'reward_redeem_failed', 'reward', String(reward._id));
       await release();
       throw e;
     }
@@ -181,8 +188,8 @@ router.post('/:id/redeem', async (req, res) => {
         expiresAt: redemption.expiresAt,
         status: redemption.status,
       },
-      balance: updated.points.balance,
-      lifetime: updated.points.lifetime,
+      balance: updated?.points?.balance || 0,
+      lifetime: updated?.points?.lifetime || 0,
     });
   } catch (err) {
     console.error('[redeem]', err);

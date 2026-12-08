@@ -362,6 +362,62 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
   await rewardAnnouncements.processBatch();
   check("restarting a reward announcement batch does not duplicate inbox messages", inboxFor(draftId).length === 4);
 
+  const approvedUni = oid();
+  const secondUni = oid();
+  fake.seed("universities", [
+    { _id: approvedUni, name: "City University", status: "approved" },
+    { _id: secondUni, name: "Second University", status: "approved" },
+  ]);
+  const Student = reqS("./models/User");
+  await Student.updateOne({ _id: ids.S1 }, { $set: { university: approvedUni, city: " Karachi " } });
+  await Student.updateOne({ _id: ids.S2 }, { $set: { university: secondUni, city: "KARACHI" } });
+  await Student.updateOne({ _id: ids.S3 }, { $set: { university: approvedUni, city: "Lahore" } });
+  await Student.updateOne({ _id: ids.S4 }, { $set: { city: "Karachi" } });
+  const campusAudience = { students: [ids.S1, ids.S2, ids.S3, ids.S4].map(String), universities: [approvedUni, secondUni].map(String), cities: ["karachi"] };
+  const campaign = {
+    title: "Free campus discount", brand: String(ids.A), audience: campusAudience,
+    claimMode: "free", costPoints: 0, benefit: { kind: "percent", value: 25 }, stock: 2, perUserLimit: 1,
+  };
+  const preview = await call("POST", `${rewardAdmin}/reward-audience/preview`, { tok: T.admin, body: { audience: campusAudience } });
+  const invalidBenefit = await call("POST", `${rewardAdmin}/rewards`, { tok: T.admin, body: { ...campaign, benefit: { kind: "percent", value: 101 } } });
+  const campusReward = await call("POST", `${rewardAdmin}/rewards`, { tok: T.admin, body: campaign });
+  const campusId = campusReward.json?._id;
+  check("admin can preview and create a free percentage reward for the intersection of students, universities and city",
+    preview.status === 200 && preview.json.count === 2 && campusReward.status === 201 && invalidBenefit.status === 400,
+    statuses([preview, campusReward, invalidBenefit]) + " " + JSON.stringify(preview.json));
+  await rewardAnnouncements.processBatch();
+  const campusRecipients = inboxFor(campusId).map(note => String(note.recipient)).sort();
+  check("the reward announcement reaches the same two eligible students",
+    campusRecipients.join(",") === [ids.S1, ids.S2].map(String).sort().join(","));
+  const eligibleList = await call("GET", "/api/engagement/rewards", { tok: T.S2 });
+  const ineligibleList = await call("GET", "/api/engagement/rewards", { tok: T.S4 });
+  const wrongCity = await call("POST", `/api/engagement/rewards/${campusId}/redeem`, { tok: T.S3 });
+  const wrongUniversity = await call("POST", `/api/rewards/${campusId}/redeem`, { tok: T.S4 });
+  check("catalog and both claim endpoints apply university and city eligibility",
+    eligibleList.json.some(item => item._id === campusId && item.claimMode === "free" && item.benefit.value === 25 && !item.audience) &&
+    !ineligibleList.json.some(item => item._id === campusId) && wrongCity.status === 404 && wrongUniversity.status === 404);
+  const pointsBefore = balance("S1");
+  const free = await call("POST", `/api/engagement/rewards/${campusId}/redeem`, { tok: T.S1 });
+  const freeAgain = await call("POST", `/api/rewards/${campusId}/redeem`, { tok: T.S1 });
+  const freeLegacy = await call("POST", `/api/rewards/${campusId}/redeem`, { tok: T.S2 });
+  check("free claims issue real codes, decrement stock once, enforce per-student limits and leave points alone",
+    free.status === 201 && freeAgain.status === 400 && freeLegacy.status === 200 && balance("S1") === pointsBefore &&
+    rows("Reward", item => same(item._id, campusId))[0]?.stock === 0, statuses([free, freeAgain, freeLegacy]));
+  await call("PUT", `${rewardAdmin}/rewards/${campusId}`, { tok: T.admin, body: { benefit: { kind: "percent", value: 10 } } });
+  const freeCode = free.json?.redemption;
+  const venueCode = await call("POST", "/api/engagement/brand/redemptions/lookup", { tok: T.A, body: { code: freeCode?.code } });
+  const noBill = await call("POST", `/api/engagement/brand/redemptions/${freeCode?._id}/use`, { tok: T.A, body: {} });
+  const bill = await call("POST", `/api/engagement/brand/redemptions/${freeCode?._id}/use`, { tok: T.A, body: { billAmount: 101.11 } });
+  check("brand uses the percentage printed on the issued code and stores the rounded PKR bill",
+    venueCode.json?.redemption?.reward?.benefit?.value === 25 && noBill.status === 400 && bill.status === 200 &&
+    bill.json?.redemption?.bill?.discountAmount === 25.28 && bill.json?.redemption?.bill?.amountDue === 75.83,
+    statuses([venueCode, noBill, bill]) + " " + JSON.stringify(bill.json));
+  const { billDiscount } = reqS("./services/engagement/rewardRules");
+  check("fixed discount is capped at the bill and a free item needs no bill",
+    billDiscount({ kind: "amount", value: 200 }, 150.5).amountDue === 0 && billDiscount({ kind: "item", item: "Coffee" }) === null);
+  await Student.updateOne({ _id: ids.S1 }, { $set: { university: ids.uni }, $unset: { city: 1 } });
+  await Student.updateMany({ _id: { $in: [ids.S2, ids.S3, ids.S4] } }, { $unset: { city: 1, university: 1 } });
+
   console.log("── 5. a new offer archives the old one");
   const revBefore = (await call("GET", "/api/offers/admin/brands-revenue", { tok: T.admin })).json?.summary;
   const savBefore = (await call("GET", "/api/offers/my-total-savings", { tok: T.S3 })).json;

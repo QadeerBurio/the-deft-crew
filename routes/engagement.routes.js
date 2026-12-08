@@ -7,6 +7,7 @@ const UserBadge = require('../models/UserBadge');
 const Reward = require('../models/Reward');
 const RewardRedemption = require('../models/RewardRedemption');
 const Notification = require('../models/Notification');
+const rewardRules = require('../services/engagement/rewardRules');
 const PointsLedger = require('../models/PointsLedger');
 const SavedItem = require('../models/SavedItem');
 const User = require('../models/User');
@@ -133,7 +134,8 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, async (req, res) =>
           title: redemption.reward?.title || redemption.snapshot?.title,
           description:
             redemption.reward?.description || redemption.snapshot?.description,
-          kind: redemption.reward?.kind || redemption.snapshot?.kind,
+          kind: redemption.snapshot?.kind || redemption.reward?.kind,
+          benefit: redemption.snapshot?.benefit?.kind ? redemption.snapshot.benefit : null,
           brand: rewardBrandName, // null = platform-wide
         },
       },
@@ -179,10 +181,17 @@ router.post('/brand/redemptions/:id/use', auth, requireBrand, async (req, res) =
         .json({ message: 'code expired', status: 'expired' });
     }
 
+    let bill;
+    try {
+      bill = rewardRules.billDiscount(redemption.snapshot?.benefit, req.body?.billAmount);
+    } catch (err) {
+      return res.status(400).json({ message: err.message });
+    }
+
     // one conditional update: only one of two simultaneous "use" taps succeeds
     const used = await RewardRedemption.findOneAndUpdate(
       { _id: redemption._id, status: 'active', expiresAt: { $gt: new Date() } },
-      { $set: { status: 'used', usedAt: new Date(), usedBy: req.userId } }, // usedBy: audit trail
+      { $set: { status: 'used', usedAt: new Date(), usedBy: req.userId, ...(bill ? { bill } : {}) } }, // usedBy: audit trail
       { returnDocument: 'after' }
     );
     if (!used) {
@@ -224,6 +233,7 @@ router.post('/brand/redemptions/:id/use', auth, requireBrand, async (req, res) =
         code: redemption.code,
         status: redemption.status,
         usedAt: redemption.usedAt,
+        ...(bill ? { bill } : {}),
       },
     });
   } catch (err) {
@@ -297,7 +307,8 @@ router.get('/brand/redemptions', auth, requireBrand, async (req, res) => {
       user: r.user
         ? { name: r.user.name, email: r.user.email, rollNo: r.user.rollNo }
         : null,
-      rewardTitle: r.reward?.title || r.snapshot?.title || 'reward',
+      rewardTitle: r.snapshot?.title || r.reward?.title || 'reward',
+      bill: r.bill,
     }));
 
     res.json({ items: enriched });
@@ -855,14 +866,15 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
       .lean();
     const balance = profile?.points?.balance || 0;
 
-    const rewards = await Reward.find({ active: true, costPoints: { $gte: 1 }, $or: [{ recipientStudent: null }, { recipientStudent: userId }] })
+    const student = await User.findById(userId).select('_id city university').lean();
+    const rewards = await Reward.find({ active: true, ...rewardRules.catalogCost })
       .populate('brand', 'name brandName logo')
       .sort({ costPoints: 1 })
       .lean();
 
     // compute stockLeft + userRedemptionCount in parallel
     const withMeta = await Promise.all(
-      rewards.map(async (r) => {
+      rewards.filter(r => rewardRules.validCost(r) && rewardRules.eligible(r, student)).map(async (r) => {
         const stockLeft = r.stock ?? null;
         const perUserLimit = r.perUserLimit ?? 1;
 
@@ -881,12 +893,14 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
             : null,
           image: r.image,
           costPoints: r.costPoints,
+          benefit: r.benefit || null,
+          claimMode: r.claimMode || 'points',
           kind: r.kind,
           validDays: r.validDays,
           affordable: balance >= r.costPoints,
           stockLeft,
           perUserLimit,
-          personal: Boolean(r.recipientStudent),
+          personal: rewardRules.audienceOf(r).students.length === 1,
           userRedeemed,
           canRedeem:
             balance >= r.costPoints &&
@@ -931,18 +945,20 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
     const rewardId = req.params.id;
 
     // 1. load reward
-    const reward = await Reward.findById(rewardId);
-    if (!reward || !reward.active || !Number.isSafeInteger(reward.costPoints) || reward.costPoints < 1 ||
-        (reward.recipientStudent && String(reward.recipientStudent) !== String(userId))) {
+    const [reward, student] = await Promise.all([
+      Reward.findById(rewardId),
+      User.findById(userId).select('_id city university').lean(),
+    ]);
+    if (!reward || !reward.active || !rewardRules.validCost(reward) || !rewardRules.eligible(reward, student)) {
       return res.status(404).json({ message: 'reward not found' });
     }
 
     // 2. load profile & check balance
     const profile = await EngagementProfile.findOne({ user: userId });
-    if (!profile) {
+    if (!profile && reward.costPoints > 0) {
       return res.status(404).json({ message: 'profile not found' });
     }
-    const balance = profile.points?.balance || 0;
+    const balance = profile?.points?.balance || 0;
     if (balance < reward.costPoints) {
       return res.status(409).json({
         message: 'not enough points',
@@ -1007,12 +1023,13 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
           description: reward.description,
           kind: reward.kind,
           brand: reward.brand,
+          benefit: reward.benefit || undefined,
         },
       });
 
       // 6. deduct points (spend wrapper) — idempotent per redemption
       const { spend } = require('../services/engagement/points');
-      spendResult = await spend(
+      spendResult = reward.costPoints === 0 ? { balance, lifetime: profile?.points?.lifetime || 0 } : await spend(
         userId,
         reward.costPoints,
         'reward_redeemed',

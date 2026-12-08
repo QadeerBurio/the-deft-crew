@@ -80,6 +80,8 @@ const offerSchema = new mongoose.Schema({
       // ✅ ADD THIS — Shopify / Woo order ID, for idempotency
     externalOrderId: { type: String, default: "" },
       // a loyalty reward applied to this bill (savedAmount then includes it); the breakdown is on the reward
+      pointsRewardId: { type: mongoose.Schema.Types.ObjectId, default: undefined },
+      checkoutBreakdown: { type: mongoose.Schema.Types.Mixed, default: undefined },
       loyaltyRewardId: { type: mongoose.Schema.Types.ObjectId, default: undefined },
       // feat/store-connect: a store order cancelled or refunded after it counted; left out of revenue (brandSales)
       reversedAt: { type: Date, default: undefined },

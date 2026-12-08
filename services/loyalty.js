@@ -312,7 +312,7 @@ async function earlierUseOf(reward) {
  * on for both; returns { reward, program, breakdown } (the breakdown on the ORIGINAL bill). Throws LoyaltyError:
  * ALREADY_USED carries .earlier (the redemption it was used on) so the caller can answer a retry with it.
  */
-async function planReward({ rewardId, brandId, studentId, bill, offerPct }) {
+async function planReward({ rewardId, brandId, studentId, bill, offerPct, combineOverride }) {
   if (!isId(rewardId)) throw new LoyaltyError(404, "REWARD_NOT_FOUND", "Reward not found");
   const r = await LoyaltyReward.findById(rewardId).lean();
   if (!r || !same(r.brand, brandId) || !same(r.student, studentId)) throw new LoyaltyError(404, "REWARD_NOT_FOUND", "This reward isn't this student's at your brand");
@@ -323,7 +323,7 @@ async function planReward({ rewardId, brandId, studentId, bill, offerPct }) {
   if (!program || program.status !== "active" || r.programVersion <= (Number(program.countAfterVersion) || 0)) throw new LoyaltyError(409, "PROGRAM_NOT_ACTIVE", "This reward's program isn't running");
   const b = Number(bill);
   if (!Number.isFinite(b) || b <= 0 || b > 10000000) throw new LoyaltyError(400, "INVALID_BILL", "The bill must be a positive amount");
-  const breakdown = breakdownOf({ bill: b, offerPct, reward: r, combine: combineOf(program), capPct: program.adminMaxDiscountPct ?? null });
+  const breakdown = breakdownOf({ bill: b, offerPct, reward: r, combine: combineOverride || combineOf(program), capPct: program.adminMaxDiscountPct ?? null });
   return { reward: r, program, breakdown };
 }
 

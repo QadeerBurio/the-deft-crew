@@ -5,6 +5,8 @@ const User = require('../../models/User');
 const Notification = require('../../models/Notification');
 const { jobEnabled } = require('../../config/featureFlags');
 
+const { audienceOf, audienceQuery } = require('./rewardRules');
+
 const BATCH_SIZE = 24;
 const LEASE_MS = 120_000;
 let running = false;
@@ -14,22 +16,27 @@ function notificationId(rewardId, studentId) {
   return new Types.ObjectId(hex);
 }
 
-async function deliver(reward, student, id) {
+async function deliver(reward, student, id, targeted) {
   const rewardId = String(reward._id);
+  const benefit = reward.benefit;
+  const details = benefit?.kind === 'percent' ? `${benefit.value}% off`
+    : benefit?.kind === 'amount' ? `PKR ${benefit.value} off`
+      : benefit?.kind === 'item' ? `Free item: ${benefit.item}` : '';
+  const cost = reward.claimMode === 'free' ? 'Free to claim' : `${reward.costPoints} Crew Points`;
   try {
     // Notification.create saves to the inbox and uses the existing automatic push to this recipient.
     await Notification.create({
       _id: id,
       recipient: student._id,
-      title: 'New points reward',
-      description: `${reward.title.slice(0, 120)} is available for ${reward.costPoints} Crew Points.`,
+      title: reward.claimMode === 'free' ? 'New free reward' : 'New points reward',
+      description: [reward.title.slice(0, 120), details, cost].filter(Boolean).join(' / '),
       type: 'Promotion',
       icon: 'gift',
       mood: 'excited',
       metadata: {
         event: 'reward_available', pushType: 'reward_available', route: 'Rewards', params: { rewardId },
         ...(reward.image ? { rewardImage: reward.image.slice(0, 512) } : {}),
-        ...(reward.recipientStudent ? { recipientId: String(student._id) } : {}),
+        ...(targeted ? { recipientId: String(student._id) } : {}),
       },
     });
   } catch (err) {
@@ -52,15 +59,14 @@ async function processBatch() {
 
   const job = reward.announcement;
   const lease = { _id: reward._id, 'announcement.leaseUntil': leaseUntil };
-  if (!reward.active || String(reward.recipientStudent ?? '') !== String(job.recipientStudent ?? '')) {
+  if (!reward.active || JSON.stringify(audienceOf(reward)) !== JSON.stringify(audienceOf(job))) {
     await Reward.updateOne(lease, { $set: { 'announcement.status': 'cancelled', 'announcement.leaseUntil': null } });
     return true;
   }
 
-  const filters = { role: 'student' };
-  if (job.recipientStudent) filters._id = job.recipientStudent;
-  else if (job.afterStudent) filters._id = { $gt: job.afterStudent };
-  const students = await User.find(filters).select('_id').sort({ _id: 1 }).limit(BATCH_SIZE).lean();
+  const audience = audienceOf(job);
+  const targeted = Object.values(audience).some(list => list.length);
+  const students = await User.find(audienceQuery(job, job.afterStudent)).select('_id').sort({ _id: 1 }).limit(BATCH_SIZE).lean();
   const targets = students.map(student => ({ student, id: notificationId(reward._id, student._id) }));
   const saved = targets.length
     ? await Notification.find({ _id: { $in: targets.map(target => target.id) } }).select('_id').lean()
@@ -68,7 +74,7 @@ async function processBatch() {
   const savedIds = new Set(saved.map(note => String(note._id)));
   const results = await Promise.allSettled(targets
     .filter(target => !savedIds.has(String(target.id)))
-    .map(({ student, id }) => deliver(reward, student, id)));
+    .map(({ student, id }) => deliver(reward, student, id, targeted)));
   const failed = results.find(result => result.status === 'rejected');
   if (failed) throw failed.reason; // Lease expiry permits a retry with the same notification IDs.
 

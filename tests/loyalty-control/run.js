@@ -271,19 +271,19 @@ const redemptionsOf = (offerKey, who) => (offerDoc(ids[offerKey]).redemptions ||
   const before = redemptionsOf("oC", "S1").length;
   r = await pay("C", "oC", "S1", 1000, { applyRewardId: String(rw._id) });
   const red = redemptionsOf("oC", "S1").pop();
-  check("'apply reward to this bill': saved 400 (offer 150 + reward 250), pay 600, breakdown in the reply", r.status === 200 && r.json.savedAmount === 400 && r.json.breakdown.pay === 600 && r.json.breakdown.offerDiscount === 150 && r.json.breakdown.rewardDiscount === 250 && r.json.rewardUsed?.id === String(rw._id), r.text);
-  check("…the redemption saved is the final 400, linked to the reward", red.savedAmount === 400 && same(red.loyaltyRewardId, rw._id) && redemptionsOf("oC", "S1").length === before + 1);
+  check("'apply reward to this bill': saved 250 (reward replaces offer), pay 750, breakdown in the reply", r.status === 200 && r.json.savedAmount === 250 && r.json.breakdown.pay === 750 && r.json.breakdown.offerDiscount === 0 && r.json.breakdown.rewardDiscount === 250 && r.json.rewardUsed?.id === String(rw._id), r.text);
+  check("…the redemption saved is the final 250, linked to the reward", red.savedAmount === 250 && same(red.loyaltyRewardId, rw._id) && redemptionsOf("oC", "S1").length === before + 1);
   const used = rewardsOf("C", "S1")[0];
-  check("…the reward: used once, on that redemption, with the breakdown (reward part 250, total 400)", used.status === "used" && same(used.redemptionId, red._id) && used.savedAmount === 250 && used.totalDiscount === 400 && used.billAmount === 1000 && used.combine === "stack");
+  check("…the reward: used once, on that redemption, with the breakdown (reward part 250, total 250)", used.status === "used" && same(used.redemptionId, red._id) && used.savedAmount === 250 && used.totalDiscount === 250 && used.billAmount === 1000 && used.combine === "replace");
   st = await me("C", "S1");
   check("after use, the card restarts at 0 (the visit that used it doesn't start the next card) and nothing is waiting", st.stamps.stamps === 0 && st.stamps.available === null && rewardsOf("C", "S1").length === 1, JSON.stringify(st.stamps));
   const usedNote = rows("Notification", (n) => same(n.recipient, ids.S1) && /Reward used at Chai Cafe$/.test(n.title));
-  check("student told once: 'Reward used… You saved PKR 400: bill PKR 1,000 · offer 15% −PKR 150 · reward 25% off −PKR 250 · pay PKR 600'", usedNote.length === 1 && /You saved PKR 400: bill PKR 1,000 · offer 15% −PKR 150 · reward 25% off −PKR 250 · pay PKR 600/.test(usedNote[0].description) && usedNote[0].metadata?.event === "reward_used" && usedNote[0].metadata?.savedAmount === 400, JSON.stringify(usedNote.map((n) => n.description)));
+  check("student told once that the reward replaced the offer", usedNote.length === 1 && /You saved PKR 250/.test(usedNote[0].description) && /pay PKR 750/.test(usedNote[0].description) && usedNote[0].metadata?.event === "reward_used" && usedNote[0].metadata?.savedAmount === 250, JSON.stringify(usedNote.map(n => n.description)));
   const payNote = rows("Notification", (n) => same(n.recipient, ids.S1) && /payment successful.$/.test(n.title)).pop();
-  check("the 'payment successful' message carries the same breakdown", /you saved rs 400 at Chai 15%\. bill PKR 1,000 · offer 15% −PKR 150 · reward 25% off −PKR 250 · pay PKR 600/.test(payNote?.description || "") && payNote.metadata?.breakdown?.pay === 600, payNote?.description);
+  check("the payment message carries the same breakdown", payNote.metadata?.breakdown?.pay === 750 && payNote.metadata?.breakdown?.offerDiscount === 0, payNote?.description);
   // retries and two taps
   r = await pay("C", "oC", "S1", 1000, { applyRewardId: String(rw._id) });
-  check("the same request again (a retry): the first answer (duplicate), no second redemption, no second discount", r.status === 200 && r.json.duplicate === true && r.json.redemptionId === String(red._id) && r.json.savedAmount === 400 && redemptionsOf("oC", "S1").length === before + 1, r.text);
+  check("the same request again (a retry): the first answer (duplicate), no second redemption, no second discount", r.status === 200 && r.json.duplicate === true && r.json.redemptionId === String(red._id) && r.json.savedAmount === 250 && redemptionsOf("oC", "S1").length === before + 1, r.text);
   check("…and 'reward used' was still said only once", rows("Notification", (n) => same(n.recipient, ids.S1) && /Reward used at Chai Cafe$/.test(n.title)).length === 1);
   await visitBefore("oC", "S2"); // S2 earns a reward (yesterday)
   const rw2 = rewardsOf("C", "S2")[0];
@@ -307,7 +307,7 @@ const redemptionsOf = (offerKey, who) => (offerDoc(ids[offerKey]).redemptions ||
   await call("PATCH", `${LP}/${pF.id}`, { tok: T.F, body: { status: "active", version: pF.version + 1 } });
   await pay("F", "oF", "S1", 1000);
   r = await pay("F", "oF", "S1", 1000, { applyRewardId: String(rewardsOf("F", "S1")[0]._id) });
-  check("PKR 200 off on top: saved 350, pay 650", r.status === 200 && r.json.savedAmount === 350 && r.json.breakdown.pay === 650, r.text);
+  check("QR checkout uses PKR 200 instead of the weaker offer, pay 800", r.status === 200 && r.json.savedAmount === 200 && r.json.breakdown.pay === 800, r.text);
   await pay("F", "oF", "S2", 100);
   r = await pay("F", "oF", "S2", 100, { applyRewardId: String(rewardsOf("F", "S2")[0]._id) });
   check("PKR 200 off a PKR 100 bill: saved 100 (never above the bill), pay 0", r.status === 200 && r.json.savedAmount === 100 && r.json.breakdown.pay === 0, r.text);
@@ -356,20 +356,61 @@ const redemptionsOf = (offerKey, who) => (offerDoc(ids[offerKey]).redemptions ||
   console.log("── 7. revenue and savings use the final amount");
   r = await call("GET", "/api/offers/my-total-savings", { tok: T.S1 });
   const s1Saved = redemptionsOf("oC", "S1").reduce((n, x) => n + x.savedAmount, 0);
-  check("student S1's savings include the 400 (offer + reward)", r.json.totalSaved >= 400 && redemptionsOf("oC", "S1").some((x) => x.savedAmount === 400) && s1Saved === 550, `${r.json.totalSaved} ${s1Saved}`);
+  check("student S1's savings include the single PKR 250 reward", r.json.totalSaved >= 250 && redemptionsOf("oC", "S1").some((x) => x.savedAmount === 250) && s1Saved === 400, `${r.json.totalSaved} ${s1Saved}`);
   r = await call("GET", "/api/offers/savings-report", { tok: T.C });
-  const rowOf = (r.json || []).find((x) => x.bill === 1000 && x.saved === 400 && x.paid === 600);
-  check("the brand's receipts / savings history: the bill with the reward shows saved 400, paid 600", !!rowOf, JSON.stringify((r.json || []).slice(0, 3)));
+  const rowOf = (r.json || []).find((x) => x.bill === 1000 && x.saved === 250 && x.paid === 750);
+  check("the brand's receipts / savings history: the bill with the reward shows saved 250, paid 750", !!rowOf, JSON.stringify((r.json || []).slice(0, 3)));
   const sales = await reqS("./services/brandSales").salesRows({ brandIds: [ids.C] });
   const viaReward = sales.filter((x) => x.saved === 400 || x.saved === 800);
   check("revenue (brand sales): the reward bills count at what was paid (600, 1,200)", viaReward.some((x) => x.paid === 600) && viaReward.some((x) => x.paid === 1200), JSON.stringify(viaReward.map((x) => [x.bill, x.saved, x.paid])));
 
   console.log("── 8. members: rewards used with the amount saved");
   r = await call("GET", "/api/loyalty/brands/me/members", { tok: T.C });
-  const s1 = r.json.data.members.find((x) => x.rewardsUsed === 1 && x.rewardSavings === 250 && x.rewardUses?.[0]?.totalDiscount === 400);
-  check("members: a member with 1 reward used, PKR 250 saved by it (bill 1,000, total 400)", r.status === 200 && !!s1 && r.json.data.totals.rewardSavings >= 250 && r.json.data.members.every((x) => !("email" in x) && !("phone" in x)), JSON.stringify(r.json.data.members.slice(0, 2)));
+  const s1 = r.json.data.members.find((x) => x.rewardsUsed === 1 && x.rewardSavings === 250 && x.rewardUses?.[0]?.totalDiscount === 250);
+  check("members: a member with 1 reward used, PKR 250 saved by it (bill 1,000, total 250)", r.status === 200 && !!s1 && r.json.data.totals.rewardSavings >= 250 && r.json.data.members.every((x) => !("email" in x) && !("phone" in x)), JSON.stringify(r.json.data.members.slice(0, 2)));
   A = (await call("GET", `/api/loyalty/admin/programs/${pC.id}/members`, { tok: T.admin })).json.data;
   check("admin sees the same members view per brand", A.totals.rewardsUsed === r.json.data.totals.rewardsUsed && A.totals.rewardSavings === r.json.data.totals.rewardSavings);
+
+  await visitBefore("oE", "S3");
+  const waitingStamp = rewardsOf("E", "S3", reward => reward.status === "available")[0];
+  const rewardId = oid(), smallerId = oid(), otherId = oid();
+  const starts = { user: ids.S3, reward: oid(), status: "active", expiresAt: new Date(Date.now() + 86400000), costPoints: 0 };
+  fake.seed(coll("RewardRedemption"), [
+    { ...starts, _id: rewardId, code: "POINTS-WIN", rewardBrand: ids.E, snapshot: { title: "PKR 350 reward", brand: ids.E, benefit: { kind: "amount", value: 350 } } },
+    { ...starts, _id: smallerId, code: "POINTS-SMALL", snapshot: { title: "PKR 100 reward", brand: null, benefit: { kind: "amount", value: 100 } } },
+    { ...starts, _id: otherId, code: "POINTS-OTHER-BRAND", snapshot: { title: "Another brand", brand: ids.C, benefit: { kind: "percent", value: 100 } } },
+  ]);
+  r = await call("POST", "/api/offers/scan-verify", { tok: T.S3, body: { offerId: String(ids.oE), userId: String(ids.S3) } });
+  const scans = await call("GET", "/api/offers/pending-scans", { tok: T.E });
+  const scan = scans.json.find(item => same(item.studentId, ids.S3));
+  check("pending scan shows claimed brand and general codes alongside loyalty, excludes other brands and hides codes",
+    scan?.pointsRewards?.length === 2 && scan.loyalty?.available?.id === String(waitingStamp?._id) &&
+    !JSON.stringify(scan.pointsRewards).includes("POINTS-"));
+  const billRequest = { offerId: String(ids.oE), userId: String(ids.S3), billAmount: 1000 };
+  const preview = await call("POST", "/api/offers/checkout-quote", { tok: T.E, body: billRequest });
+  const repeatPreview = await call("POST", "/api/offers/checkout-quote", { tok: T.E, body: billRequest });
+  check("quote picks PKR 350 alone over the loyalty discount and a second quote reuses the scan ID",
+    preview.status === 200 && preview.json.breakdown.offerDiscount === 0 &&
+    preview.json.breakdown.totalDiscount === 350 && preview.json.confirmation?.rewardId === String(rewardId) &&
+    repeatPreview.json.confirmation?.id === preview.json.confirmation?.id, preview.text);
+  const changed = await call("POST", "/api/offers/redeem-payment", { tok: T.E, body: { ...billRequest, billAmount: 1100, confirmation: preview.json.confirmation } });
+  check("changing the bill requires a new quote before any reward is consumed", changed.status === 409 && changed.json.code === "DISCOUNT_CHANGED", changed.text);
+  const payment = { ...billRequest, confirmation: preview.json.confirmation };
+  const paid = await call("POST", "/api/offers/redeem-payment", { tok: T.E, body: payment });
+  const again = await call("POST", "/api/offers/redeem-payment", { tok: T.E, body: payment });
+  const savedCode = id => rows("RewardRedemption", item => same(item._id, id))[0];
+  check("winning points reward is used once, losing rewards stay available, and a retry returns the same bill",
+    paid.status === 200 && paid.json.breakdown?.pay === 650 && again.json.duplicate === true &&
+    again.json.redemptionId === paid.json.redemptionId && savedCode(rewardId)?.status === "used" &&
+    savedCode(smallerId)?.status === "active" && savedCode(otherId)?.status === "active" &&
+    rewardsOf("E", "S3").find(item => same(item._id, waitingStamp?._id))?.status === "available", paid.text);
+
+  const { quoteCheckout } = reqS("./services/engagement/offerCheckout");
+  const tie = await quoteCheckout({
+    offer: { brand: ids.E, discountPercentage: 10 }, studentId: ids.S3, quote: { applies: false }, bill: 1000,
+  });
+  check("when the offer ties the remaining points reward, apply the offer and save the code for later",
+    tie.source === "offer" && tie.breakdown.totalDiscount === 100 && savedCode(smallerId)?.status === "active");
 
   check("no 500s", !responses.some((x) => x.status >= 500), responses.filter((x) => x.status >= 500).map((x) => x.url).join(" "));
   check("no personal data leaked in loyalty replies", !responses.some((x) => x.leaks.length), responses.filter((x) => x.leaks.length).map((x) => `${x.url} ${x.leaks}`).join(" "));

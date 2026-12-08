@@ -28,8 +28,12 @@ const redemptionSchema = new mongoose.Schema(
 
     cancelledAt: { type: Date, default: null },
 
+    offerRedemptionId: { type: mongoose.Schema.Types.ObjectId, default: undefined },
+    bill: { billAmount: Number, discountAmount: Number, amountDue: Number },
+
     snapshot: {
       title: String,
+      benefit: { kind: String, value: Number, item: String },
       description: String,
       kind: String,
       brand: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },

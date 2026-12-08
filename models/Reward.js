@@ -1,9 +1,22 @@
 // models/Reward.js
 const mongoose = require('mongoose');
 
+const audienceSchema = new mongoose.Schema({
+  students: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
+  universities: [{ type: mongoose.Schema.Types.ObjectId, ref: 'University' }],
+  cities: [String],
+}, { _id: false });
+
+const benefitSchema = new mongoose.Schema({
+  kind: { type: String, enum: ['percent', 'amount', 'item'], required: true },
+  value: Number,
+  item: String,
+}, { _id: false });
+
 const announcementSchema = new mongoose.Schema({
   status: { type: String, enum: ['draft', 'queued', 'sent', 'cancelled'], required: true },
   recipientStudent: { type: mongoose.Schema.Types.ObjectId, default: null },
+  audience: { type: audienceSchema, default: undefined },
   afterStudent: { type: mongoose.Schema.Types.ObjectId, default: null },
   leaseUntil: { type: Date, default: null },
 }, { _id: false });
@@ -14,9 +27,12 @@ const rewardSchema = new mongoose.Schema(
     description: { type: String, default: '' },
     brand: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     recipientStudent: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    audience: { type: audienceSchema, default: undefined },
+    benefit: { type: benefitSchema, default: undefined },
+    claimMode: { type: String, enum: ['points', 'free'], default: 'points' },
     announcement: { type: announcementSchema, default: undefined },
     image: { type: String, default: '' },
-    costPoints: { type: Number, required: true, min: 1, validate: Number.isSafeInteger },
+    costPoints: { type: Number, required: true, min: 0, validate: Number.isSafeInteger },
     stock: { type: Number, default: null },
     perUserLimit: { type: Number, default: 1 },
     active: { type: Boolean, default: true },

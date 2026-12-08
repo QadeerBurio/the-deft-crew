@@ -6,6 +6,7 @@ const User = require("../models/User");
 const RedemptionGuard = require("../models/RedemptionGuard");
 const { recordSafe } = require("../services/domainEvents");
 const loyalty = require("../services/loyalty");
+const offerCheckout = require("../services/engagement/offerCheckout");
 const Branch = require("../models/Branch");
 // archived offers (replaced by a newer one) are hidden from students and closed to new claims, codes
 // and scans; they stay in revenue, savings and the brand's history. No status = active (older offers).
@@ -288,6 +289,36 @@ router.post("/unclaim/:offerId", auth, async (req, res) => {
   }
 });
 
+router.post('/checkout-quote', auth, async (req, res) => {
+  try {
+    const { offerId, userId, billAmount, includeLoyaltyItem } = req.body || {};
+    if (req.userRole !== 'brand') return res.status(403).json({ message: 'Only the brand can quote checkout' });
+    if (![offerId, userId].every(id => mongoose.isObjectIdOrHexString(id))) {
+      return res.status(400).json({ message: 'Invalid offer or student' });
+    }
+    const [offer, student] = await Promise.all([Offer.findById(offerId), User.exists({ _id: userId, role: 'student' })]);
+    if (!offer || !student) return res.status(404).json({ message: 'Offer or student not found' });
+    if (String(offer.brand) !== String(req.userId)) return res.status(403).json({ message: 'This offer belongs to another brand' });
+    if (isArchived(offer)) return res.status(410).json({ message: 'This offer has ended' });
+    const quote = await loyalty.quoteFor({ brandId: offer.brand, studentId: userId, offerId });
+    const pointsRewards = await offerCheckout.readyRewards(offer.brand, userId);
+    if (billAmount === undefined) return res.json({ loyalty: quote, pointsRewards });
+    const checkout = await offerCheckout.quoteCheckout({ offer, studentId: userId, quote, bill: Number(billAmount), includeLoyaltyItem: includeLoyaltyItem === true, pointsRewards });
+    const scan = await PendingScan.findOne({ student: userId, brand: offer.brand, offer: offer._id, status: 'pending', expiresAt: { $gt: new Date() } }).select('_id').lean();
+    return res.json({
+      loyalty: quote, pointsRewards, breakdown: checkout.breakdown,
+      confirmation: {
+        id: String(scan?._id || new mongoose.Types.ObjectId()), source: checkout.source,
+        rewardId: checkout.rewardId, saved: checkout.breakdown.totalDiscount, bill: checkout.breakdown.bill,
+      },
+    });
+  } catch (err) {
+    if (err instanceof loyalty.LoyaltyError) return res.status(err.status).json({ message: err.message, code: err.code });
+    console.error('[checkout-quote]', err);
+    return res.status(500).json({ message: 'Could not calculate this checkout' });
+  }
+});
+
 // REDEEM: Finalize payment and remove from active claims
 router.post('/redeem-payment', auth, async (req, res) => {
   try {
@@ -318,28 +349,37 @@ router.post('/redeem-payment', auth, async (req, res) => {
       return res.status(403).json({ message: 'This branch belongs to another brand' });
     }
 
-    // Loyalty (FLAG_LOYALTY_V2, services/loyalty.js): the student's tier % replaces the offer's; it is the
-    // same % pending-scans and /api/loyalty/quotes showed the brand before confirming
-    const quote = await loyalty.quoteFor({ brandId: offer.brand, studentId: userId, offerId: offer._id, branchId });
+    const { confirmation, includeLoyaltyItem, applyRewardId } = req.body;
+    if (confirmation && !mongoose.isObjectIdOrHexString(confirmation.id)) {
+      return res.status(400).json({ message: 'Calculate the discount again before confirming.' });
+    }
+    const checkoutId = confirmation ? new mongoose.Types.ObjectId(confirmation.id) : new mongoose.Types.ObjectId();
+    const duplicate = confirmation && live(offer.redemptions).find(r =>
+      String(r._id) === String(checkoutId) && String(r.student) === String(userId) && r.checkoutBreakdown);
+    if (duplicate) {
+      return res.json({ message: 'Checkout already recorded.', duplicate: true, redemptionId: String(duplicate._id), savedAmount: duplicate.savedAmount, breakdown: duplicate.checkoutBreakdown });
+    }
 
-    // Server computes the saved amount (B7)
+    const quote = await loyalty.quoteFor({ brandId: offer.brand, studentId: userId, offerId: offer._id, branchId });
     const discount = quote.applies ? quote.discountPct : Number(offer.discountPercentage) || 0;
     const bill = Number(billAmount);
-    // a waiting loyalty reward the brand chose to apply to this bill (feat/loyalty-control): the discount is the
-    // breakdown on the original bill (offer + reward, or the bigger one); a retry / second tap gets the first answer
-    let rewardPlan = null;
-    if (req.body.applyRewardId) {
-      try {
-        rewardPlan = await loyalty.planReward({ rewardId: req.body.applyRewardId, brandId: offer.brand, studentId: userId, bill, offerPct: discount });
-      } catch (err) {
-        if (err.code === 'ALREADY_USED' && err.earlier && String(err.earlier.student) === String(userId)) {
-          return res.json({ message: 'Already recorded: this reward was applied to that bill.', duplicate: true, redemptionId: err.earlier.redemptionId, savedAmount: err.earlier.savedAmount, breakdown: err.earlier.breakdown });
-        }
-        if (err instanceof loyalty.LoyaltyError) return res.status(err.status).json({ message: err.message, code: err.code });
-        throw err;
+    let checkout;
+    try {
+      checkout = await offerCheckout.quoteCheckout({
+        offer, studentId: userId, quote, bill, includeLoyaltyItem: includeLoyaltyItem === true, legacyLoyaltyId: applyRewardId,
+      });
+    } catch (err) {
+      if (err.code === 'ALREADY_USED' && err.earlier && String(err.earlier.student) === String(userId)) {
+        return res.json({ message: 'Already recorded: this reward was applied to that bill.', duplicate: true, redemptionId: err.earlier.redemptionId, savedAmount: err.earlier.savedAmount, breakdown: err.earlier.breakdown });
       }
+      if (err instanceof loyalty.LoyaltyError) return res.status(err.status).json({ message: err.message, code: err.code });
+      throw err;
     }
-    const computedSaved = rewardPlan ? rewardPlan.breakdown.totalDiscount : Math.round((bill * discount) / 100);
+    const breakdown = checkout.breakdown;
+    const computedSaved = breakdown.totalDiscount;
+    if (confirmation && (confirmation.source !== checkout.source || confirmation.rewardId !== checkout.rewardId || confirmation.saved !== computedSaved || confirmation.bill !== bill)) {
+      return res.status(409).json({ code: 'DISCOUNT_CHANGED', message: 'The available discount changed. Calculate it again before confirming.' });
+    }
 
     // Daily cap (Karachi day)
     const { dayKey } = require('../utils/karachiTime');
@@ -354,32 +394,47 @@ router.post('/redeem-payment', auth, async (req, res) => {
     if (todayRedemptions.length >= 2) {
       return res.status(400).json({ message: capMessage });
     }
-    // The 2-a-day cap, taken atomically: two simultaneous scans can't both pass it
-    const capKey = `pay:${userId}:${offer._id}:${today}`;
-    const gotSlot = await RedemptionGuard.takeSlot(capKey, 2, todayRedemptions.length, new Date(Date.now() + 3 * 24 * 60 * 60 * 1000));
-    if (!gotSlot) {
-      return res.status(400).json({ message: capMessage });
+    const holdUntil = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000);
+    const checkoutKey = confirmation ? `checkout:${offer._id}:${userId}:${checkoutId}` : null;
+    if (checkoutKey && !(await RedemptionGuard.takeSlot(checkoutKey, 1, 0, holdUntil))) {
+      return res.status(409).json({ message: 'This checkout is already being recorded. Try again in a moment.' });
     }
 
-    // atomic $push (a read-modify-save could drop a redemption written at the same moment)
-    const redemptionId = new mongoose.Types.ObjectId();
+    const capKey = `pay:${userId}:${offer._id}:${today}`;
+    let gotSlot = false;
     let updated;
     let usedReward = null;
+    let usedPointsReward = null;
+    const redemptionId = checkoutId;
+    const redemption = {
+      _id: redemptionId, student: userId, billAmount: bill, savedAmount: computedSaved,
+      redeemedAt: new Date(), checkoutBreakdown: breakdown,
+    };
     try {
-      if (rewardPlan) {
-        // the reward used and the redemption written together (services/loyalty.js redeemWithReward)
-        usedReward = await loyalty.redeemWithReward(rewardPlan, { offerId: offer._id, redemption: { _id: redemptionId, student: userId, billAmount: bill, savedAmount: computedSaved, redeemedAt: new Date() }, actor: req.userId });
+      gotSlot = await RedemptionGuard.takeSlot(capKey, 2, todayRedemptions.length, holdUntil);
+      if (!gotSlot) {
+        if (checkoutKey) await RedemptionGuard.releaseSlot(checkoutKey);
+        return res.status(400).json({ message: capMessage });
+      }
+      if (checkout.source === 'loyalty') {
+        usedReward = await loyalty.redeemWithReward(checkout.plan, { offerId: offer._id, redemption, actor: req.userId });
+        updated = await Offer.findById(offer._id);
+      } else if (checkout.source === 'points') {
+        usedPointsReward = await offerCheckout.redeemPointsReward(checkout, { offer, studentId: userId, redemption, actor: req.userId });
         updated = await Offer.findById(offer._id);
       } else {
-        updated = await Offer.findByIdAndUpdate(
-          offer._id,
-          { $push: { redemptions: { _id: redemptionId, student: userId, billAmount: bill, savedAmount: computedSaved, redeemedAt: new Date() } } },
-          { returnDocument: 'after' }
+        updated = await Offer.findOneAndUpdate(
+          { _id: offer._id, ...NOT_ARCHIVED },
+          { $push: { redemptions: redemption } }, { returnDocument: 'after' }
         );
+        if (!updated) throw new loyalty.LoyaltyError(410, 'OFFER_ENDED', 'This offer has ended');
       }
     } catch (err) {
-      await RedemptionGuard.releaseSlot(capKey);
-      // two taps at once: the other one used the reward; answer with its redemption
+      const recorded = await Offer.exists({ _id: offer._id, 'redemptions._id': redemptionId });
+      if (!recorded) {
+        if (gotSlot) await RedemptionGuard.releaseSlot(capKey);
+        if (checkoutKey) await RedemptionGuard.releaseSlot(checkoutKey);
+      }
       if (err.code === 'ALREADY_USED' && err.earlier && String(err.earlier.student) === String(userId)) {
         return res.json({ message: 'Already recorded: this reward was applied to that bill.', duplicate: true, redemptionId: err.earlier.redemptionId, savedAmount: err.earlier.savedAmount, breakdown: err.earlier.breakdown });
       }
@@ -402,7 +457,7 @@ router.post('/redeem-payment', auth, async (req, res) => {
     // every verified redemption goes to the counter (it decides: daily limit, offer / branch outside the program, ...)
     const loyaltyResult = await loyalty.creditSafe(redemptionId, { source: 'redeem-payment', branchId, actor: req.userId, discountPct: quote.applies ? discount : null });
     const loyaltyOutcome = loyalty.outcomeOf(loyaltyResult);
-    if (usedReward) await loyalty.afterRewardUsed(usedReward, rewardPlan.breakdown, req.userId);
+    if (usedReward) await loyalty.afterRewardUsed(usedReward, breakdown, req.userId);
 
     // Redemption changes claimedBy + redemptions → clear every list that shows them
     await clearBrandCaches(offer.brand, userId);
@@ -410,7 +465,7 @@ router.post('/redeem-payment', auth, async (req, res) => {
     // Close the student's pending scan at this brand
     try {
       await PendingScan.updateOne(
-        { student: userId, brand: offer.brand, status: 'pending' },
+        { student: userId, brand: offer.brand, offer: offer._id, status: 'pending' },
         { $set: { status: 'processed', processedAt: new Date() } }
       );
     } catch (err) {
@@ -432,8 +487,8 @@ router.post('/redeem-payment', auth, async (req, res) => {
     await Notification.create({
       recipient: userId,
       title: 'payment successful.',
-      description: rewardPlan
-        ? `you saved rs ${computedSaved} at ${offer.title}. ${loyalty.breakdownText(rewardPlan.breakdown)}.`
+      description: checkout.source !== 'offer'
+        ? `you saved rs ${computedSaved} at ${offer.title}. ${loyalty.breakdownText(breakdown)}.`
         : `you saved rs ${computedSaved} at ${offer.title}.`,
       type: 'System',
       icon: 'checkmark-circle',
@@ -442,7 +497,8 @@ router.post('/redeem-payment', auth, async (req, res) => {
         pushType: 'redemption',
         redemptionId: redemptionId ? String(redemptionId) : undefined,
         offerId: String(offer._id),
-        ...(rewardPlan ? { breakdown: rewardPlan.breakdown, rewardId: String(usedReward._id) } : {}),
+        ...(usedReward ? { breakdown, rewardId: String(usedReward._id) } : {}),
+        ...(usedPointsReward ? { event: 'points_reward_used', route: 'Rewards', recipientId: String(userId), params: { usedRedemptionId: String(usedPointsReward._id) } } : {}),
       },
     }).catch(() => {});
 
@@ -454,7 +510,8 @@ router.post('/redeem-payment', auth, async (req, res) => {
       savedAmount: computedSaved,
       redemptionId: String(redemptionId),
       // the discount on the original bill: offer, reward, total, pay (and "give: <item>" for a free item)
-      breakdown: rewardPlan ? rewardPlan.breakdown : loyalty.breakdownOf({ bill, offerPct: discount }),
+      breakdown,
+      ...(usedPointsReward ? { rewardUsed: { id: String(usedPointsReward._id), label: breakdown.reward.label, kind: breakdown.reward.kind } } : {}),
       ...(usedReward ? { rewardUsed: { id: String(usedReward._id), label: usedReward.label, kind: usedReward.kind } } : {}),
       // loyalty: what this redemption did ({ credited, reason, message: "visit counted" / "visit already counted today" / ...})
       ...(quote.applies ? { loyalty: { ...loyaltyOutcome, discountPct: discount, tierName: quote.tierName } }
@@ -979,7 +1036,9 @@ router.get("/pending-scans", auth, async (req, res) => {
     }));
 
     // Loyalty (FLAG_LOYALTY_V2): show the student's tier and use its % (redeem-payment applies the same)
+    const pointsRewards = await offerCheckout.readyRewardsByStudent(req.userId, formattedScans.map(s => s.studentId));
     for (const s of formattedScans) {
+      s.pointsRewards = pointsRewards.get(s.studentId) || [];
       const q = await loyalty.quoteFor({ brandId: req.userId, studentId: s.studentId, offerId: s.offerId });
       // reward mode: the offer's usual % stays; show the stamps and any waiting reward
       if (q.mode === "reward") { s.loyalty = { mode: "reward", stamps: q.stamps, needed: q.needed, visitsToReward: q.visitsToReward, reward: q.reward, available: q.available, limitReached: q.limitReached, countsAsVisit: q.countsAsVisit }; continue; }
