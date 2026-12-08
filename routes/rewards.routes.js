@@ -1,5 +1,6 @@
 // backend/routes/rewards.routes.js
 const express = require('express');
+const { randomUUID } = require('node:crypto');
 const router = express.Router();
 const auth = require('../middleware/auth.middleware');
 const Reward = require('../models/Reward');
@@ -16,26 +17,15 @@ router.use(auth);
 // ─── GET /rewards — active rewards with stock ───
 router.get('/', async (req, res) => {
   try {
-    const rewards = await Reward.find({ active: true })
+    if (req.userRole !== 'student') return res.status(403).json({ message: 'Student access required' });
+    const rewards = await Reward.find({ active: true, costPoints: { $gte: 1 }, $or: [{ recipientStudent: null }, { recipientStudent: req.userId }] })
       .populate('brand', 'name brandName logo')
       .sort({ costPoints: 1 })
       .lean();
 
-    const withStock = await Promise.all(
-      rewards.map(async (r) => {
-        let stockLeft = null;
-        if (typeof r.stock === 'number') {
-          const redeemed = await RewardRedemption.countDocuments({
-            reward: r._id,
-            status: { $in: ['active', 'used'] },
-          });
-          stockLeft = Math.max(0, r.stock - redeemed);
-        }
-        return { ...r, stockLeft };
-      })
-    );
-
-    res.json(withStock);
+    res.json(rewards.map(({ recipientStudent, ...reward }) => ({
+      ...reward, personal: Boolean(recipientStudent), stockLeft: reward.stock ?? null,
+    })));
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -88,11 +78,13 @@ router.get('/ledger', async (req, res) => {
 // ─── POST /rewards/:id/redeem ───
 router.post('/:id/redeem', async (req, res) => {
   try {
+    if (req.userRole !== 'student') return res.status(403).json({ message: 'Student access required' });
     const userId = req.userId;
     const rewardId = req.params.id;
 
     const reward = await Reward.findById(rewardId);
-    if (!reward || !reward.active) {
+    if (!reward || !reward.active || !Number.isSafeInteger(reward.costPoints) || reward.costPoints < 1 ||
+        (reward.recipientStudent && String(reward.recipientStudent) !== String(userId))) {
       return res.status(404).json({ message: 'reward not available' });
     }
 
@@ -102,31 +94,40 @@ router.post('/:id/redeem', async (req, res) => {
       return res.status(400).json({ message: 'not enough points' });
     }
 
-    // Limits, each taken atomically (two simultaneous redeems can't both pass): the student's own limit
-    // and the reward's total stock (stock here = how many codes can exist, active or used)
-    // STOCK = TOTAL: reward.stock is never changed here; /api/engagement/rewards/:id/redeem decrements it instead. Intentional, don't make them match.
-    const taken = [];
-    const release = async () => { for (const k of taken) await releaseSlot(k); };
-    if (reward.perUserLimit) {
+    const perUserLimit = reward.perUserLimit ?? 1;
+    const userKey = perUserLimit ? `reward-user:${userId}:${reward._id}` : null;
+    if (userKey) {
       const mine = await RewardRedemption.countDocuments({ user: userId, reward: reward._id, status: { $in: ['active', 'used'] } });
-      const key = `reward-user:${userId}:${reward._id}`;
-      if (!(await takeSlot(key, reward.perUserLimit, mine, null))) {
+      if (!(await takeSlot(userKey, perUserLimit, mine, null))) {
         return res.status(400).json({ message: 'you already redeemed this' });
       }
-      taken.push(key);
     }
-    if (typeof reward.stock === 'number') {
-      const redeemed = await RewardRedemption.countDocuments({ reward: reward._id, status: { $in: ['active', 'used'] } });
-      const key = `reward-stock:${reward._id}`;
-      if (!(await takeSlot(key, reward.stock, redeemed, null))) {
-        await release();
+
+    const hasStockLimit = typeof reward.stock === 'number';
+    const release = async () => {
+      if (hasStockLimit) await Reward.updateOne({ _id: reward._id }, { $inc: { stock: 1 } });
+      if (userKey) await releaseSlot(userKey);
+    };
+    if (hasStockLimit) {
+      let reserved;
+      try {
+        reserved = await Reward.findOneAndUpdate(
+          { _id: reward._id, active: true, $or: [{ recipientStudent: null }, { recipientStudent: userId }], stock: { $gte: 1 } },
+          { $inc: { stock: -1 } },
+          { returnDocument: 'after' }
+        );
+      } catch (err) {
+        if (userKey) await releaseSlot(userKey);
+        throw err;
+      }
+      if (!reserved) {
+        if (userKey) await releaseSlot(userKey);
         return res.status(400).json({ message: 'sold out' });
       }
-      taken.push(key);
     }
 
     // deduct points atomically (only if the balance still covers it)
-    const idem = `reward_redeem:${userId}:${rewardId}:${Date.now()}`;
+    const idem = `reward_redeem:${randomUUID()}`;
     try {
       await spend(userId, reward.costPoints, 'reward_redeemed', 'reward', String(reward._id), idem);
     } catch (e) {
@@ -146,6 +147,7 @@ router.post('/:id/redeem', async (req, res) => {
       redemption = await RewardRedemption.create({
         user: userId,
         reward: reward._id,
+        rewardBrand: reward.brand || null,
         code,
         costPoints: reward.costPoints,
         expiresAt,

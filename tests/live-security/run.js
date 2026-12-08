@@ -139,6 +139,7 @@ app.use("/api/offers", reqS("./routes/offer.routes"));
 app.use("/api/brands", reqS("./routes/brands.routes"));
 app.use("/api/promo-codes", reqS("./routes/promoCode.routes"));
 app.use("/api/notification", reqS("./routes/notification.routes"));
+app.use("/api/admin/engagement", reqS("./routes/adminEngagement.routes"));
 app.use("/api/rewards", reqS("./routes/rewards.routes"));
 app.use("/api/engagement", reqS("./routes/engagement.routes"));
 app.use("/api/jobs", reqS("./routes/jobs.routes"));
@@ -280,6 +281,54 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
   check("/engagement: 300 points, cost 200, 2 simultaneous → one code, 200 spent once", rs.filter((x) => x.status === 201).length === 1 && spends("S3", 200) === 1 && balance("S3") === 300 + ledgerSum("S3") && rows("RewardRedemption", (x) => same(x.user, ids.S3)).length === 1, `${statuses(rs)} ${balance("S3")}`);
   rs = await Promise.all([1, 2].map(() => call("POST", `/api/engagement/brand/redemptions/${ids.RC}/use`, { tok: T.A })));
   check("brand 'use' tapped twice at once → one ok, one refused", rs.filter((x) => x.status === 200).length === 1 && rs.filter((x) => x.status === 400).length === 1 && rows("RewardRedemption", (x) => same(x._id, ids.RC))[0].status === "used", statuses(rs));
+
+  const rewardAdmin = "/api/admin/engagement";
+  const students = await call("GET", `${rewardAdmin}/reward-students?q=sana`, { tok: T.admin });
+  const forbiddenPicker = await call("GET", `${rewardAdmin}/reward-students?q=sana`, { tok: T.S1 });
+  check("student picker is admin-only and returns just the matching student labels",
+    students.status === 200 && students.json?.some?.(u => same(u._id, ids.S1) && !u.email) &&
+    forbiddenPicker.status === 403, statuses([students, forbiddenPicker]));
+  const rewardDetails = { title: "Personal reward", costPoints: 10, active: true, stock: 3, perUserLimit: 1 };
+  const invalidCost = await call("POST", `${rewardAdmin}/rewards`, { tok: T.admin, body: { ...rewardDetails, costPoints: 0 } });
+  const invalidRecipient = await call("POST", `${rewardAdmin}/rewards`, {
+    tok: T.admin, body: { ...rewardDetails, recipientStudent: String(ids.A) },
+  });
+  const created = await call("POST", `${rewardAdmin}/rewards`, {
+    tok: T.admin, body: { ...rewardDetails, recipientStudent: String(ids.S4), brand: String(ids.A) },
+  });
+  check("admin creates a brand reward for a student, rejects zero points and a non-student recipient",
+    created.status === 201 && invalidCost.status === 400 && invalidRecipient.status === 400, statuses([created, invalidCost, invalidRecipient]));
+  const personalReward = created.json?._id;
+  const generalReward = oid();
+  const unusableReward = oid();
+  fake.seed(coll("Reward"), [
+    { _id: generalReward, title: "General reward", costPoints: 10, active: true, stock: null },
+    { _id: unusableReward, title: "Invalid points reward", costPoints: 0, active: true, stock: 2 },
+  ]);
+  for (const base of ["/api/engagement/rewards", "/api/rewards"]) {
+    const other = await call("GET", base, { tok: T.S1 });
+    const target = await call("GET", base, { tok: T.S4 });
+    const byId = (result, id) => result.json?.find?.(item => same(item._id, id));
+    const personal = byId(target, personalReward);
+    check(`${base}: only the selected student sees the personal reward, both see general`,
+      other.status === 200 && target.status === 200 && !byId(other, personalReward) &&
+      byId(other, generalReward) && byId(target, generalReward) && personal?.personal === true &&
+      !Object.hasOwn(personal, "recipientStudent") && !byId(target, unusableReward), statuses([other, target]));
+    const denied = await call("POST", `${base}/${personalReward}/redeem`, { tok: T.S1 });
+    check(`${base}: a different student cannot redeem a personal reward`, denied.status === 404, denied.text);
+  }
+  const claimed = await call("POST", `/api/engagement/rewards/${personalReward}/redeem`, { tok: T.S4 });
+  const after = await call("GET", "/api/engagement/rewards", { tok: T.S4 });
+  const listed = after.json?.find?.(item => same(item._id, personalReward));
+  check("personal reward shows remaining stock and disables redemption at the limit",
+    claimed.status === 201 && listed?.stockLeft === 2 && listed?.canRedeem === false && listed?.userRedeemed === 1, claimed.text);
+
+  const issuedCode = claimed.json?.redemption?.code;
+  const edit = await call("PUT", `${rewardAdmin}/rewards/${personalReward}`, { tok: T.admin, body: { brand: String(ids.B) } });
+  const originalBrand = await call("POST", "/api/engagement/brand/redemptions/lookup", { tok: T.A, body: { code: issuedCode } });
+  const otherBrand = await call("POST", "/api/engagement/brand/redemptions/lookup", { tok: T.B, body: { code: issuedCode } });
+  check("the issued reward code stays assigned to the original brand after editing the reward",
+    edit.status === 200 && originalBrand.status === 200 && originalBrand.json?.valid && otherBrand.status === 403, statuses([edit, originalBrand, otherBrand]));
 
   console.log("── 5. a new offer archives the old one");
   const revBefore = (await call("GET", "/api/offers/admin/brands-revenue", { tok: T.admin })).json?.summary;

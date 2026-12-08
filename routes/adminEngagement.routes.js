@@ -1,5 +1,6 @@
 // routes/adminEngagement.routes.js
 const express = require('express');
+const { isObjectIdOrHexString } = require('mongoose');
 const router = express.Router();
 const auth = require('../middleware/auth.middleware');
 const DailyDrop = require('../models/DailyDrop');
@@ -416,38 +417,7 @@ router.get('/metrics', async (req, res) => {
   }
 });
 
-router.get('/rewards', async (req, res) => {
-  try {
-    const rewards = await Reward.find({}).populate('brand', 'name brandName logo').sort({ costPoints: 1 }).lean();
-    const withStats = await Promise.all(rewards.map(async (r) => {
-      const redeemed = await RewardRedemption.countDocuments({ reward: r._id });
-      return { ...r, redeemedCount: redeemed };
-    }));
-    res.json(withStats);
-  } catch (err) { res.status(500).json({ message: err.message }); }
-});
 
-router.post('/rewards', async (req, res) => {
-  try {
-    const reward = await Reward.create(req.body);
-    res.status(201).json(reward);
-  } catch (err) { res.status(500).json({ message: err.message }); }
-});
-
-router.put('/rewards/:id', async (req, res) => {
-  try {
-    const reward = await Reward.findByIdAndUpdate(req.params.id, { $set: req.body }, { returnDocument: 'after' });
-    if (!reward) return res.status(404).json({ message: 'reward not found' });
-    res.json(reward);
-  } catch (err) { res.status(500).json({ message: err.message }); }
-});
-
-router.delete('/rewards/:id', async (req, res) => {
-  try {
-    await Reward.findByIdAndDelete(req.params.id);
-    res.status(204).end();
-  } catch (err) { res.status(500).json({ message: err.message }); }
-});
 
 router.post('/points/adjust', async (req, res) => {
   try {
@@ -976,11 +946,52 @@ router.get('/drilldown', async (req, res) => {
 // ADMIN — Rewards CRUD (upgrade of existing)
 // ═══════════════════════════════════════════════
 
+router.get('/reward-students', async (req, res) => {
+  try {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+    if (q.length < 2) return res.json([]);
+    const term = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const matches = [{ name: term }, { email: term }, { rollNo: term }];
+    if (isObjectIdOrHexString(q)) matches.push({ _id: q });
+    const students = await User.find({ role: 'student', $or: matches })
+      .select('_id name rollNo university').sort({ name: 1, _id: 1 }).limit(15).lean();
+    return res.json(students);
+  } catch (err) {
+    return res.status(500).json({ message: 'Could not find students' });
+  }
+});
+
+async function validateReward(req, res, next) {
+  const body = req.body || {};
+  if ((req.method === 'POST' || Object.hasOwn(body, 'costPoints')) &&
+      (!Number.isSafeInteger(body.costPoints) || body.costPoints < 1)) {
+    return res.status(400).json({ message: 'Points cost must be a positive whole number.' });
+  }
+  for (const [field, min] of [['stock', 0], ['perUserLimit', 0], ['validDays', 1]]) {
+    if (!Object.hasOwn(body, field) || (field === 'stock' && body[field] === null)) continue;
+    if (!Number.isSafeInteger(body[field]) || body[field] < min) {
+      return res.status(400).json({ message: `${field} must be a whole number of at least ${min}.` });
+    }
+  }
+  try {
+    for (const [field, role] of [['brand', 'brand'], ['recipientStudent', 'student']]) {
+      if (!Object.hasOwn(body, field) || body[field] === null) continue;
+      if (!isObjectIdOrHexString(body[field]) || !await User.exists({ _id: body[field], role })) {
+        return res.status(400).json({ message: `Choose a valid ${role}.` });
+      }
+    }
+    return next();
+  } catch (err) {
+    return res.status(500).json({ message: 'Could not validate reward details' });
+  }
+}
+
 // GET /admin/engagement/rewards — with redeemed stats
 router.get('/rewards', async (req, res) => {
   try {
     const rewards = await Reward.find({})
       .populate('brand', 'name brandName logo')
+      .populate({ path: 'recipientStudent', select: 'name rollNo university', transform: (doc, id) => doc || id })
       .sort({ createdAt: -1 })
       .lean();
 
@@ -993,8 +1004,8 @@ router.get('/rewards', async (req, res) => {
           RewardRedemption.countDocuments({ reward: r._id, status: 'expired' }),
         ]);
         const stockLeft =
-          typeof r.stock === 'number' ? Math.max(0, r.stock - redeemed) : null;
-        return { ...r, stats: { redeemed, active, used, expired, stockLeft } };
+          typeof r.stock === 'number' ? r.stock : null;
+        return { ...r, redeemedCount: redeemed, stats: { redeemed, active, used, expired, stockLeft } };
       })
     );
 
@@ -1005,7 +1016,7 @@ router.get('/rewards', async (req, res) => {
 });
 
 // POST /admin/engagement/rewards
-router.post('/rewards', async (req, res) => {
+router.post('/rewards', validateReward, async (req, res) => {
   try {
     const reward = await Reward.create(req.body);
     res.status(201).json(reward);
@@ -1015,7 +1026,7 @@ router.post('/rewards', async (req, res) => {
 });
 
 // PUT /admin/engagement/rewards/:id
-router.put('/rewards/:id', async (req, res) => {
+router.put('/rewards/:id', validateReward, async (req, res) => {
   try {
     const reward = await Reward.findByIdAndUpdate(
       req.params.id,
@@ -1102,6 +1113,7 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "POST /drops/:dayKey/publish-now": "drops.manage",
   "DELETE /drops/:dayKey": "drops.manage",
   "GET /drops/:dayKey/results": "drops.manage",
+  "GET /reward-students": "rewards.manage",
   "GET /rewards": "rewards.manage",
   "POST /rewards": "rewards.manage",
   "PUT /rewards/:id": "rewards.manage",

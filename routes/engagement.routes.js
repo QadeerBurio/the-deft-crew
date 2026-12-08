@@ -46,8 +46,13 @@ async function requireBrand(req, res, next) {
 
 // Helper: can this brand redeem this reward?
 // Returns { allowed: bool, reason?: string }
-function canBrandRedeem(brandId, reward) {
-  const rewardBrandId = reward?.brand?._id || reward?.brand;
+function brandForRedemption(redemption) {
+  if (Object.hasOwn(redemption.snapshot || {}, 'brand')) return redemption.snapshot.brand;
+  return redemption.rewardBrand || redemption.reward?.brand?._id || redemption.reward?.brand;
+}
+
+function canBrandRedeem(brandId, redemption) {
+  const rewardBrandId = brandForRedemption(redemption);
   if (!rewardBrandId) {
     // platform-wide reward → any brand can redeem
     return { allowed: true };
@@ -85,7 +90,7 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, async (req, res) =>
     }
 
     // ✅ Enforce brand ownership rule
-    const check = canBrandRedeem(req.userId, redemption.reward);
+    const check = canBrandRedeem(req.userId, redemption);
     if (!check.allowed) {
       return res.status(403).json({
         valid: false,
@@ -97,11 +102,12 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, async (req, res) =>
     const usable = redemption.status === 'active' && !expired;
 
     // Figure out the brand display name
-    const rewardBrandName =
-      redemption.reward?.brand?.brandName ||
-      redemption.reward?.brand?.name ||
-      redemption.snapshot?.brand?.brandName ||
-      null;
+    const issuedBrandId = brandForRedemption(redemption);
+    const currentBrand = redemption.reward?.brand;
+    const issuedBrand = issuedBrandId && (String(currentBrand?._id) === String(issuedBrandId)
+      ? currentBrand
+      : await User.findById(issuedBrandId).select('name brandName').lean());
+    const rewardBrandName = issuedBrandId ? issuedBrand?.brandName || issuedBrand?.name || 'Brand reward' : null;
 
     res.json({
       valid: usable,
@@ -146,14 +152,14 @@ router.post('/brand/redemptions/:id/use', auth, requireBrand, async (req, res) =
     const redemption = await RewardRedemption.findById(req.params.id).populate(
       'reward',
       'brand title kind'
-    );
+    ).lean();
 
     if (!redemption) {
       return res.status(404).json({ message: 'redemption not found' });
     }
 
     // ✅ Enforce brand ownership rule
-    const check = canBrandRedeem(req.userId, redemption.reward);
+    const check = canBrandRedeem(req.userId, redemption);
     if (!check.allowed) {
       return res.status(403).json({ message: check.reason });
     }
@@ -819,13 +825,14 @@ router.get('/points/ledger', auth, requireAuth, async (req, res) => {
 // ============================================================
 router.get('/rewards', auth, requireAuth, async (req, res) => {
   try {
+    if (req.userRole !== 'student') return res.status(403).json({ message: 'Student access required' });
     const userId = req.userId;
     const profile = await EngagementProfile.findOne({ user: userId })
       .select('points')
       .lean();
     const balance = profile?.points?.balance || 0;
 
-    const rewards = await Reward.find({ active: true })
+    const rewards = await Reward.find({ active: true, costPoints: { $gte: 1 }, $or: [{ recipientStudent: null }, { recipientStudent: userId }] })
       .populate('brand', 'name brandName logo')
       .sort({ costPoints: 1 })
       .lean();
@@ -833,14 +840,8 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
     // compute stockLeft + userRedemptionCount in parallel
     const withMeta = await Promise.all(
       rewards.map(async (r) => {
-        let stockLeft = null;
-        if (typeof r.stock === 'number') {
-          const redeemed = await RewardRedemption.countDocuments({
-            reward: r._id,
-            status: { $in: ['active', 'used'] },
-          });
-          stockLeft = Math.max(0, r.stock - redeemed);
-        }
+        const stockLeft = r.stock ?? null;
+        const perUserLimit = r.perUserLimit ?? 1;
 
         const userRedeemed = await RewardRedemption.countDocuments({
           user: userId,
@@ -861,12 +862,13 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
           validDays: r.validDays,
           affordable: balance >= r.costPoints,
           stockLeft,
-          perUserLimit: r.perUserLimit || 1,
+          perUserLimit,
+          personal: Boolean(r.recipientStudent),
           userRedeemed,
           canRedeem:
             balance >= r.costPoints &&
             (stockLeft === null || stockLeft > 0) &&
-            userRedeemed < (r.perUserLimit || 1),
+            (!perUserLimit || userRedeemed < perUserLimit),
         };
       })
     );
@@ -901,12 +903,14 @@ router.get('/rewards/my-redemptions', auth, requireAuth, async (req, res) => {
 // ============================================================
 router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
   try {
+    if (req.userRole !== 'student') return res.status(403).json({ message: 'Student access required' });
     const userId = req.userId;
     const rewardId = req.params.id;
 
     // 1. load reward
     const reward = await Reward.findById(rewardId);
-    if (!reward || !reward.active) {
+    if (!reward || !reward.active || !Number.isSafeInteger(reward.costPoints) || reward.costPoints < 1 ||
+        (reward.recipientStudent && String(reward.recipientStudent) !== String(userId))) {
       return res.status(404).json({ message: 'reward not found' });
     }
 
@@ -925,10 +929,9 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
     }
 
     // 3. stock check (atomic decrement)
-    // STOCK = REMAINING: decremented by one per redemption; /api/rewards/:id/redeem treats it as a total instead. Intentional, don't make them match.
     if (reward.stock !== null && reward.stock !== undefined) {
       const updated = await Reward.findOneAndUpdate(
-        { _id: reward._id, stock: { $gte: 1 } },
+        { _id: reward._id, active: true, $or: [{ recipientStudent: null }, { recipientStudent: userId }], stock: { $gte: 1 } },
         { $inc: { stock: -1 } },
         { returnDocument: 'after' }
       );
@@ -939,49 +942,53 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
 
     // 4. per-user limit, taken atomically (two simultaneous redeems can't both pass)
     const { takeSlot, releaseSlot } = require('../models/RedemptionGuard');
-    const userKey = reward.perUserLimit ? `reward-user:${userId}:${reward._id}` : null;
-    if (userKey) {
-      const mine = await RewardRedemption.countDocuments({
-        user: userId,
-        reward: reward._id,
-        status: { $in: ['active', 'used'] },
-      });
-      if (!(await takeSlot(userKey, reward.perUserLimit, mine, null))) {
-        if (reward.stock !== null && reward.stock !== undefined) {
-          await Reward.updateOne({ _id: reward._id }, { $inc: { stock: 1 } });
-        }
-        return res.status(409).json({ message: 'you already redeemed this' });
-      }
-    }
-
-    // 5. create redemption FIRST so we have an id for idempotency
-    const { generateCode } = require('../services/engagement/rewardCodes');
-    const code = generateCode('TDC');
-    const expiresAt = new Date(
-      Date.now() + (reward.validDays || 30) * 24 * 60 * 60 * 1000
-    );
-
-   const redemption = await RewardRedemption.create({
-  user: userId,
-  reward: reward._id,
-  rewardBrand: reward.brand || null, // ✅ snapshot the brand at redemption time
-  code,
-  costPoints: reward.costPoints,
-  expiresAt,
-  status: 'active',
-  promoCode: reward.kind === 'promo_code' ? code : null,
-  snapshot: {
-    title: reward.title,
-    description: reward.description,
-    kind: reward.kind,
-    brand: reward.brand,
-  },
-});
-
-    // 6. deduct points (spend wrapper) — idempotent per redemption
-    const { spend } = require('../services/engagement/points');
+    const perUserLimit = reward.perUserLimit ?? 1;
+    const userKey = perUserLimit ? `reward-user:${userId}:${reward._id}` : null;
+    let slotTaken = false;
+    let redemption;
     let spendResult;
     try {
+      if (userKey) {
+        const mine = await RewardRedemption.countDocuments({
+          user: userId,
+          reward: reward._id,
+          status: { $in: ['active', 'used'] },
+        });
+        if (!(await takeSlot(userKey, perUserLimit, mine, null))) {
+          if (reward.stock !== null && reward.stock !== undefined) {
+            await Reward.updateOne({ _id: reward._id }, { $inc: { stock: 1 } });
+          }
+          return res.status(409).json({ message: 'you already redeemed this' });
+        }
+        slotTaken = true;
+      }
+
+      // 5. create redemption FIRST so we have an id for idempotency
+      const { generateCode } = require('../services/engagement/rewardCodes');
+      const code = generateCode('TDC');
+      const expiresAt = new Date(
+        Date.now() + (reward.validDays || 30) * 24 * 60 * 60 * 1000
+      );
+
+      redemption = await RewardRedemption.create({
+        user: userId,
+        reward: reward._id,
+        rewardBrand: reward.brand || null,
+        code,
+        costPoints: reward.costPoints,
+        expiresAt,
+        status: 'active',
+        promoCode: reward.kind === 'promo_code' ? code : null,
+        snapshot: {
+          title: reward.title,
+          description: reward.description,
+          kind: reward.kind,
+          brand: reward.brand,
+        },
+      });
+
+      // 6. deduct points (spend wrapper) — idempotent per redemption
+      const { spend } = require('../services/engagement/points');
       spendResult = await spend(
         userId,
         reward.costPoints,
@@ -992,11 +999,11 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
       );
     } catch (e) {
       // rollback redemption if points spend failed
-      await RewardRedemption.findByIdAndDelete(redemption._id);
+      if (redemption) await RewardRedemption.findByIdAndDelete(redemption._id);
       if (reward.stock !== null && reward.stock !== undefined) {
         await Reward.updateOne({ _id: reward._id }, { $inc: { stock: 1 } });
       }
-      if (userKey) await releaseSlot(userKey);
+      if (slotTaken) await releaseSlot(userKey);
       if (e.code === 'INSUFFICIENT_POINTS') {
         return res.status(409).json({ message: 'not enough points' });
       }
