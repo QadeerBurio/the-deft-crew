@@ -10,6 +10,7 @@ const audienceSchema = new mongoose.Schema({
 const benefitSchema = new mongoose.Schema({
   kind: { type: String, enum: ['percent', 'amount', 'item'], required: true },
   value: Number,
+  minBillAmount: Number,
   maxBillAmount: Number,
   item: String,
 }, { _id: false });

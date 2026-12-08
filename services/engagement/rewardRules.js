@@ -93,13 +93,21 @@ function validateBenefit(raw) {
   }
   if (['percent', 'amount'].includes(raw.kind) && Number.isSafeInteger(raw.value) && raw.value >= 1 &&
       raw.value <= (raw.kind === 'percent' ? 100 : 1_000_000)) {
+    const minimum = raw.minBillAmount;
+    if (minimum != null && (raw.kind !== 'percent' || !Number.isSafeInteger(minimum) || minimum < 1 || minimum > 1_000_000 || raw.maxBillAmount != null)) {
+      throw new TypeError('Enter a minimum bill amount from PKR 1 to 1,000,000 for a percentage reward.');
+    }
     const cap = raw.maxBillAmount;
     if (cap != null && (raw.kind !== 'percent' || !Number.isSafeInteger(cap) || cap < 1 || cap > 1_000_000)) {
       throw new TypeError('The percentage bill limit must be a whole PKR amount from 1 to 1,000,000.');
     }
-    return { kind: raw.kind, value: raw.value, ...(cap != null ? { maxBillAmount: cap } : {}) };
+    return { kind: raw.kind, value: raw.value, ...(minimum != null ? { minBillAmount: minimum } : {}), ...(cap != null ? { maxBillAmount: cap } : {}) };
   }
   throw new TypeError('Enter a percentage from 1 to 100, a positive PKR amount, or an item name.');
+}
+
+function billBelowMinimum(benefit, amount) {
+  return benefit?.kind === 'percent' && benefit.minBillAmount != null && amount < benefit.minBillAmount;
 }
 
 function billDiscount(benefit, amount) {
@@ -108,10 +116,11 @@ function billDiscount(benefit, amount) {
   if (typeof amount !== 'number' || !Number.isSafeInteger(paisa) || amount !== paisa / 100 || paisa < 1 || paisa > 100_000_000) {
     throw new TypeError('Enter a valid bill amount in PKR, up to 1,000,000.');
   }
+  if (billBelowMinimum(benefit, amount)) return null;
   const eligiblePaisa = benefit.kind === 'percent' && benefit.maxBillAmount != null
     ? Math.min(paisa, benefit.maxBillAmount * 100) : paisa;
   const discount = benefit.kind === 'percent' ? Math.round(eligiblePaisa * benefit.value / 100) : Math.min(paisa, benefit.value * 100);
   return { billAmount: paisa / 100, discountAmount: discount / 100, amountDue: (paisa - discount) / 100 };
 }
 
-module.exports = { brandIdsForRedemption, issuedForBrand, acceptedAtBrand, audienceOf, audienceQuery, eligible, validateAudience, validCost, catalogCost, validateBenefit, billDiscount, cityKey };
+module.exports = { brandIdsForRedemption, issuedForBrand, acceptedAtBrand, audienceOf, audienceQuery, eligible, validateAudience, validCost, catalogCost, validateBenefit, billDiscount, billBelowMinimum, cityKey };

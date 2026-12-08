@@ -188,6 +188,11 @@ router.post('/brand/redemptions/:id/use', auth, requireBrand, async (req, res) =
       return res.status(400).json({ message: err.message });
     }
 
+    if (!bill && rewardRules.billBelowMinimum(redemption.snapshot?.benefit, req.body?.billAmount)) {
+      const minimum = redemption.snapshot.benefit.minBillAmount.toLocaleString('en-PK');
+      return res.status(400).json({ message: `This reward requires a minimum bill of PKR ${minimum}.`, code: 'BELOW_MINIMUM_BILL' });
+    }
+
     // one conditional update: only one of two simultaneous "use" taps succeeds
     const used = await RewardRedemption.findOneAndUpdate(
       { _id: redemption._id, status: 'active', expiresAt: { $gt: new Date() } },

@@ -53,7 +53,7 @@ async function quoteCheckout({ offer, studentId, quote, bill, includeLoyaltyItem
 
   for (const reward of pointsRewards ?? await readyRewards(offer.brand, studentId)) {
     const calculated = billDiscount(reward.benefit, bill);
-    if (calculated.discountAmount <= best.breakdown.totalDiscount) continue;
+    if (!calculated || calculated.discountAmount <= best.breakdown.totalDiscount) continue;
     const breakdown = {
       ...base, offerDiscount: 0, reward: { ...reward.benefit, label: reward.title },
       combine: 'replace', used: 'reward', rewardDiscount: calculated.discountAmount,

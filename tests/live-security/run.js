@@ -483,18 +483,18 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
   const thirdToken = token("thirdBrand", "brand");
   const excludedToken = token("excludedBrand", "brand");
   const multi = {
-    title: "Three-brand capped reward", active: true, claimMode: "free", costPoints: 0, stock: 4,
+    title: "Three-brand minimum-spend reward", active: true, claimMode: "free", costPoints: 0, stock: 4,
     brands: [ids.A, ids.B, thirdBrand].map(String),
-    benefit: { kind: "percent", value: 20, maxBillAmount: 1000 },
+    benefit: { kind: "percent", value: 20, minBillAmount: 1000 },
   };
   const limited = await call("POST", `${rewardAdmin}/rewards`, { tok: T.admin, body: multi });
   const badCap = await call("POST", `${rewardAdmin}/rewards`, {
-    tok: T.admin, body: { ...multi, benefit: { ...multi.benefit, maxBillAmount: -1 } },
+    tok: T.admin, body: { ...multi, benefit: { ...multi.benefit, minBillAmount: -1 } },
   });
   const wrongRole = await call("POST", `${rewardAdmin}/rewards`, {
     tok: T.admin, body: { ...multi, brands: [String(ids.S2)] },
   });
-  check("admin can select three brands and a positive maximum bill, and invalid values are rejected",
+  check("admin can select three brands and a positive minimum bill, and invalid values are rejected",
     limited.status === 201 && limited.json.brands.length === 3 && badCap.status === 400 && wrongRole.status === 400,
     statuses([limited, badCap, wrongRole]));
   const limitedId = limited.json?._id;
@@ -504,19 +504,24 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
   const limitedLookups = await Promise.all([T.A, T.B, thirdToken, excludedToken].map(lookupAt));
   check("all three selected brands can verify the issued code, other brands cannot",
     limitedLookups.slice(0, 3).every(out => out.status === 200 && out.json.valid &&
-      out.json.redemption.reward.benefit.maxBillAmount === 1000) && limitedLookups[3].status === 403, statuses(limitedLookups));
+      out.json.redemption.reward.benefit.minBillAmount === 1000) && limitedLookups[3].status === 403, statuses(limitedLookups));
   await call("PUT", `${rewardAdmin}/rewards/${limitedId}`, {
-    tok: T.admin, body: { brands: [], benefit: { ...multi.benefit, maxBillAmount: 4000 } },
+    tok: T.admin, body: { brands: [], benefit: { ...multi.benefit, minBillAmount: 4000 } },
   });
   const outsideHistory = await call("GET", "/api/engagement/brand/redemptions", { tok: excludedToken });
   check("changing the offer to all brands cannot expose the earlier restricted code in history",
     outsideHistory.status === 200 && !outsideHistory.json.items.some(item => item.code === limitedCode));
+  const belowMinimum = await call("POST", `/api/engagement/brand/redemptions/${limitedClaim.json.redemption._id}/use`, {
+    tok: T.B, body: { billAmount: 999.99 },
+  });
+  check("a bill below the issued minimum leaves the reward code usable",
+    belowMinimum.status === 400 && belowMinimum.json.code === "BELOW_MINIMUM_BILL", belowMinimum.text);
   const useLimited = await call("POST", `/api/engagement/brand/redemptions/${limitedClaim.json.redemption._id}/use`, {
     tok: T.B, body: { billAmount: 4000 },
   });
-  check("20% on the first PKR 1,000 saves PKR 200 on a PKR 4,000 bill, even after editing the reward",
-    useLimited.status === 200 && useLimited.json.redemption.bill.discountAmount === 200 &&
-    useLimited.json.redemption.bill.amountDue === 3800, useLimited.text);
+  check("20% with a PKR 1,000 minimum saves PKR 800 on a PKR 4,000 bill, even after editing the reward",
+    useLimited.status === 200 && useLimited.json.redemption.bill.discountAmount === 800 &&
+    useLimited.json.redemption.bill.amountDue === 3200, useLimited.text);
   const useAgain = await call("POST", `/api/engagement/brand/redemptions/${limitedClaim.json.redemption._id}/use`, {
     tok: T.A, body: { billAmount: 4000 },
   });
@@ -527,7 +532,7 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
   });
   check("a newly issued all-brand code is accepted by a brand outside the old selection",
     generalClaim.status === 200 && generalLookup.status === 200 && generalLookup.json.valid &&
-    generalLookup.json.redemption.reward.benefit.maxBillAmount === 4000, statuses([generalClaim, generalLookup]));
+    generalLookup.json.redemption.reward.benefit.minBillAmount === 4000, statuses([generalClaim, generalLookup]));
 
   // ---------- leak scan ----------
   const leaky = responses.filter((x) => x.leaks.length);
