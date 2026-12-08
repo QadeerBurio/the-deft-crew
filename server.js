@@ -96,6 +96,10 @@ connectDB().then(() => {
     require("./services/socialPush").startScheduler();
   }
 
+  if (jobEnabled("rewardAnnouncements")) {
+    require("./services/engagement/rewardAnnouncements").start();
+  }
+
   // push receipts every 30 minutes (JOB_PUSH_RECEIPTS): delivered / failed on PushLog rows (the engagement gateway's
   // and every tracked push), dead tokens removed; the first pass 2 minutes after start
   if (jobEnabled("pushReceipts")) {

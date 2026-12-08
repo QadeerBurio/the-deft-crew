@@ -139,6 +139,7 @@ app.use("/api/offers", reqS("./routes/offer.routes"));
 app.use("/api/brands", reqS("./routes/brands.routes"));
 app.use("/api/promo-codes", reqS("./routes/promoCode.routes"));
 app.use("/api/notification", reqS("./routes/notification.routes"));
+process.env.JOB_REWARD_ANNOUNCEMENTS = "off"; // Drive notification batches directly below.
 app.use("/api/admin/engagement", reqS("./routes/adminEngagement.routes"));
 app.use("/api/rewards", reqS("./routes/rewards.routes"));
 app.use("/api/engagement", reqS("./routes/engagement.routes"));
@@ -329,6 +330,30 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
   const otherBrand = await call("POST", "/api/engagement/brand/redemptions/lookup", { tok: T.B, body: { code: issuedCode } });
   check("the issued reward code stays assigned to the original brand after editing the reward",
     edit.status === 200 && originalBrand.status === 200 && originalBrand.json?.valid && otherBrand.status === 403, statuses([edit, originalBrand, otherBrand]));
+
+  const rewardAnnouncements = reqS("./services/engagement/rewardAnnouncements");
+  const inboxFor = (id) => rows("Notification", note =>
+    note.metadata?.event === "reward_available" && same(note.metadata.params?.rewardId, id));
+  await rewardAnnouncements.processBatch();
+  const personalNotices = inboxFor(personalReward);
+  check("personal reward announcement goes only to the selected student",
+    personalNotices.length === 1 && same(personalNotices[0].recipient, ids.S4) &&
+    personalNotices[0].metadata.route === "Rewards");
+
+  const draft = await call("POST", `${rewardAdmin}/rewards`, {
+    tok: T.admin, body: { ...rewardDetails, title: "General campus reward", active: false },
+  });
+  const draftId = draft.json?._id;
+  check("a draft reward sends no announcement", draft.status === 201 &&
+    !(await rewardAnnouncements.processBatch()) && inboxFor(draftId).length === 0);
+  const published = await call("PUT", `${rewardAdmin}/rewards/${draftId}`, { tok: T.admin, body: { active: true } });
+  await rewardAnnouncements.processBatch();
+  const audience = inboxFor(draftId).map(note => String(note.recipient)).sort();
+  check("publishing a general reward announces to all students and excludes other roles",
+    published.status === 200 && audience.join(",") === [ids.S1, ids.S2, ids.S3, ids.S4].map(String).sort().join(","));
+  await reqS("./models/Reward").updateOne({ _id: draftId }, { $set: { "announcement.status": "queued", "announcement.afterStudent": null } });
+  await rewardAnnouncements.processBatch();
+  check("restarting a reward announcement batch does not duplicate inbox messages", inboxFor(draftId).length === 4);
 
   console.log("── 5. a new offer archives the old one");
   const revBefore = (await call("GET", "/api/offers/admin/brands-revenue", { tok: T.admin })).json?.summary;

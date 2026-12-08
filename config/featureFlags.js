@@ -250,6 +250,7 @@ const OPT_IN_DEFAULTS = new Set(["launchLinks"]);
 
 const JOBS = {
   eventIngestion: "events/scheduler: hourly Karachi event import, plus one pass 10s after start",
+  rewardAnnouncements: "engagement/rewardAnnouncements: queued reward notifications, every 30 seconds",
   socialPush: "socialPush: grouped pushes for new posts, confessions, listings, every minute",
   jobCleanup: "startup archive of foreign imported jobs, expired-job clean-up at start and every 6h, job field backfills",
   engagementScheduler: "engagement/schedular: daily drops, streak reminders, rollover, weekly reset (cron)",

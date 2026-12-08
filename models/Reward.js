@@ -1,12 +1,20 @@
 // models/Reward.js
 const mongoose = require('mongoose');
 
+const announcementSchema = new mongoose.Schema({
+  status: { type: String, enum: ['draft', 'queued', 'sent', 'cancelled'], required: true },
+  recipientStudent: { type: mongoose.Schema.Types.ObjectId, default: null },
+  afterStudent: { type: mongoose.Schema.Types.ObjectId, default: null },
+  leaseUntil: { type: Date, default: null },
+}, { _id: false });
+
 const rewardSchema = new mongoose.Schema(
   {
     title: { type: String, required: true },
     description: { type: String, default: '' },
     brand: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     recipientStudent: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    announcement: { type: announcementSchema, default: undefined },
     image: { type: String, default: '' },
     costPoints: { type: Number, required: true, min: 1, validate: Number.isSafeInteger },
     stock: { type: Number, default: null },
@@ -25,5 +33,7 @@ const rewardSchema = new mongoose.Schema(
 // ✅ Index for fast "rewards for this brand" queries
 rewardSchema.index({ brand: 1, active: 1 });
 rewardSchema.index({ active: 1, recipientStudent: 1, costPoints: 1 });
+
+rewardSchema.index({ 'announcement.status': 1, 'announcement.leaseUntil': 1, createdAt: 1 });
 
 module.exports = mongoose.model('Reward', rewardSchema);

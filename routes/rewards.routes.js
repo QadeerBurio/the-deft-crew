@@ -23,7 +23,7 @@ router.get('/', async (req, res) => {
       .sort({ costPoints: 1 })
       .lean();
 
-    res.json(rewards.map(({ recipientStudent, ...reward }) => ({
+    res.json(rewards.map(({ recipientStudent, announcement, ...reward }) => ({
       ...reward, personal: Boolean(recipientStudent), stockLeft: reward.stock ?? null,
     })));
   } catch (err) {

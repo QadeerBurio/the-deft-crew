@@ -14,6 +14,7 @@ const PointsLedger = require('../models/PointsLedger');
 const PushLog = require('../models/PushLog');
 const User = require('../models/User');
 
+const rewardAnnouncements = require('../services/engagement/rewardAnnouncements');
 const pushGateway = require('../services/engagement/pushGateway');
 
 const isAdmin = async (req, res, next) => {
@@ -962,7 +963,9 @@ router.get('/reward-students', async (req, res) => {
 });
 
 async function validateReward(req, res, next) {
-  const body = req.body || {};
+  const fields = ['title', 'description', 'image', 'costPoints', 'stock', 'perUserLimit', 'validDays', 'kind', 'active', 'brand', 'recipientStudent'];
+  req.body = Object.fromEntries(fields.filter(field => Object.hasOwn(req.body || {}, field)).map(field => [field, req.body[field]]));
+  const body = req.body;
   if ((req.method === 'POST' || Object.hasOwn(body, 'costPoints')) &&
       (!Number.isSafeInteger(body.costPoints) || body.costPoints < 1)) {
     return res.status(400).json({ message: 'Points cost must be a positive whole number.' });
@@ -1018,7 +1021,11 @@ router.get('/rewards', async (req, res) => {
 // POST /admin/engagement/rewards
 router.post('/rewards', validateReward, async (req, res) => {
   try {
-    const reward = await Reward.create(req.body);
+    const reward = await Reward.create({
+      ...req.body,
+      announcement: { status: req.body.active === false ? 'draft' : 'queued', recipientStudent: req.body.recipientStudent || null },
+    });
+    if (reward.announcement.status === 'queued') rewardAnnouncements.kick();
     res.status(201).json(reward);
   } catch (err) {
     res.status(500).json({ message: err.message });
@@ -1028,12 +1035,23 @@ router.post('/rewards', validateReward, async (req, res) => {
 // PUT /admin/engagement/rewards/:id
 router.put('/rewards/:id', validateReward, async (req, res) => {
   try {
-    const reward = await Reward.findByIdAndUpdate(
+    let reward = await Reward.findByIdAndUpdate(
       req.params.id,
       { $set: req.body },
       { returnDocument: 'after', runValidators: true }
     );
     if (!reward) return res.status(404).json({ message: 'reward not found' });
+    if (reward.active && reward.announcement?.status === 'draft') {
+      const queued = await Reward.findOneAndUpdate(
+        { _id: reward._id, active: true, 'announcement.status': 'draft', recipientStudent: reward.recipientStudent ?? null },
+        { $set: { 'announcement.status': 'queued', 'announcement.recipientStudent': reward.recipientStudent ?? null } },
+        { returnDocument: 'after' }
+      );
+      if (queued) {
+        reward = queued;
+        rewardAnnouncements.kick();
+      }
+    }
     res.json(reward);
   } catch (err) {
     res.status(500).json({ message: err.message });
