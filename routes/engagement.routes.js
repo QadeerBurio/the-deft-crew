@@ -6,6 +6,7 @@ const EngagementProfile = require('../models/EngagementProfile');
 const UserBadge = require('../models/UserBadge');
 const Reward = require('../models/Reward');
 const RewardRedemption = require('../models/RewardRedemption');
+const Notification = require('../models/Notification');
 const PointsLedger = require('../models/PointsLedger');
 const SavedItem = require('../models/SavedItem');
 const User = require('../models/User');
@@ -180,12 +181,34 @@ router.post('/brand/redemptions/:id/use', auth, requireBrand, async (req, res) =
 
     // one conditional update: only one of two simultaneous "use" taps succeeds
     const used = await RewardRedemption.findOneAndUpdate(
-      { _id: redemption._id, status: 'active' },
+      { _id: redemption._id, status: 'active', expiresAt: { $gt: new Date() } },
       { $set: { status: 'used', usedAt: new Date(), usedBy: req.userId } }, // usedBy: audit trail
       { returnDocument: 'after' }
     );
     if (!used) {
-      return res.status(400).json({ message: 'already used', status: 'used' });
+      return res.status(400).json({ message: 'This reward can no longer be used.' });
+    }
+    try {
+      const brand = await User.findById(req.userId).select('brandName name').lean().catch(() => req.user);
+      const title = (redemption.snapshot?.title || redemption.reward?.title || 'Your reward').slice(0, 120);
+      const brandName = (brand?.brandName || brand?.name || 'the brand').slice(0, 80);
+      await Notification.create({
+        recipient: used.user,
+        title: 'Reward used',
+        description: `${title} was marked as used by ${brandName}.`,
+        type: 'System',
+        icon: 'gift',
+        mood: 'sorted',
+        metadata: {
+          event: 'points_reward_used',
+          pushType: 'points_reward_used',
+          route: 'Rewards',
+          recipientId: String(used.user),
+          params: { usedRedemptionId: String(used._id) },
+        },
+      });
+    } catch (err) {
+      console.error('[brand/use] reward notification failed:', err.message);
     }
     await recordSafe('reward.used', String(redemption._id), {
       actor: req.userId, subject: { kind: 'RewardRedemption', id: redemption._id },

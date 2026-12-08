@@ -283,6 +283,13 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
   rs = await Promise.all([1, 2].map(() => call("POST", `/api/engagement/brand/redemptions/${ids.RC}/use`, { tok: T.A })));
   check("brand 'use' tapped twice at once → one ok, one refused", rs.filter((x) => x.status === 200).length === 1 && rs.filter((x) => x.status === 400).length === 1 && rows("RewardRedemption", (x) => same(x._id, ids.RC))[0].status === "used", statuses(rs));
 
+  const usedNotices = rows("Notification", note =>
+    note.metadata?.event === "points_reward_used" && same(note.metadata.params?.usedRedemptionId, ids.RC));
+  check("using a reward twice sends one confirmation to the student who owns the code",
+    usedNotices.length === 1 && same(usedNotices[0].recipient, ids.S4) &&
+    usedNotices[0].metadata.route === "Rewards" &&
+    /Alpha Cafe/.test(usedNotices[0].description) && !usedNotices[0].description.includes("TDC-USE-ONCE"));
+
   const rewardAdmin = "/api/admin/engagement";
   const students = await call("GET", `${rewardAdmin}/reward-students?q=sana`, { tok: T.admin });
   const forbiddenPicker = await call("GET", `${rewardAdmin}/reward-students?q=sana`, { tok: T.S1 });
