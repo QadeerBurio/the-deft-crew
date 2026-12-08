@@ -1173,57 +1173,56 @@ router.patch("/interviews/complete/:id", authMiddleware, async (req, res) => {
 // Get all candidates with filters
 router.get("/candidates/all", authMiddleware, async (req, res) => {
     try {
-        const { status, jobId, search, limit = 50 } = req.query;
-        let query = {};
-        
-        // If not admin, only show candidates for their jobs
-        if (!adminCan(req, "hiring.manage")) {
-            const myJobs = await Job.find({ postedBy: req.userId }).select('_id');
-            const jobIds = myJobs.map(job => job._id);
-            query.jobId = { $in: jobIds };
+        const { status, jobId, search, sort, page } = req.query;
+        const paginated = page !== undefined;
+        const limit = Math.min(paginated ? 100 : 1000, Math.max(1, parseInt(req.query.limit, 10) || 50));
+        const requestedPage = Math.max(1, parseInt(page, 10) || 1);
+        if (jobId !== undefined && (typeof jobId !== "string" || !mongoose.Types.ObjectId.isValid(jobId))) {
+            return res.status(400).json({ message: "Invalid job filter" });
         }
-        
-        if (status && status !== "all") query.status = status;
-        if (jobId) query.jobId = jobId;
-        if (search) {
+
+        const canReadAll = adminCan(req, "hiring.manage");
+        const jobScope = canReadAll ? {} : { postedBy: req.userId };
+        if (jobId) jobScope._id = jobId;
+        const searchTerm = typeof search === "string" ? search.trim().slice(0, 120) : "";
+        const restrictJobs = !canReadAll || !!jobId;
+        const jobs = restrictJobs || searchTerm ? await Job.find(jobScope).select("_id title").lean() : [];
+        const scope = restrictJobs ? { jobId: { $in: jobs.map(job => job._id) } } : {};
+        const query = { ...scope };
+        if (typeof status === "string" && status !== "all") query.status = status;
+        if (searchTerm) {
+            const pattern = new RegExp(searchTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
             query.$or = [
-                { fullName: { $regex: search, $options: 'i' } },
-                { email: { $regex: search, $options: 'i' } },
-                { phone: { $regex: search, $options: 'i' } }
+                { fullName: pattern },
+                { email: pattern },
+                { phone: pattern },
+                { jobId: { $in: jobs.filter(job => pattern.test(job.title)).map(job => job._id) } },
             ];
         }
-        
-        const candidates = await JobApplication.find(query)
-            .populate('jobId', 'title department location companyName salary')
-            .sort({ appliedAt: -1 })
-            .limit(parseInt(limit));
-        
-        res.json(candidates);
+
+        const order = new Map([
+            ["oldest", { appliedAt: 1, _id: 1 }],
+            ["name", { fullName: 1, _id: 1 }],
+            ["experience", { yearsOfExperience: -1, _id: -1 }],
+        ]).get(sort) || { appliedAt: -1, _id: -1 };
+        const list = JobApplication.find(query)
+            .populate("jobId", "title department location companyName salary")
+            .sort(order)
+            .limit(limit);
+        if (!paginated) return res.json(await list);
+
+        const [total, groups] = await Promise.all([
+            JobApplication.countDocuments(query),
+            JobApplication.aggregate([{ $match: scope }, { $group: { _id: "$status", count: { $sum: 1 } } }]),
+        ]);
+        const totalPages = Math.max(1, Math.ceil(total / limit));
+        const currentPage = Math.min(requestedPage, totalPages);
+        const candidates = await list.skip((currentPage - 1) * limit);
+        const counts = Object.fromEntries(groups.map(group => [group._id, group.count]));
+        counts.total = groups.reduce((sum, group) => sum + group.count, 0);
+        res.json({ candidates, total, page: currentPage, totalPages, counts });
     } catch (err) {
         console.error("Error fetching candidates:", err);
-        res.status(500).json({ error: err.message });
-    }
-});
-
-// Get single candidate details
-router.get("/candidates/:id", authMiddleware, async (req, res) => {
-    try {
-        const candidate = await JobApplication.findById(req.params.id)
-            .populate('jobId', 'title department location companyName salary description requirements');
-        
-        if (!candidate) {
-            return res.status(404).json({ message: "Candidate not found" });
-        }
-        
-        // Check permission
-        const job = await Job.findById(candidate.jobId?._id);
-        if (!ownsJob(req, job) && candidate.userId.toString() !== req.userId) {
-            return res.status(403).json({ message: "Access denied" });
-        }
-        
-        res.json(candidate);
-    } catch (err) {
-        console.error(err);
         res.status(500).json({ error: err.message });
     }
 });
@@ -1331,6 +1330,30 @@ router.get("/candidates/export", authMiddleware, async (req, res) => {
         }));
         
         res.json(exportData);
+    } catch (err) {
+        console.error(err);
+        res.status(500).json({ error: err.message });
+    }
+});
+
+// Get single candidate details
+router.get("/candidates/:id", authMiddleware, async (req, res) => {
+    try {
+        if (!mongoose.Types.ObjectId.isValid(req.params.id)) return res.status(404).json({ message: "Candidate not found" });
+        const candidate = await JobApplication.findById(req.params.id)
+            .populate('jobId', 'title department location companyName salary description requirements');
+
+        if (!candidate) {
+            return res.status(404).json({ message: "Candidate not found" });
+        }
+
+        // Check permission
+        const job = await Job.findById(candidate.jobId?._id);
+        if (!ownsJob(req, job) && candidate.userId.toString() !== req.userId) {
+            return res.status(403).json({ message: "Access denied" });
+        }
+
+        res.json(candidate);
     } catch (err) {
         console.error(err);
         res.status(500).json({ error: err.message });

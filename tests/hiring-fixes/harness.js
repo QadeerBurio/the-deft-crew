@@ -57,6 +57,7 @@ const condOk = (val, cond) => {
     return Object.entries(cond).every(([op, arg]) => {
       if (op === "$gt") return vals.some((v) => v > norm(arg));
       if (op === "$ne") return !vals.includes(norm(arg));
+      if (op === "$in") return arg.some((value) => vals.includes(norm(value)));
       if (op === "$regex") return vals.some((v) => new RegExp(arg).test(v));
       throw new Error(`aggregate test: unsupported ${op}`);
     });

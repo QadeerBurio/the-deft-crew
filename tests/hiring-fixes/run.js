@@ -34,6 +34,31 @@ const apply = (jobId, tok) => call("POST", `/api/jobs/apply/${jobId}`, { tok, bo
   r = await apply(open, T.S1);
   check("apply before the deadline: 201", r.status === 201, r.text.slice(0, 120));
 
+  // ---------- candidate list and export ----------
+  const competingJob = oid();
+  fake.seed(coll("Job"), [jobDoc(competingJob, ids.E2)]);
+  const applicants = Array.from({ length: 12 }, (_, index) => ({
+    _id: oid(), jobId: open, userId: ids.S1, fullName: `Own applicant ${index}`,
+    email: `applicant${index}@test.local`, status: index % 2 ? "shortlisted" : "pending",
+    appliedAt: new Date(Date.now() + index * 1000),
+  }));
+  fake.seed(coll("JobApplication"), [...applicants, {
+    _id: oid(), jobId: competingJob, userId: ids.S1, fullName: "Other employer applicant",
+    email: "other@test.local", status: "shortlisted", appliedAt: new Date(),
+  }]);
+  r = await call("GET", `/api/jobs/candidates/all?jobId=${competingJob}`, { tok: T.E1 });
+  check("another employer's job filter returns no candidates", r.status === 200 && r.json.length === 0, r.text);
+  r = await call("GET", `/api/jobs/candidates/all?jobId=${competingJob}`, { tok: T.E2 });
+  check("the job owner can list the same job's candidate", r.status === 200 && r.json.length === 1 && r.json[0].email === "other@test.local", r.text);
+  r = await call("GET", "/api/jobs/candidates/all?page=2&limit=4&status=shortlisted&search=Backend+Engineer", { tok: T.E1 });
+  check("candidate pages filter by title and status and retain owner-scoped counts",
+    r.status === 200 && r.json.page === 2 && r.json.totalPages === 2 && r.json.total === 6 &&
+    r.json.counts?.total === 13 && r.json.counts?.shortlisted === 6 &&
+    r.json.candidates?.map(candidate => candidate.fullName).join(",") === "Own applicant 3,Own applicant 1", r.text);
+  r = await call("GET", "/api/jobs/candidates/export", { tok: T.E1 });
+  check("candidate export reaches the CSV data route and only returns owned candidates",
+    r.status === 200 && r.json.length === 13 && r.json.every(row => row.Email !== "other@test.local"), r.text.slice(0, 150));
+
   // ---------- PUT /update ----------
   r = await call("PUT", `/api/jobs/update/${open}`, { tok: T.E1, body: { title: "Backend Engineer II", postedBy: String(ids.E2), totalApplications: 999, views: 5000, archivedAt: null, featured: true, isExternal: true, externalUrl: "https://evil.example" } });
   const j1 = rows("Job", (j) => same(j._id, open))[0];
