@@ -475,6 +475,60 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
   r = await call("DELETE", `/api/jobs/delete/${ids.J3}`, { tok: T.E });
   check("another employer's / imported job → 403", r.status === 403, r.status);
 
+  const thirdBrand = oid();
+  const excludedBrand = oid();
+  fake.seed(coll("User"), [user(thirdBrand, "brand", "thirdbrand"), user(excludedBrand, "brand", "excludedbrand")]);
+  ids.thirdBrand = thirdBrand;
+  ids.excludedBrand = excludedBrand;
+  const thirdToken = token("thirdBrand", "brand");
+  const excludedToken = token("excludedBrand", "brand");
+  const multi = {
+    title: "Three-brand capped reward", active: true, claimMode: "free", costPoints: 0, stock: 4,
+    brands: [ids.A, ids.B, thirdBrand].map(String),
+    benefit: { kind: "percent", value: 20, maxBillAmount: 1000 },
+  };
+  const limited = await call("POST", `${rewardAdmin}/rewards`, { tok: T.admin, body: multi });
+  const badCap = await call("POST", `${rewardAdmin}/rewards`, {
+    tok: T.admin, body: { ...multi, benefit: { ...multi.benefit, maxBillAmount: -1 } },
+  });
+  const wrongRole = await call("POST", `${rewardAdmin}/rewards`, {
+    tok: T.admin, body: { ...multi, brands: [String(ids.S2)] },
+  });
+  check("admin can select three brands and a positive maximum bill, and invalid values are rejected",
+    limited.status === 201 && limited.json.brands.length === 3 && badCap.status === 400 && wrongRole.status === 400,
+    statuses([limited, badCap, wrongRole]));
+  const limitedId = limited.json?._id;
+  const limitedClaim = await call("POST", `/api/engagement/rewards/${limitedId}/redeem`, { tok: T.S2 });
+  const limitedCode = limitedClaim.json?.redemption?.code;
+  const lookupAt = t => call("POST", "/api/engagement/brand/redemptions/lookup", { tok: t, body: { code: limitedCode } });
+  const limitedLookups = await Promise.all([T.A, T.B, thirdToken, excludedToken].map(lookupAt));
+  check("all three selected brands can verify the issued code, other brands cannot",
+    limitedLookups.slice(0, 3).every(out => out.status === 200 && out.json.valid &&
+      out.json.redemption.reward.benefit.maxBillAmount === 1000) && limitedLookups[3].status === 403, statuses(limitedLookups));
+  await call("PUT", `${rewardAdmin}/rewards/${limitedId}`, {
+    tok: T.admin, body: { brands: [], benefit: { ...multi.benefit, maxBillAmount: 4000 } },
+  });
+  const outsideHistory = await call("GET", "/api/engagement/brand/redemptions", { tok: excludedToken });
+  check("changing the offer to all brands cannot expose the earlier restricted code in history",
+    outsideHistory.status === 200 && !outsideHistory.json.items.some(item => item.code === limitedCode));
+  const useLimited = await call("POST", `/api/engagement/brand/redemptions/${limitedClaim.json.redemption._id}/use`, {
+    tok: T.B, body: { billAmount: 4000 },
+  });
+  check("20% on the first PKR 1,000 saves PKR 200 on a PKR 4,000 bill, even after editing the reward",
+    useLimited.status === 200 && useLimited.json.redemption.bill.discountAmount === 200 &&
+    useLimited.json.redemption.bill.amountDue === 3800, useLimited.text);
+  const useAgain = await call("POST", `/api/engagement/brand/redemptions/${limitedClaim.json.redemption._id}/use`, {
+    tok: T.A, body: { billAmount: 4000 },
+  });
+  check("using the code at one selected brand prevents reuse at another", useAgain.status === 400);
+  const generalClaim = await call("POST", `/api/rewards/${limitedId}/redeem`, { tok: T.S3 });
+  const generalLookup = await call("POST", "/api/engagement/brand/redemptions/lookup", {
+    tok: excludedToken, body: { code: generalClaim.json?.redemption?.code },
+  });
+  check("a newly issued all-brand code is accepted by a brand outside the old selection",
+    generalClaim.status === 200 && generalLookup.status === 200 && generalLookup.json.valid &&
+    generalLookup.json.redemption.reward.benefit.maxBillAmount === 4000, statuses([generalClaim, generalLookup]));
+
   // ---------- leak scan ----------
   const leaky = responses.filter((x) => x.leaks.length);
   check(`leak scan: ${responses.length} responses, none expose hidden user fields`, leaky.length === 0, leaky.map((x) => `${x.url} ${x.leaks.join(",")}`).join(" | "));

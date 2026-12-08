@@ -376,8 +376,8 @@ const redemptionsOf = (offerKey, who) => (offerDoc(ids[offerKey]).redemptions ||
   const rewardId = oid(), smallerId = oid(), otherId = oid();
   const starts = { user: ids.S3, reward: oid(), status: "active", expiresAt: new Date(Date.now() + 86400000), costPoints: 0 };
   fake.seed(coll("RewardRedemption"), [
-    { ...starts, _id: rewardId, code: "POINTS-WIN", rewardBrand: ids.E, snapshot: { title: "PKR 350 reward", brand: ids.E, benefit: { kind: "amount", value: 350 } } },
-    { ...starts, _id: smallerId, code: "POINTS-SMALL", snapshot: { title: "PKR 100 reward", brand: null, benefit: { kind: "amount", value: 100 } } },
+    { ...starts, _id: rewardId, code: "POINTS-WIN", rewardBrand: null, snapshot: { title: "Capped 35% reward", brands: [ids.E, ids.C], benefit: { kind: "percent", value: 35, maxBillAmount: 1000 } } },
+    { ...starts, _id: smallerId, code: "POINTS-SMALL", snapshot: { title: "PKR 100 reward", brands: [], benefit: { kind: "amount", value: 100 } } },
     { ...starts, _id: otherId, code: "POINTS-OTHER-BRAND", snapshot: { title: "Another brand", brand: ids.C, benefit: { kind: "percent", value: 100 } } },
   ]);
   r = await call("POST", "/api/offers/scan-verify", { tok: T.S3, body: { offerId: String(ids.oE), userId: String(ids.S3) } });
@@ -393,6 +393,10 @@ const redemptionsOf = (offerKey, who) => (offerDoc(ids[offerKey]).redemptions ||
     preview.status === 200 && preview.json.breakdown.offerDiscount === 0 &&
     preview.json.breakdown.totalDiscount === 350 && preview.json.confirmation?.rewardId === String(rewardId) &&
     repeatPreview.json.confirmation?.id === preview.json.confirmation?.id, preview.text);
+  const largerBill = await call("POST", "/api/offers/checkout-quote", { tok: T.E, body: { ...billRequest, billAmount: 2000 } });
+  check("QR checkout compares the capped percentage reward against the full-bill loyalty discount",
+    largerBill.status === 200 && largerBill.json.confirmation?.source === "loyalty" &&
+    largerBill.json.breakdown.totalDiscount === 500, largerBill.text);
   const changed = await call("POST", "/api/offers/redeem-payment", { tok: T.E, body: { ...billRequest, billAmount: 1100, confirmation: preview.json.confirmation } });
   check("changing the bill requires a new quote before any reward is consumed", changed.status === 409 && changed.json.code === "DISCOUNT_CHANGED", changed.text);
   const payment = { ...billRequest, confirmation: preview.json.confirmation };

@@ -2,7 +2,7 @@ const loyalty = require('../loyalty');
 const Offer = require('../../models/Offer');
 const RewardRedemption = require('../../models/RewardRedemption');
 const { withTransaction } = require('../../utils/transaction');
-const { billDiscount } = require('./rewardRules');
+const { billDiscount, acceptedAtBrand } = require('./rewardRules');
 
 const { LoyaltyError } = loyalty;
 const moneyKinds = ['percent', 'amount'];
@@ -11,10 +11,7 @@ function eligibleRewardFilter(brandId, studentId) {
   return {
     user: studentId, status: 'active', expiresAt: { $gt: new Date() },
     'snapshot.benefit.kind': { $in: moneyKinds },
-    $or: [
-      { 'snapshot.brand': brandId },
-      { 'snapshot.brand': null, rewardBrand: null },
-    ],
+    ...acceptedAtBrand(brandId),
   };
 }
 

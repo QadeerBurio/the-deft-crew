@@ -59,13 +59,46 @@ const validCost = (reward) => reward.claimMode === 'free' ? reward.costPoints ==
   : Number.isSafeInteger(reward.costPoints) && reward.costPoints >= 1;
 const catalogCost = { $or: [{ costPoints: { $gte: 1 } }, { claimMode: 'free', costPoints: 0 }] };
 
+function brandIdsForRedemption(redemption) {
+  if (Array.isArray(redemption.snapshot?.brands)) return redemption.snapshot.brands;
+  if (Object.hasOwn(redemption.snapshot || {}, 'brand')) {
+    return redemption.snapshot.brand ? [redemption.snapshot.brand] : [];
+  }
+  if (redemption.rewardBrand) return [redemption.rewardBrand];
+  if (Array.isArray(redemption.reward?.brands)) return redemption.reward.brands;
+  const legacyBrand = redemption.reward?.brand?._id || redemption.reward?.brand;
+  return legacyBrand ? [legacyBrand] : [];
+}
+
+function issuedForBrand(brandId) {
+  return [
+    { 'snapshot.brands': brandId },
+    { 'snapshot.brands': { $exists: false }, 'snapshot.brand': brandId },
+    { 'snapshot.brands': { $exists: false }, 'snapshot.brand': { $exists: false }, rewardBrand: brandId },
+  ];
+}
+
+function acceptedAtBrand(brandId) {
+  return { $or: [
+    ...issuedForBrand(brandId),
+    { 'snapshot.brands': { $size: 0 } },
+    { 'snapshot.brands': { $exists: false }, 'snapshot.brand': null, rewardBrand: null },
+  ] };
+}
+
 function validateBenefit(raw) {
   if (raw == null) return null; // Existing rewards with written details.
   if (raw.kind === 'item' && typeof raw.item === 'string' && raw.item.trim() && raw.item.trim().length <= 120) {
     return { kind: 'item', item: raw.item.trim() };
   }
   if (['percent', 'amount'].includes(raw.kind) && Number.isSafeInteger(raw.value) && raw.value >= 1 &&
-      raw.value <= (raw.kind === 'percent' ? 100 : 1_000_000)) return { kind: raw.kind, value: raw.value };
+      raw.value <= (raw.kind === 'percent' ? 100 : 1_000_000)) {
+    const cap = raw.maxBillAmount;
+    if (cap != null && (raw.kind !== 'percent' || !Number.isSafeInteger(cap) || cap < 1 || cap > 1_000_000)) {
+      throw new TypeError('The percentage bill limit must be a whole PKR amount from 1 to 1,000,000.');
+    }
+    return { kind: raw.kind, value: raw.value, ...(cap != null ? { maxBillAmount: cap } : {}) };
+  }
   throw new TypeError('Enter a percentage from 1 to 100, a positive PKR amount, or an item name.');
 }
 
@@ -75,8 +108,10 @@ function billDiscount(benefit, amount) {
   if (typeof amount !== 'number' || !Number.isSafeInteger(paisa) || amount !== paisa / 100 || paisa < 1 || paisa > 100_000_000) {
     throw new TypeError('Enter a valid bill amount in PKR, up to 1,000,000.');
   }
-  const discount = benefit.kind === 'percent' ? Math.round(paisa * benefit.value / 100) : Math.min(paisa, benefit.value * 100);
+  const eligiblePaisa = benefit.kind === 'percent' && benefit.maxBillAmount != null
+    ? Math.min(paisa, benefit.maxBillAmount * 100) : paisa;
+  const discount = benefit.kind === 'percent' ? Math.round(eligiblePaisa * benefit.value / 100) : Math.min(paisa, benefit.value * 100);
   return { billAmount: paisa / 100, discountAmount: discount / 100, amountDue: (paisa - discount) / 100 };
 }
 
-module.exports = { audienceOf, audienceQuery, eligible, validateAudience, validCost, catalogCost, validateBenefit, billDiscount, cityKey };
+module.exports = { brandIdsForRedemption, issuedForBrand, acceptedAtBrand, audienceOf, audienceQuery, eligible, validateAudience, validCost, catalogCost, validateBenefit, billDiscount, cityKey };

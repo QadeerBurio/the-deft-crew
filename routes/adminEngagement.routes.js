@@ -986,7 +986,7 @@ router.post('/reward-audience/preview', async (req, res) => {
 });
 
 async function validateReward(req, res, next) {
-  const fields = ['title', 'description', 'image', 'costPoints', 'stock', 'perUserLimit', 'validDays', 'kind', 'active', 'brand', 'recipientStudent', 'audience', 'claimMode', 'benefit'];
+  const fields = ['title', 'description', 'image', 'costPoints', 'stock', 'perUserLimit', 'validDays', 'kind', 'active', 'brand', 'brands', 'recipientStudent', 'audience', 'claimMode', 'benefit'];
   req.body = Object.fromEntries(fields.filter(field => Object.hasOwn(req.body || {}, field)).map(field => [field, req.body[field]]));
   const body = req.body;
   if (req.method === 'POST' || Object.hasOwn(body, 'costPoints') || Object.hasOwn(body, 'claimMode')) {
@@ -1007,6 +1007,19 @@ async function validateReward(req, res, next) {
       body.recipientStudent = null;
     }
     if (Object.hasOwn(body, 'benefit')) body.benefit = rewardRules.validateBenefit(body.benefit);
+    if (Object.hasOwn(body, 'brands')) {
+      if (!Array.isArray(body.brands) || body.brands.length > 100 ||
+          body.brands.some(id => typeof id !== 'string' || !isObjectIdOrHexString(id))) {
+        return res.status(400).json({ message: 'Select valid brands, up to 100 per reward.' });
+      }
+      body.brands = [...new Set(body.brands.map(id => id.toLowerCase()))];
+      const count = await User.countDocuments({ _id: { $in: body.brands }, role: 'brand' });
+      if (count !== body.brands.length) return res.status(400).json({ message: 'One or more selected brands could not be found.' });
+      body.brand = null;
+    } else if (Object.hasOwn(body, 'brand')) {
+      // A legacy editor can still assign one brand (or explicitly clear the scope).
+      body.brands = body.brand == null ? [] : [body.brand];
+    }
     for (const [field, role] of [['brand', 'brand'], ['recipientStudent', 'student']]) {
       if (!Object.hasOwn(body, field) || body[field] === null) continue;
       if (!isObjectIdOrHexString(body[field]) || !await User.exists({ _id: body[field], role })) {
@@ -1024,6 +1037,7 @@ router.get('/rewards', async (req, res) => {
   try {
     const rewards = await Reward.find({})
       .populate('brand', 'name brandName logo')
+      .populate({ path: 'brands', select: 'name brandName logo', transform: (doc, id) => doc || id })
       .populate({ path: 'recipientStudent', select: 'name rollNo universityName', transform: (doc, id) => doc || id })
       .populate({ path: 'audience.students', select: 'name rollNo universityName', transform: (doc, id) => doc || id })
       .sort({ createdAt: -1 })

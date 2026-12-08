@@ -23,6 +23,7 @@ router.get('/', async (req, res) => {
     const student = await User.findById(req.userId).select('_id city university').lean();
     const rewards = await Reward.find({ active: true, ...rewardRules.catalogCost })
       .populate('brand', 'name brandName logo')
+      .populate('brands', 'name brandName logo')
       .sort({ costPoints: 1 })
       .lean();
 
@@ -164,6 +165,7 @@ router.post('/:id/redeem', async (req, res) => {
           description: reward.description,
           kind: reward.kind,
           brand: reward.brand,
+          brands: reward.brands ?? (reward.brand ? [reward.brand] : []),
           benefit: reward.benefit || undefined,
         },
       });

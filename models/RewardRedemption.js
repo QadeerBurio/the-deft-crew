@@ -33,10 +33,11 @@ const redemptionSchema = new mongoose.Schema(
 
     snapshot: {
       title: String,
-      benefit: { kind: String, value: Number, item: String },
+      benefit: { kind: String, value: Number, item: String, maxBillAmount: Number },
       description: String,
       kind: String,
       brand: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+      brands: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], default: undefined },
     },
 
     promoCode: { type: String, default: null },
@@ -45,6 +46,7 @@ const redemptionSchema = new mongoose.Schema(
   { timestamps: true }
 );
 
+redemptionSchema.index({ 'snapshot.brands': 1, createdAt: -1 });
 redemptionSchema.index({ user: 1, reward: 1, status: 1 });
 
 module.exports = mongoose.model('RewardRedemption', redemptionSchema);

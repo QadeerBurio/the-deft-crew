@@ -10,6 +10,7 @@ const audienceSchema = new mongoose.Schema({
 const benefitSchema = new mongoose.Schema({
   kind: { type: String, enum: ['percent', 'amount', 'item'], required: true },
   value: Number,
+  maxBillAmount: Number,
   item: String,
 }, { _id: false });
 
@@ -26,6 +27,7 @@ const rewardSchema = new mongoose.Schema(
     title: { type: String, required: true },
     description: { type: String, default: '' },
     brand: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
+    brands: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], default: undefined },
     recipientStudent: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     audience: { type: audienceSchema, default: undefined },
     benefit: { type: benefitSchema, default: undefined },
@@ -48,6 +50,7 @@ const rewardSchema = new mongoose.Schema(
 
 // ✅ Index for fast "rewards for this brand" queries
 rewardSchema.index({ brand: 1, active: 1 });
+rewardSchema.index({ brands: 1, active: 1 });
 rewardSchema.index({ active: 1, recipientStudent: 1, costPoints: 1 });
 
 rewardSchema.index({ 'announcement.status': 1, 'announcement.leaseUntil': 1, createdAt: 1 });

@@ -48,21 +48,22 @@ async function requireBrand(req, res, next) {
 
 // Helper: can this brand redeem this reward?
 // Returns { allowed: bool, reason?: string }
-function brandForRedemption(redemption) {
-  if (Object.hasOwn(redemption.snapshot || {}, 'brand')) return redemption.snapshot.brand;
-  return redemption.rewardBrand || redemption.reward?.brand?._id || redemption.reward?.brand;
+function canBrandRedeem(brandId, redemption) {
+  const brands = rewardRules.brandIdsForRedemption(redemption);
+  const allowed = brands.length === 0 || brands.some(id => String(id) === String(brandId));
+  return { allowed, reason: allowed ? null : 'this code is not for your brand' };
 }
 
-function canBrandRedeem(brandId, redemption) {
-  const rewardBrandId = brandForRedemption(redemption);
-  if (!rewardBrandId) {
-    // platform-wide reward → any brand can redeem
-    return { allowed: true };
-  }
-  if (String(rewardBrandId) === String(brandId)) {
-    return { allowed: true };
-  }
-  return { allowed: false, reason: 'this code is not for your brand' };
+async function brandHistoryFilter(brandId) {
+  const rewards = await Reward.find({ $or: [{ brand: brandId }, { brands: brandId }] }).select('_id').lean();
+  return { $or: [
+    ...rewardRules.issuedForBrand(brandId),
+    { usedBy: brandId },
+    {
+      'snapshot.brands': { $exists: false }, 'snapshot.brand': { $exists: false },
+      rewardBrand: null, reward: { $in: rewards.map(reward => reward._id) },
+    },
+  ] };
 }
 
 // ────────────────────────────────────────────────────────────
@@ -82,7 +83,7 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, async (req, res) =>
       .populate('user', 'name email rollNo profileImage university')
       .populate({
         path: 'reward',
-        select: 'title description costPoints kind brand validDays',
+        select: 'title description costPoints kind brand brands validDays',
         populate: { path: 'brand', select: 'name brandName logo' },
       })
       .lean();
@@ -104,12 +105,11 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, async (req, res) =>
     const usable = redemption.status === 'active' && !expired;
 
     // Figure out the brand display name
-    const issuedBrandId = brandForRedemption(redemption);
-    const currentBrand = redemption.reward?.brand;
-    const issuedBrand = issuedBrandId && (String(currentBrand?._id) === String(issuedBrandId)
-      ? currentBrand
-      : await User.findById(issuedBrandId).select('name brandName').lean());
-    const rewardBrandName = issuedBrandId ? issuedBrand?.brandName || issuedBrand?.name || 'Brand reward' : null;
+    const issuedBrands = rewardRules.brandIdsForRedemption(redemption);
+    const brands = issuedBrands.length
+      ? await User.find({ _id: { $in: issuedBrands } }).select('name brandName').lean()
+      : [];
+    const brandNames = new Map(brands.map(brand => [String(brand._id), brand.brandName || brand.name]));
 
     res.json({
       valid: usable,
@@ -136,7 +136,7 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, async (req, res) =>
             redemption.reward?.description || redemption.snapshot?.description,
           kind: redemption.snapshot?.kind || redemption.reward?.kind,
           benefit: redemption.snapshot?.benefit?.kind ? redemption.snapshot.benefit : null,
-          brand: rewardBrandName, // null = platform-wide
+          brand: issuedBrands.length ? issuedBrands.map(id => brandNames.get(String(id)) || 'Brand').join(', ') : null,
         },
       },
     });
@@ -154,7 +154,7 @@ router.post('/brand/redemptions/:id/use', auth, requireBrand, async (req, res) =
   try {
     const redemption = await RewardRedemption.findById(req.params.id).populate(
       'reward',
-      'brand title kind'
+      'brand brands title kind'
     ).lean();
 
     if (!redemption) {
@@ -249,17 +249,9 @@ router.post('/brand/redemptions/:id/use', auth, requireBrand, async (req, res) =
 router.post('/brand/redemptions/auto-expire', auth, requireBrand, async (req, res) => {
   try {
     // ✅ Only expire codes this brand owns OR this brand used
-    const myRewards = await Reward.find({ brand: req.userId })
-      .select('_id')
-      .lean();
-    const myRewardIds = myRewards.map((r) => r._id);
-
     const result = await RewardRedemption.updateMany(
       {
-        $or: [
-          { reward: { $in: myRewardIds } },
-          { usedBy: req.userId },
-        ],
+        ...await brandHistoryFilter(req.userId),
         status: 'active',
         expiresAt: { $lt: new Date() },
       },
@@ -279,17 +271,7 @@ router.post('/brand/redemptions/auto-expire', auth, requireBrand, async (req, re
 // ────────────────────────────────────────────────────────────
 router.get('/brand/redemptions', auth, requireBrand, async (req, res) => {
   try {
-    const myRewards = await Reward.find({ brand: req.userId })
-      .select('_id title costPoints')
-      .lean();
-    const myRewardIds = myRewards.map((r) => r._id);
-
-    const items = await RewardRedemption.find({
-      $or: [
-        { reward: { $in: myRewardIds } }, // codes for this brand's rewards
-        { usedBy: req.userId },           // codes this brand used
-      ],
-    })
+    const items = await RewardRedemption.find(await brandHistoryFilter(req.userId))
       .sort({ createdAt: -1 })
       .limit(500)
       .populate('user', 'name email rollNo')
@@ -323,17 +305,7 @@ router.get('/brand/redemptions', auth, requireBrand, async (req, res) => {
 // ────────────────────────────────────────────────────────────
 router.get('/brand/redeem-stats', auth, requireBrand, async (req, res) => {
   try {
-    const myRewards = await Reward.find({ brand: req.userId })
-      .select('_id costPoints')
-      .lean();
-    const myRewardIds = myRewards.map((r) => r._id);
-
-    const match = {
-      $or: [
-        { reward: { $in: myRewardIds } },
-        { usedBy: req.userId },
-      ],
-    };
+    const match = await brandHistoryFilter(req.userId);
 
     const [total, active, used, expired, cancelled] = await Promise.all([
       RewardRedemption.countDocuments(match),
@@ -344,7 +316,7 @@ router.get('/brand/redeem-stats', auth, requireBrand, async (req, res) => {
     ]);
 
     const usedRedemptions = await RewardRedemption.find({
-      ...match,
+      usedBy: req.userId,
       status: 'used',
     })
       .select('costPoints')
@@ -869,6 +841,7 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
     const student = await User.findById(userId).select('_id city university').lean();
     const rewards = await Reward.find({ active: true, ...rewardRules.catalogCost })
       .populate('brand', 'name brandName logo')
+      .populate({ path: 'brands', select: 'name brandName logo', transform: (doc, id) => doc || id })
       .sort({ costPoints: 1 })
       .lean();
 
@@ -888,8 +861,11 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
           _id: r._id,
           title: r.title,
           description: r.description,
+          brands: (r.brands || []).map(brand => ({
+            name: brand.brandName || brand.name || 'Brand', logo: brand.logo,
+          })),
           brand: r.brand
-            ? { name: r.brand.name || r.brand.brandName, logo: r.brand.logo }
+            ? { name: r.brand.brandName || r.brand.name, logo: r.brand.logo }
             : null,
           image: r.image,
           costPoints: r.costPoints,
@@ -1023,6 +999,7 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
           description: reward.description,
           kind: reward.kind,
           brand: reward.brand,
+          brands: reward.brands ?? (reward.brand ? [reward.brand] : []),
           benefit: reward.benefit || undefined,
         },
       });
