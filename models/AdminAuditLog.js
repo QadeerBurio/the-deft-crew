@@ -6,6 +6,9 @@ const mongoose = require("mongoose");
 const adminAuditLogSchema = new mongoose.Schema({
   action: { type: String, enum: ["delete-account", "self-delete"], required: true },
   adminId: { type: mongoose.Schema.Types.ObjectId, default: null }, // null for a self-delete
+  // where it was asked for: "admin" (the admin portal), "app" (the app's delete account), "web" (gettdc.pk/delete-account
+  // with an e-mailed code). Entries from before feat/delete-account have none.
+  via: { type: String, enum: ["admin", "app", "web", null], default: null },
   targetId: { type: mongoose.Schema.Types.ObjectId, required: true, index: true },
   role: { type: String, required: true },
   status: { type: String, enum: ["running", "done", "failed"], default: "running", index: true },

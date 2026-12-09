@@ -11,6 +11,10 @@
 const ALLOW = [
   // signing up and in, codes and password reset
   ["POST", /^\/auth\/(signup|login|signup\/verify-otp|signup\/resend-otp|forgot-password|resend-otp|verify-otp|reset-password)\/?$/i],
+  // deleting an account from gettdc.pk/delete-account, signed out (feat/delete-account, Google Play's account deletion
+  // link): a code by e-mail, then the code + "delete my account" (5 an hour per address and per e-mail; the e-mailed code
+  // is the permission): routes/auth.routes.js
+  ["POST", /^\/auth\/delete-account\/(request-code|confirm)\/?$/i],
   // an admin's sign-in code (Phase A, adminSessionsV1) and accepting an admin invitation
   ["POST", /^\/auth\/admin\/(verify-code|accept-invite)\/?$/i],
   // store webhooks: each checks its own signature or secret

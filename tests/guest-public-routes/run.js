@@ -4,7 +4,7 @@
 //   1. the Events portal sign-up end to end, signed out: apply → the account → log in → the document for the pending
 //      application → the pending status (GET /organizer/me); the invitation sign-up link
 //   2. brand and employer sign-up (code by e-mail → verify) and log in, as the portal does
-//   3. every public write: sign-in codes, password reset, admin codes and invitations, invite opens, app install and
+//   3. every public write: sign-in codes, password reset, deleting an account from the web page, admin codes and invitations, invite opens, app install and
 //      build reports, guest app events, store webhooks, the Shopify app, the signed order API, the safety e-mail link
 //      → never the guard's 401 SIGN_IN_REQUIRED (each route answers for itself: a bad signature, a missing field ...)
 //   4. public reads answer a guest; a private write is still refused by the guard
@@ -122,12 +122,17 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     ["POST", "/api/auth/resend-otp", { email: "nobody@example.pk" }],
     ["POST", "/api/auth/verify-otp", { email: "nobody@example.pk", otp: "000000" }],
     ["POST", "/api/auth/reset-password", { email: "nobody@example.pk", otp: "000000", newPassword: "Secret12" }],
+    // feat/delete-account: gettdc.pk/delete-account, signed out (the full flow: tests/web-delete-account)
+    ["POST", "/api/auth/delete-account/request-code", { email: "nobody@example.pk" }],
+    ["POST", "/api/auth/delete-account/confirm", { email: "nobody@example.pk", code: "000000", confirmText: "delete my account" }],
     ["POST", "/api/auth/admin/verify-code", { challenge: "x", code: "000000" }],
     ["POST", "/api/auth/admin/accept-invite", { token: "x", password: "Secret12" }],
     ["POST", "/api/invites/ABC123/open", {}],
     ["POST", "/api/app/meta-build", { build: "1.0.0" }],
     ["POST", "/api/app/first-open", { installId: "00000000-0000-4000-8000-000000000000", platform: "android", appVersion: "1.0.0" }],
     ["POST", "/api/engagement/events", { type: "app_open" }],
+    // the public chatbot's usage events (allowlisted in e964ee42; an empty body: the route's own 400)
+    ["POST", "/api/analytics/public-chat", {}],
     ["POST", "/api/engagement/streak/expiry-warnings/send", {}],
     ["POST", `/api/webhooks/woocommerce/${id}`, {}],
     ["POST", "/api/webhooks/confirm", {}],

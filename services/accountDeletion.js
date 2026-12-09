@@ -542,6 +542,7 @@ async function deleteAccount(userId, { actor, confirmName } = {}) {
       audit = await AdminAuditLog.create({
         action: isAdminActor ? "delete-account" : "self-delete",
         adminId: isAdminActor ? actor.adminId : null,
+        via: isAdminActor ? "admin" : actor?.via === "web" ? "web" : "app",
         targetId: user._id,
         role: user.role,
         deletionId: crypto.randomBytes(12).toString("hex"),
@@ -586,4 +587,40 @@ async function deleteAccount(userId, { actor, confirmName } = {}) {
   return { auditId: String(audit._id), role, transaction, counts, external };
 }
 
-module.exports = { deleteAccount, preview, DeletionError, SUPPORTED_ROLES, parseCloudLink, cloudLinks, displayName };
+// A person deleting their own account, the same steps wherever they ask: in the app (DELETE /api/auth/delete-account,
+// via "app") or on gettdc.pk/delete-account with a code e-mailed to them (POST /api/auth/delete-account/confirm, via
+// "web"). Students and brands: everything above (deleteAccount). Other roles (employer "employee", organizer,
+// traveler): the older, shorter steps the app route has always run (moved here unchanged), now with an audit entry.
+async function deleteOwnAccount(userId, { via = "app" } = {}) {
+  if (!mongoose.Types.ObjectId.isValid(String(userId))) throw new DeletionError(404, "User not found");
+  const user = await User.findById(userId).select("_id role").lean();
+  if (!user) throw new DeletionError(404, "User not found");
+  const channel = via === "web" ? "web" : "app";
+  if (SUPPORTED_ROLES.has(user.role)) {
+    const out = await deleteAccount(userId, { actor: { type: "self", via: channel } });
+    return { ...out, full: true };
+  }
+  const counts = {};
+  const n = (key, r) => { const v = (r && (r.deletedCount ?? r.modifiedCount)) || 0; if (v) counts[key] = v; };
+  n("notifications", await Notification.deleteMany({ recipient: userId }));
+  n("applications", await Application.deleteMany({ userId: userId }));
+  n("connectionsRemoved", await User.updateMany({ connections: userId }, { $pull: { connections: userId } }));
+  n("sentRequestsRemoved", await User.updateMany({ sentRequests: userId }, { $pull: { sentRequests: userId } }));
+  n("referredByCleared", await User.updateMany({ referredBy: userId }, { $unset: { referredBy: "" } }));
+  n("users", await User.deleteOne({ _id: user._id }));
+  n("otpcodes", await OtpCode.deleteMany({ user: userId }).catch(() => null));
+  const audit = await AdminAuditLog.create({
+    action: "self-delete",
+    via: channel,
+    adminId: null,
+    targetId: user._id,
+    role: user.role,
+    deletionId: crypto.randomBytes(12).toString("hex"),
+    status: "done",
+    counts,
+    finishedAt: new Date(),
+  });
+  return { auditId: String(audit._id), role: user.role, counts, full: false };
+}
+
+module.exports = { deleteAccount, deleteOwnAccount, preview, DeletionError, SUPPORTED_ROLES, parseCloudLink, cloudLinks, displayName };
