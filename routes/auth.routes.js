@@ -1234,62 +1234,141 @@ router.get("/:id", authMiddleware, async (req, res) => {
 });
 
 // ==========================================
-// DELETE ACCOUNT
+// DELETE ACCOUNT (the app: Settings → log out → delete account)
 // ==========================================
+// The steps are in services/accountDeletion.js deleteOwnAccount, shared with the web page below.
 router.delete("/delete-account", authMiddleware, async (req, res) => {
   try {
-    const userId = req.userId;
-
-    if (!mongoose.Types.ObjectId.isValid(String(userId))) {
-      return res.status(404).json({ error: "User not found" });
-    }
-    const user = await User.findById(userId);
-    
-    if (!user) {
-      return res.status(404).json({ error: "User not found" });
-    }
-
-    // students and brands: everything goes, the same way an admin deletion does (services/accountDeletion.js)
-    if (accountDeletion.SUPPORTED_ROLES.has(user.role)) {
-      await accountDeletion.deleteAccount(userId, { actor: { type: "self" } });
-      return res.status(200).json({
-        message: "Account deleted successfully",
-        success: true
-      });
-    }
-
-    // other roles: unchanged for now
-    await Notification.deleteMany({ recipient: userId });
-    await Application.deleteMany({ userId: userId });
-
-    await User.updateMany(
-      { connections: userId },
-      { $pull: { connections: userId } }
-    );
-
-    await User.updateMany(
-      { sentRequests: userId },
-      { $pull: { sentRequests: userId } }
-    );
-
-    await User.updateMany(
-      { referredBy: userId },
-      { $unset: { referredBy: "" } }
-    );
-
-    await User.findByIdAndDelete(userId);
-
-    await OtpCode.deleteMany({ user: userId }).catch(() => {});
-
-    console.log(`✅ Account deleted: ${user.email} (${userId})`);
-
-    res.status(200).json({ 
+    await accountDeletion.deleteOwnAccount(req.userId, { via: "app" });
+    return res.status(200).json({
       message: "Account deleted successfully",
-      success: true 
+      success: true
     });
   } catch (error) {
-    console.error("❌ Delete account error:", error);
+    if (error instanceof accountDeletion.DeletionError && error.status === 404) {
+      return res.status(404).json({ error: "User not found" });
+    }
+    console.error("❌ Delete account error:", error?.message || error);
     res.status(500).json({ error: "Failed to delete account. Please try again." });
+  }
+});
+
+// ==========================================
+// DELETE ACCOUNT FROM THE WEB (gettdc.pk/delete-account, signed out; feat/delete-account)
+// ==========================================
+//   POST /delete-account/request-code  { email }
+//        → always the same 200 reply, whether or not an account uses the e-mail (no account lookup before the
+//          reply; the code is made and e-mailed after it, critical priority like sign-up codes). Admin accounts
+//          get no code.
+//   POST /delete-account/confirm       { email, code, confirmText: "delete my account" }
+//        → the account is deleted with the same steps as the app's DELETE /delete-account (deleteOwnAccount,
+//          audit entry via "web"). A wrong, used, expired or unknown code: one reply for all of them.
+// Each route: 5 an hour per address AND 5 an hour per e-mail (RATE_LIMIT_WEB_DELETE_MAX). Both are on the
+// guest-writes allowlist (middleware/rejectGuestWrites.js) and in tests/guest-public-routes.
+const { rateLimit } = require("express-rate-limit");
+const WEB_DELETE_PURPOSE = "web-delete";
+const WEB_DELETE_PHRASE = "delete my account";
+const WEB_DELETE_SENT = "If a tdc account uses this email, we've sent it a 6-digit code. The code works for 10 minutes.";
+const WEB_DELETE_BAD_CODE = "That code is wrong or has expired. Request a new code.";
+const WEB_DELETE_HELP = "privacy@gettdc.pk";
+const webDeleteEmail = (req) => String(req.body?.email || "").trim().toLowerCase().slice(0, 254);
+const webDeleteLimit = (name, keyOf) => rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: () => Math.max(1, Number(process.env.RATE_LIMIT_WEB_DELETE_MAX) || 5),
+  standardHeaders: "draft-7",
+  legacyHeaders: false,
+  validate: false,
+  keyGenerator: (req) => `web-delete:${name}:${keyOf(req)}`,
+  handler: (req, res) => res.status(429).json({ success: false, code: "RATE_LIMITED", message: "Too many tries. Please try again in an hour." }),
+});
+const byAddress = (req) => `ip:${loginGuard.clientIp(req)}`;
+const byEmail = (req) => `email:${webDeleteEmail(req) || "-"}`;
+const deleteCodeEmailHtml = (name, otp) => `
+  <div style="font-family: Arial, sans-serif; max-width: 500px; margin: 0 auto; padding: 20px;">
+    <p>Hi ${escapeHtml(name || "there")},</p>
+    <p>Someone asked to delete your tdc account on gettdc.pk/delete-account. To delete it, enter this code there:</p>
+    <p style="font-size: 32px; font-weight: bold; letter-spacing: 6px; margin: 24px 0;">${otp}</p>
+    <p>The code works for 10 minutes. Deleting your account can't be undone.</p>
+    <p>If this wasn't you, ignore this email: nothing happens to your account without the code.</p>
+    <p>The Deft Crew</p>
+  </div>`;
+function escapeHtml(v) {
+  return String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+}
+const looksLikeEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+
+router.post("/delete-account/request-code", webDeleteLimit("code", byAddress), webDeleteLimit("code", byEmail), (req, res) => {
+  const email = webDeleteEmail(req);
+  if (!looksLikeEmail(email)) {
+    return res.status(400).json({ success: false, code: "INVALID_EMAIL", message: "Enter the email address of your tdc account." });
+  }
+  res.json({ success: true, message: WEB_DELETE_SENT });
+  // after the reply: the same answer and timing whether or not the account exists
+  (async () => {
+    const user = await User.findOne({ email }).select("_id name email role").lean();
+    if (!user || adminAccess.isAdminAccount(user)) return;
+    const otp = crypto.randomInt(100000, 1000000).toString();
+    await OtpCode.deleteMany({ user: user._id, purpose: WEB_DELETE_PURPOSE });
+    const record = await OtpCode.create({ user: user._id, purpose: WEB_DELETE_PURPOSE, codeHash: hashOtp(otp), expiresAt: new Date(Date.now() + OTP_TTL_MS) });
+    try {
+      await sendMail({ to: user.email, subject: "Your tdc account deletion code", html: deleteCodeEmailHtml(user.name, otp), priority: "critical", kind: "account_delete_code" });
+    } catch (mailError) {
+      await OtpCode.deleteOne({ _id: record._id }).catch(() => {});
+      console.error("[web-delete] the code e-mail failed:", mailError?.code || mailError?.message);
+    }
+  })().catch((err) => console.error("[web-delete] request-code:", err?.message));
+});
+
+router.post("/delete-account/confirm", webDeleteLimit("confirm", byAddress), webDeleteLimit("confirm", byEmail), async (req, res) => {
+  const email = webDeleteEmail(req);
+  const otp = String(req.body?.code || "").replace(/\D/g, "");
+  const phrase = String(req.body?.confirmText || "").trim().toLowerCase().replace(/\s+/g, " ");
+  if (!looksLikeEmail(email) || otp.length !== 6) {
+    return res.status(400).json({ success: false, code: "INVALID", message: "Enter your email and the 6-digit code." });
+  }
+  if (phrase !== WEB_DELETE_PHRASE) {
+    return res.status(400).json({ success: false, code: "CONFIRM_TEXT", message: 'Type "delete my account" to confirm.' });
+  }
+  const badCode = () => res.status(400).json({ success: false, code: "BAD_CODE", message: WEB_DELETE_BAD_CODE });
+  try {
+    const user = await User.findOne({ email }).select("_id name email role").lean();
+    const record = user ? await OtpCode.findOne({ user: user._id, purpose: WEB_DELETE_PURPOSE }).sort({ createdAt: -1 }) : null;
+    if (!record) return badCode();
+    if (record.expiresAt.getTime() < Date.now() || record.attempts >= OTP_MAX_ATTEMPTS) {
+      await OtpCode.deleteMany({ user: user._id, purpose: WEB_DELETE_PURPOSE });
+      return badCode();
+    }
+    const given = hashOtp(otp);
+    const ok = record.codeHash.length === given.length && crypto.timingSafeEqual(Buffer.from(record.codeHash), Buffer.from(given));
+    if (!ok) {
+      record.attempts += 1;
+      await record.save();
+      return badCode();
+    }
+    await OtpCode.deleteMany({ user: user._id, purpose: WEB_DELETE_PURPOSE });
+    // as in the app: a suspended or banned account can't delete itself (the app's sign-in check refuses it too)
+    const lock = await accountStatus.lockOfId(user._id);
+    if (lock.locked) {
+      return res.status(403).json({ success: false, code: "ACCOUNT_LOCKED", message: `This account is suspended. To delete it, email ${WEB_DELETE_HELP}.` });
+    }
+    if (adminAccess.isAdminAccount(user)) {
+      return res.status(403).json({ success: false, code: "ADMIN_ACCOUNT", message: `Admin accounts can't be deleted here. Email ${WEB_DELETE_HELP}.` });
+    }
+    await accountDeletion.deleteOwnAccount(user._id, { via: "web" });
+    sendMail({
+      to: user.email,
+      subject: "Your tdc account was deleted",
+      priority: "critical",
+      kind: "account_deleted",
+      html: `<p>Hi ${escapeHtml(user.name || "there")},</p><p>Your tdc account was deleted from gettdc.pk/delete-account, as you asked. If this wasn't you, email ${WEB_DELETE_HELP} right away.</p><p>The Deft Crew</p>`,
+    }).catch(() => {});
+    return res.json({ success: true, message: "Your tdc account has been deleted." });
+  } catch (err) {
+    if (err instanceof accountDeletion.DeletionError && err.status < 500) {
+      return res.status(err.status).json({ success: false, code: "NOT_DELETED", message: err.message });
+    }
+    console.error("[web-delete] confirm:", err?.message);
+    return res.status(500).json({ success: false, code: "SERVER_ERROR", message: `Something went wrong and your account was not fully deleted. Try again, or email ${WEB_DELETE_HELP}.` });
   }
 });
 

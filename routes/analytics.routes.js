@@ -78,6 +78,7 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "GET /admin/resume-metrics": "analytics.view",
   "GET /admin/app-growth": "analytics.view",
   "GET /admin/breakdown": "analytics.view",
+  "GET /admin/public-chat": "analytics.view", // (e964ee42; the handler checks it too) every admin route has a permission
 }, "analytics.routes.js");
 
 module.exports = router;
