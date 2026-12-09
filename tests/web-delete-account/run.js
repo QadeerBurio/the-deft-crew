@@ -12,6 +12,8 @@
 //   5. employer and organizer accounts: the same flow, the same server steps as in the app
 //   6. rate limits: 5 an hour per address and 5 an hour per e-mail, on both routes
 //   7. the guard: both routes pass signed out (every kind of guest); the app's DELETE still needs a sign-in
+//   8. suspended and banned accounts can delete (web and app); only their e-mail and phone stay, hashed, so they can't
+//      sign up again (a ban: no time limit; a suspension: until it would have ended)
 //   node tests/web-delete-account/run.js [serverDir]
 process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || "test-only-not-a-key";
 const path = require("path");
@@ -24,6 +26,7 @@ process.env.BACKEND_MONGO_URI = "mongodb://127.0.0.1:1/test-only-never-connected
 process.env.PORT = "0";
 process.env.BACKGROUND_JOBS = "off";
 delete process.env.RATE_LIMIT_WEB_DELETE_MAX;
+process.env.FLAG_ACCOUNT_STATUS_ENFORCE = "on"; // suspended / banned accounts are locked out (they can still delete: section 8)
 
 // e-mails: recorded (the harness's stub sends nothing and keeps nothing)
 const mails = [];
@@ -75,11 +78,15 @@ async function codeFor(email, before) {
 }
 
 // ---------- data: two students with the same kinds of data, an employer, an organizer, an admin ----------
-const ids = { A: oid(), B: oid(), C: oid(), D: oid(), E: oid(), O: oid(), ADM: oid() };
+const ids = { A: oid(), B: oid(), C: oid(), D: oid(), E: oid(), O: oid(), ADM: oid(), BAN: oid(), SUS: oid(), SUSAPP: oid() };
+const SUS_END = new Date(Date.now() + 30 * 864e5);
 const now = new Date();
 fake.seed(coll("User"), [
   user(ids.A, "student", "Amna Web"), user(ids.B, "student", "Bilal App"), user(ids.C, "student", "Chat Friend"), user(ids.D, "student", "Other Friend"),
   user(ids.E, "employee", "Hiring Co"), user(ids.O, "organizer", "Code Club"), user(ids.ADM, "admin", "Site Admin"),
+  user(ids.BAN, "student", "Banned Bob", { accountStatus: "banned", phone: "0300 111 2223" }),
+  user(ids.SUS, "student", "Paused Pia", { accountStatus: "suspended", suspensionExpiry: SUS_END, phone: "03004445556" }),
+  user(ids.SUSAPP, "student", "Paused Pat", { accountStatus: "suspended", suspensionExpiry: null, phone: "03007778889" }),
 ]);
 const Chat = reqS("./models/Chat");
 for (const [me, friend] of [[ids.A, ids.C], [ids.B, ids.D]]) {
@@ -175,6 +182,33 @@ const leaksPerson = (r) => /@test\.local|Amna|Bilal|Hiring|Code Club|Site Admin/
     check(`${label}: code, then deleted (200), the app's steps for this role, audit via web`, r.status === 200 && !exists(ids[key]) && a?.role === role && a.via === "web" && a.status === "done" && a.counts?.users === 1, `${r.status} ${r.text} ${JSON.stringify(a || {}).slice(0, 200)}`);
   }
   check("the employer's notifications went too (same as the app's steps)", rows("Notification", (n) => same(n.recipient, ids.E)).length === 0);
+
+  console.log("── 8. suspended and banned accounts can delete (owner, 10 Dec 2026)");
+  const Blocklist = reqS("./models/Blocklist");
+  const blocked = () => fake.STORE.get(Blocklist.collection.collectionName) || [];
+  check("no ban record for the active accounts deleted above", blocked().length === 0, JSON.stringify(blocked()));
+  const banEmail = email(ids.BAN), susEmail = email(ids.SUS);
+  for (const [key, mail, ip] of [["BAN", banEmail, "198.51.100.20"], ["SUS", susEmail, "198.51.100.21"]]) {
+    before = mailsTo(mail, "account_delete_code").length;
+    await call("POST", REQ, { body: { email: mail }, ip });
+    const c = await codeFor(mail, before);
+    r = await call("POST", CONFIRM, { body: { email: mail, code: c, confirmText: PHRASE }, ip });
+    check(`${key === "BAN" ? "a banned" : "a suspended"} account deletes itself on the web → 200, gone`, r.status === 200 && !exists(ids[key]), `${r.status} ${r.text}`);
+  }
+  const sha = (v) => require("crypto").createHash("sha256").update(v).digest("hex");
+  const rec = (kind, v) => blocked().find((b) => b.kind === kind && b.hash === sha(v));
+  check("banned: its e-mail and phone kept as hashes only (no account id, no e-mail or number), with no time limit", !!rec("email", banEmail) && !!rec("phone", "03001112223") && rec("email", banEmail).expiresAt == null && rec("phone", "03001112223").expiresAt == null && blocked().every((b) => !b.user && !/@|0300/.test(JSON.stringify(b))), JSON.stringify(blocked()));
+  check("suspended: kept until the suspension would have ended (then the TTL index removes it)", same(new Date(rec("email", susEmail)?.expiresAt).getTime(), SUS_END.getTime()) && same(new Date(rec("phone", "03004445556")?.expiresAt).getTime(), SUS_END.getTime()));
+  check("the records are marked as from a deleted account", blocked().every((b) => b.source === "deleted-account"));
+  r = await call("POST", "/api/auth/signup", { body: { email: banEmail, password: "Secret12", role: "student", phone: "03009990000", fullName: "Bob Again" }, ip: "198.51.100.22" });
+  check("signing up again with the banned e-mail → 403 SIGNUP_BLOCKED", r.status === 403 && r.json?.code === "SIGNUP_BLOCKED", `${r.status} ${r.text}`);
+  r = await call("POST", "/api/auth/signup", { body: { email: "new.bob@example.pk", password: "Secret12", role: "student", phone: "+92 300 1112223", fullName: "Bob Again" }, ip: "198.51.100.22" });
+  check("…or with its phone number written another way → 403", r.status === 403 && r.json?.code === "SIGNUP_BLOCKED", `${r.status} ${r.text}`);
+  r = await call("DELETE", "/api/auth/delete-account", { auth: `Bearer ${token(ids.SUSAPP, "student")}`, ip: "198.51.100.23" });
+  check("the app: a suspended account (signed in) deletes itself → 200 (was 401 locked)", r.status === 200 && !exists(ids.SUSAPP), `${r.status} ${r.text}`);
+  check("…a suspension with no end date: kept with no time limit", rec("phone", "03007778889")?.expiresAt == null && !!rec("phone", "03007778889"));
+  const susAudit = rows("AdminAuditLog", (a) => same(a.targetId, ids.SUSAPP))[0];
+  check("…audit via app, done", susAudit?.via === "app" && susAudit.status === "done");
 
   console.log("── 6. rate limits");
   // per e-mail: 5 code requests an hour from five different addresses; the 6th is refused

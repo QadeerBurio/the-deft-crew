@@ -262,6 +262,7 @@ const JOBS = {
   pushReceipts: "engagement/pushGateway.checkReceipts: every 30 minutes, push receipts for logged pushes (delivered / failed) and dead tokens removed",
   admissionsDaily: "admissions/job: daily at 10:00 Karachi, next-intake estimates (drafts) and saved-deadline reminders (14 / 7 / 1 days)",
   organizerDigest: "events/organizerEmails: daily at 20:00 Karachi, the opt-in registration summary e-mail to organizers (eventTeamV1)",
+  organizerDocRetention: "organizer verification documents: once at start, dates the ones uploaded before the 180-day rule (undecided: upload + 180 days)",
   storeImport: "storeStats/importer: daily at 02:00 Karachi, Google Play installs CSVs + App Store analytics into StoreStat (not connected until the variables are set)",
 };
 

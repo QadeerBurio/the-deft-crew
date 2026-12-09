@@ -106,6 +106,14 @@ connectDB().then(() => {
     require("./services/engagement/pushGateway").startReceiptChecks();
   }
 
+  // owner (10 Dec 2026): an organizer's verification document goes 180 days after upload when the application is never
+  // decided (models/OrganizerVerificationDocument.js); the ones uploaded before the rule are dated once here
+  if (jobEnabled("organizerDocRetention")) {
+    require("./models/OrganizerVerificationDocument").backfillRetention()
+      .then((r) => console.log(`🧹 [Startup] organizer documents: ${r.dated} undecided dated (180 days after upload), ${r.decided} decided marked`))
+      .catch((err) => console.error("❌ [Startup] organizer document retention:", err.message));
+  }
+
   if (jobEnabled("jobCleanup")) {
     // Imported jobs outside Pakistan leave the feed: archived (hidden, kept), never deleted, and never a
     // job an employer posted (only isExternal imports with no postedBy). Applications stay with the job.

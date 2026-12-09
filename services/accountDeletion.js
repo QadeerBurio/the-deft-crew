@@ -591,11 +591,39 @@ async function deleteAccount(userId, { actor, confirmName } = {}) {
 // via "app") or on gettdc.pk/delete-account with a code e-mailed to them (POST /api/auth/delete-account/confirm, via
 // "web"). Students and brands: everything above (deleteAccount). Other roles (employer "employee", organizer,
 // traveler): the older, shorter steps the app route has always run (moved here unchanged), now with an audit entry.
+// Owner (10 Dec 2026): a suspended or banned account may delete itself. Only its e-mail and phone number are kept, as
+// sha256 hashes in models/Blocklist.js (the list every sign-up checks), so it can't sign up again: a ban with no time
+// limit, a suspension until it would have ended (TTL; no end date: no time limit). No account id is stored with them.
+async function keepBanRecord(user, now = new Date()) {
+  if (!user || require("./adminAccess").isAdminAccount(user)) return 0;
+  const until = user.suspensionExpiry ? new Date(user.suspensionExpiry) : null;
+  const banned = user.accountStatus === "banned";
+  const suspended = user.accountStatus === "suspended" && !(until && !Number.isNaN(until.getTime()) && until <= now);
+  if (!banned && !suspended) return 0;
+  const Blocklist = require("../models/Blocklist");
+  let kept = 0;
+  for (const { kind, hash } of require("../routes/safetyActions.routes").blockHashes(user.email, user.phone)) {
+    const expiresAt = banned ? null : until && !Number.isNaN(until.getTime()) ? until : null;
+    const have = await Blocklist.findOne({ kind, hash }).lean();
+    if (have) {
+      // already listed: a ban (no end) wins over a suspension; a later end wins over an earlier one
+      if (have.expiresAt && (!expiresAt || expiresAt > new Date(have.expiresAt))) await Blocklist.updateOne({ _id: have._id }, { $set: { expiresAt } });
+      continue;
+    }
+    try {
+      await Blocklist.create({ kind, hash, source: "deleted-account", reason: banned ? "banned account deleted" : "suspended account deleted", expiresAt });
+      kept += 1;
+    } catch (e) { if (e?.code !== 11000) throw e; }
+  }
+  return kept;
+}
+
 async function deleteOwnAccount(userId, { via = "app" } = {}) {
   if (!mongoose.Types.ObjectId.isValid(String(userId))) throw new DeletionError(404, "User not found");
-  const user = await User.findById(userId).select("_id role").lean();
+  const user = await User.findById(userId).select("_id role email phone accountStatus suspensionExpiry").lean();
   if (!user) throw new DeletionError(404, "User not found");
   const channel = via === "web" ? "web" : "app";
+  await keepBanRecord(user);
   if (SUPPORTED_ROLES.has(user.role)) {
     const out = await deleteAccount(userId, { actor: { type: "self", via: channel } });
     return { ...out, full: true };
@@ -623,4 +651,4 @@ async function deleteOwnAccount(userId, { via = "app" } = {}) {
   return { auditId: String(audit._id), role: user.role, counts, full: false };
 }
 
-module.exports = { deleteAccount, deleteOwnAccount, preview, DeletionError, SUPPORTED_ROLES, parseCloudLink, cloudLinks, displayName };
+module.exports = { deleteAccount, deleteOwnAccount, keepBanRecord, preview, DeletionError, SUPPORTED_ROLES, parseCloudLink, cloudLinks, displayName };
