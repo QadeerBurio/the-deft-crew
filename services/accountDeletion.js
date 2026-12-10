@@ -67,7 +67,8 @@ const OtpCode = require("../models/OtpCode");
 const FeatureAccess = require("../models/FeatureAccess");
 const { brandFigures, totalsOnly } = require("./brandRevenue");
 
-const SUPPORTED_ROLES = new Set(["student", "brand"]);
+// feat/partner-delete: employers ("employee") and organizers too (their own steps: services/partnerDeletion.js)
+const SUPPORTED_ROLES = new Set(["student", "brand", "employee", "organizer"]);
 const AI_DB_NAME = () => process.env.AI_DB_NAME || "The_deft_crew_Ai_assistant";
 const DELETED_NAME = "deleted user";
 const DELETED_EMAIL = "deleted@tdc.invalid";
@@ -113,7 +114,7 @@ function parseCloudLink(url) {
 const { withTransaction } = require("../utils/transaction");
 
 // ---------- the database steps ----------
-async function deleteInDatabase({ id, role, deletionId, ghost, session }) {
+async function deleteInDatabase({ id, role, deletionId, ghost, session, notices = [] }) {
   const o = { session };
   const q = (query) => query.session(session).lean();
   const sid = String(id);
@@ -236,6 +237,9 @@ async function deleteInDatabase({ id, role, deletionId, ghost, session }) {
     await upd(Campaign, { partner: id, status: { $ne: "ended" } }, { $set: { status: "ended" } });
     await upd(Campaign, { partner: id }, { $set: { partner: ghost } }, "anonymised");
   }
+
+  // ── employers and organizers: jobs, company, interviews and offers, workspaces, team, drafts (any role that has them) ──
+  notices.push(...await require("./partnerDeletion").inDatabase({ id, role, ghost, session, upd, del, add, now }));
 
   // ── their own content ──
   await del(Post, { author: id });
@@ -398,6 +402,7 @@ async function collectMedia(id, role) {
   grab(await Listing.find({ ownerId: id }).select("attachments").lean());
   grab(await PartnerPost.find({ user: id }).select("screenshotUrl").lean());
   grab(await Event.find({ creator: id }).select("image").lean());
+  if (role === "employee") grab(await require("../models/Job").find({ postedBy: id }).select("companyLogo").lean());
   grab(await Registration.find({ userId: id }).select("payment").lean());
   const convIds = (await Conversation.find({ participants: id }).select("_id").lean()).map((x) => x._id);
   grab(await Message.find({ $or: [{ conversationId: { $in: convIds } }, { sender: id }] }).select("mediaUrl").lean());
@@ -516,6 +521,7 @@ async function preview(userId) {
     counts.jobApplications = await c(JobApplication, { userId: id });
     counts.bookingsKeptAnonymous = await c(Booking, { userId: id });
   }
+  if (user.role === "employee" || user.role === "organizer") Object.assign(counts, await require("./partnerDeletion").previewCounts(id));
   for (const k of Object.keys(counts)) if (!counts[k]) delete counts[k];
   return { id: String(id), role: user.role, name: displayName(user), supported: SUPPORTED_ROLES.has(user.role), counts };
 }
@@ -553,6 +559,10 @@ async function deleteAccount(userId, { actor, confirmName } = {}) {
   const id = new mongoose.Types.ObjectId(String(userId));
   const role = audit.role;
 
+  // an organizer's upcoming published events: cancelled first with the normal flow (students hear, refunds open)
+  const partner = require("./partnerDeletion");
+  const before = user ? await partner.beforeDelete(user) : null;
+
   // links to remove after the commit; merged with any kept from an earlier, interrupted run
   const found = await collectMedia(id, role);
   const kept = audit.external?.pending || {};
@@ -564,9 +574,11 @@ async function deleteAccount(userId, { actor, confirmName } = {}) {
 
   let counts;
   let transaction = false;
+  const notices = [];
   try {
     const ghost = new mongoose.Types.ObjectId(); // placeholder for anonymised rows, new per run, stored nowhere
-    const out = await withTransaction((session) => deleteInDatabase({ id, role, deletionId: audit.deletionId, ghost, session }));
+    notices.length = 0; // a retried transaction starts again
+    const out = await withTransaction((session) => deleteInDatabase({ id, role, deletionId: audit.deletionId, ghost, session, notices }));
     counts = out.result;
     transaction = out.transaction;
   } catch (err) {
@@ -578,6 +590,8 @@ async function deleteAccount(userId, { actor, confirmName } = {}) {
     media: await deleteMedia(pending),
     aiChat: await deleteAiChats(id),
     caches: await clearCaches(id, role),
+    ...(before && (before.eventsCancelled || before.studentsNotified) ? { eventsCancelled: before } : {}),
+    ...(notices.length ? { studentsTold: await partner.afterDelete(notices) } : {}),
   };
   const previous = audit.counts && Object.keys(audit.counts).length ? audit.counts : null;
   await AdminAuditLog.updateOne(

@@ -392,8 +392,9 @@ const textAnywhere = (needle, skip = []) => [...fake.STORE].filter(([n]) => !ski
   check("preview of themself → 400", res.status === 400, res.status);
   res = await call("DELETE", `/api/admin/users/${ids.admin2}`, { tok: ADMIN, body: { confirmName: "Admin Two" } });
   check("another admin → 403", res.status === 403 && rows(Models.User, (u) => same(u._id, ids.admin2)).length === 1, `${res.status} ${res.json?.message}`);
-  res = await call("DELETE", `/api/admin/users/${ids.E}`, { tok: ADMIN, body: { confirmName: "Emp Loyer" } });
-  check("an employer → 400 not supported yet", res.status === 400 && res.json?.message === "not supported yet", `${res.status} ${res.json?.message}`);
+  // feat/partner-delete: employers are supported now (their own delete is checked below)
+  res = await call("GET", `/api/admin/users/${ids.E}/delete-preview`, { tok: ADMIN });
+  check("an employer: preview says supported", res.status === 200 && JSON.stringify(res.json).includes('"supported":true'), `${res.status} ${res.text}`.slice(0, 200));
   res = await call("DELETE", `/api/admin/users/${ids.V}`, { tok: ADMIN, body: { confirmName: "Trav Eller" } });
   check("a traveler → 400 not supported yet", res.status === 400 && res.json?.message === "not supported yet", `${res.status} ${res.json?.message}`);
   res = await call("DELETE", `/api/admin/users/${oid()}`, { tok: ADMIN, body: { confirmName: "x" } });
@@ -517,7 +518,7 @@ const textAnywhere = (needle, skip = []) => [...fake.STORE].filter(([n]) => !ski
   check("audit: self-delete, no admin id", uAudit?.action === "self-delete" && uAudit.adminId == null && uAudit.status === "done");
   check("U's post and their chat with T gone; U's id appears nowhere", rows(Models.Post, (p) => same(p.author, ids.U)).length === 0 && rows(Models.Conversation, (c) => same(c._id, ids.cvTU)).length === 0 && whereIs(ids.U).length === 0, whereIs(ids.U).join(" "));
   res = await call("DELETE", "/api/auth/delete-account", { tok: E });
-  check("an employer's own delete still works the old way → 200", res.status === 200 && rows(Models.User, (u) => same(u._id, ids.E)).length === 0, res.status);
+  check("an employer's own delete: the full steps → 200, audit done", res.status === 200 && rows(Models.User, (u) => same(u._id, ids.E)).length === 0 && rows(Models.AdminAuditLog, (a) => same(a.targetId, ids.E))[0]?.status === "done", res.status);
   res = await call("DELETE", "/api/auth/delete-account", { tok: "guest-token-2024" });
   check("guest token → not 200, nothing deleted", res.status !== 200, res.status);
 
