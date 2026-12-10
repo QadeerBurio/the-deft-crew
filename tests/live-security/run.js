@@ -560,6 +560,35 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
     remaining?.canRedeem && remaining.brands.filter(brand => brand.claimed).length === 2,
     statuses([crossBrand, firstUse, nextBrand, listing]));
 
+  const custom = await call("POST", `${rewardAdmin}/rewards`, {
+    tok: T.admin, body: { ...multi, redemptionMode: "per_brand", brandTerms: [
+      { brand: String(ids.A), stock: 1, perUserLimit: 2, terms: "Dine-in only",
+        benefit: { kind: "percent", value: 50, minBillAmount: 1000, maxDiscountAmount: 350 } },
+      { brand: String(ids.B), stock: 2, benefit: { kind: "percent", value: 10 } },
+    ] },
+  });
+  const customId = custom.json?._id;
+  const claimCustom = (student, brand) => call("POST", `/api/engagement/rewards/${customId}/redeem`, { tok: student, body: { brandId: String(brand) } });
+  const competitors = await Promise.all([claimCustom(T.S1, ids.A), claimCustom(T.S2, ids.A)]);
+  const win = competitors.findIndex(item => item.status === 201);
+  check("per-brand stock admits only one concurrent claim and another brand remains available",
+    custom.status === 201 && competitors.filter(item => item.status === 201).length === 1 &&
+    competitors.some(item => item.json.code === "BRAND_STOCK_UNAVAILABLE") && (await claimCustom(T.S3, ids.B)).status === 201,
+    statuses([custom, ...competitors]));
+  if (win >= 0) {
+    const issued = competitors[win].json.redemption;
+    const customLookup = await call("POST", "/api/engagement/brand/redemptions/lookup", { tok: T.A, body: { code: issued.code } });
+    check("the issued code snapshots that brand's discount, minimum, cap and additional terms",
+      customLookup.json.redemption?.reward?.terms === "Dine-in only" &&
+      customLookup.json.redemption?.reward?.benefit?.maxDiscountAmount === 350 &&
+      customLookup.json.redemption?.reward?.benefit?.minBillAmount === 1000);
+    await reqS("./models/RewardRedemption").updateOne({ _id: issued._id }, { $set: { expiresAt: new Date(0) } });
+    const reused = await claimCustom(win === 0 ? T.S2 : T.S1, ids.A);
+    const applied = await call("POST", `/api/engagement/brand/redemptions/${reused.json?.redemption?._id}/use`, { tok: T.A, body: { billAmount: 2000 } });
+    check("expiry returns brand stock and the next redemption applies the brand cap",
+      reused.status === 201 && applied.json.redemption?.bill?.discountAmount === 350, statuses([reused, applied]));
+  }
+
   // ---------- leak scan ----------
   const leaky = responses.filter((x) => x.leaks.length);
   check(`leak scan: ${responses.length} responses, none expose hidden user fields`, leaky.length === 0, leaky.map((x) => `${x.url} ${x.leaks.join(",")}`).join(" | "));

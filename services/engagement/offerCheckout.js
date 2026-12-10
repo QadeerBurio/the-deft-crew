@@ -24,7 +24,7 @@ async function readyRewardsByStudent(brandId, studentIds) {
     const id = String(code.user);
     if (!byStudent.has(id)) byStudent.set(id, []);
     byStudent.get(id).push({
-      id: String(code._id), title: code.snapshot.title, benefit: code.snapshot.benefit, expiresAt: code.expiresAt,
+      id: String(code._id), title: code.snapshot.title, benefit: code.snapshot.benefit, terms: code.snapshot.terms, expiresAt: code.expiresAt,
     });
   }
   return byStudent;

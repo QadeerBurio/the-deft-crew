@@ -6,6 +6,7 @@ const auth = require('../middleware/auth.middleware');
 const Reward = require('../models/Reward');
 const RewardRedemption = require('../models/RewardRedemption');
 const User = require('../models/User');
+const { createRewardCode } = require('../services/engagement/rewardStock');
 const rewardRules = require('../services/engagement/rewardRules');
 const PointsLedger = require('../models/PointsLedger');
 const EngagementProfile = require('../models/EngagementProfile');
@@ -154,7 +155,7 @@ router.post('/:id/redeem', async (req, res) => {
 
     let redemption;
     try {
-      redemption = await RewardRedemption.create({
+      redemption = await createRewardCode({
         user: userId,
         reward: reward._id,
         rewardBrand: scope.brand,
@@ -169,12 +170,14 @@ router.post('/:id/redeem', async (req, res) => {
           kind: reward.kind,
           brand: reward.brand,
           brands: scope.brands,
-          benefit: reward.benefit || undefined,
+          benefit: scope.benefit || undefined,
+          terms: scope.terms,
         },
-      });
+      }, scope.stock);
     } catch (e) {
       if (reward.costPoints > 0) await refund(userId, reward.costPoints, 'reward_redeem_failed', 'reward', String(reward._id));
       await release();
+      if (e.code === 'BRAND_STOCK_UNAVAILABLE') return res.status(409).json({ message: e.message, code: e.code });
       throw e;
     }
 

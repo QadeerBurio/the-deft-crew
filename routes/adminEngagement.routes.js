@@ -986,7 +986,7 @@ router.post('/reward-audience/preview', async (req, res) => {
 });
 
 async function validateReward(req, res, next) {
-  const fields = ['title', 'description', 'image', 'costPoints', 'stock', 'perUserLimit', 'validDays', 'kind', 'active', 'brand', 'brands', 'recipientStudent', 'audience', 'claimMode', 'benefit', 'redemptionMode'];
+  const fields = ['title', 'description', 'image', 'costPoints', 'stock', 'perUserLimit', 'validDays', 'kind', 'active', 'brand', 'brands', 'recipientStudent', 'audience', 'claimMode', 'benefit', 'redemptionMode', 'brandTerms'];
   req.body = Object.fromEntries(fields.filter(field => Object.hasOwn(req.body || {}, field)).map(field => [field, req.body[field]]));
   const body = req.body;
   if (req.method === 'POST' || Object.hasOwn(body, 'costPoints') || Object.hasOwn(body, 'claimMode')) {
@@ -1029,9 +1029,12 @@ async function validateReward(req, res, next) {
     if (Object.hasOwn(body, 'redemptionMode') && !['shared', 'per_brand'].includes(body.redemptionMode)) {
       return res.status(400).json({ message: 'Choose a reward redemption mode.' });
     }
-    const existing = req.params.id ? await Reward.findById(req.params.id).select('redemptionMode brands').lean() : null;
+    const existing = req.params.id ? await Reward.findById(req.params.id).select('redemptionMode brands brandTerms').lean() : null;
     if (existing && Object.hasOwn(body, 'redemptionMode') && body.redemptionMode !== (existing.redemptionMode || 'shared')) {
       return res.status(400).json({ message: 'The redemption mode is set when the reward is created.' });
+    }
+    if (Object.hasOwn(body, 'brandTerms') || (Object.hasOwn(body, 'brands') && existing?.brandTerms?.length)) {
+      body.brandTerms = rewardRules.validateBrandTerms(Object.hasOwn(body, 'brandTerms') ? body.brandTerms : existing.brandTerms, body.brands ?? existing?.brands ?? []);
     }
     if ((body.redemptionMode || existing?.redemptionMode) === 'per_brand' &&
         (body.brands ?? existing?.brands ?? []).length < 2) {
@@ -1147,9 +1150,10 @@ router.post('/redemptions/:id/cancel', async (req, res) => {
       return res.status(400).json({ message: `cannot cancel a ${redemption.status} redemption` });
     }
 
-    redemption.status = 'cancelled';
-    redemption.cancelledAt = new Date();
-    await redemption.save();
+    const cancelled = await RewardRedemption.updateOne({ _id: redemption._id, status: 'active' }, {
+      $set: { status: 'cancelled', cancelledAt: new Date() }, $unset: { brandStockSlot: '' },
+    });
+    if (!cancelled.modifiedCount) return res.status(409).json({ message: 'This code is no longer active.' });
 
     const { award } = require('../services/engagement/points');
     if (redemption.costPoints > 0) await award(

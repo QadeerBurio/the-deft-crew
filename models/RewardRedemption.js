@@ -10,6 +10,7 @@ const redemptionSchema = new mongoose.Schema(
     // (so if admin edits the reward later, we still know which brand it belonged to)
     rewardBrand: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
 
+    brandStockSlot: Number,
     code: { type: String, required: true, unique: true, index: true },
     costPoints: { type: Number, required: true, min: 0 },
 
@@ -35,6 +36,7 @@ const redemptionSchema = new mongoose.Schema(
       title: String,
       benefit: { kind: String, value: Number, item: String, minBillAmount: Number, maxDiscountAmount: Number, maxBillAmount: Number },
       description: String,
+      terms: String,
       kind: String,
       brand: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
       brands: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], default: undefined },
@@ -48,5 +50,9 @@ const redemptionSchema = new mongoose.Schema(
 
 redemptionSchema.index({ 'snapshot.brands': 1, createdAt: -1 });
 redemptionSchema.index({ user: 1, reward: 1, status: 1 });
+
+redemptionSchema.index({ reward: 1, rewardBrand: 1, brandStockSlot: 1 }, {
+  unique: true, partialFilterExpression: { brandStockSlot: { $exists: true } },
+});
 
 module.exports = mongoose.model('RewardRedemption', redemptionSchema);

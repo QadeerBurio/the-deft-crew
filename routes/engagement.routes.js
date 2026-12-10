@@ -7,6 +7,7 @@ const UserBadge = require('../models/UserBadge');
 const Reward = require('../models/Reward');
 const RewardRedemption = require('../models/RewardRedemption');
 const Notification = require('../models/Notification');
+const { createRewardCode, brandStockLeft } = require('../services/engagement/rewardStock');
 const rewardRules = require('../services/engagement/rewardRules');
 const PointsLedger = require('../models/PointsLedger');
 const SavedItem = require('../models/SavedItem');
@@ -135,6 +136,7 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, async (req, res) =>
           description:
             redemption.reward?.description || redemption.snapshot?.description,
           kind: redemption.snapshot?.kind || redemption.reward?.kind,
+          terms: redemption.snapshot?.terms,
           benefit: redemption.snapshot?.benefit?.kind ? redemption.snapshot.benefit : null,
           brand: issuedBrands.length ? issuedBrands.map(id => brandNames.get(String(id)) || 'Brand').join(', ') : null,
         },
@@ -175,7 +177,7 @@ router.post('/brand/redemptions/:id/use', auth, requireBrand, async (req, res) =
     }
 
     if (new Date(redemption.expiresAt) < new Date()) {
-      await RewardRedemption.updateOne({ _id: redemption._id, status: 'active' }, { $set: { status: 'expired' } });
+      await RewardRedemption.updateOne({ _id: redemption._id, status: 'active' }, { $set: { status: 'expired' }, $unset: { brandStockSlot: '' } });
       return res
         .status(400)
         .json({ message: 'code expired', status: 'expired' });
@@ -260,7 +262,7 @@ router.post('/brand/redemptions/auto-expire', auth, requireBrand, async (req, re
         status: 'active',
         expiresAt: { $lt: new Date() },
       },
-      { $set: { status: 'expired' } }
+      { $set: { status: 'expired' }, $unset: { brandStockSlot: '' } }
     );
     res.json({ ok: true, expired: result.modifiedCount });
   } catch (err) {
@@ -863,18 +865,27 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
           ...(perBrand ? {} : { status: { $in: ['active', 'used'] } }),
         };
         const claimed = perBrand ? await RewardRedemption.find(claimQuery).select('rewardBrand').lean() : null;
-        const claimedBrands = new Set(claimed?.map(item => String(item.rewardBrand)));
         const userRedeemed = claimed?.length ?? await RewardRedemption.countDocuments(claimQuery);
+        const requiresBrand = perBrand || !!r.brandTerms?.length;
+        const brands = await Promise.all((r.brands || []).map(async brand => {
+          const id = brand._id || brand;
+          const scope = requiresBrand ? rewardRules.claimScope({ ...r, brands: [id] }, String(id)) : null;
+          const used = claimed?.filter(item => String(item.rewardBrand) === String(id)).length ?? 0;
+          return {
+            _id: id, name: brand.brandName || brand.name || 'Brand', logo: brand.logo,
+            claimed: perBrand && used >= scope.limit,
+            benefit: scope?.benefit || null, terms: scope?.terms, perUserLimit: perBrand ? scope.limit : undefined,
+            stockLeft: scope?.stock == null ? null : await brandStockLeft(r._id, id, scope.stock),
+          };
+        }));
 
         return {
           _id: r._id,
           title: r.title,
           description: r.description,
           redemptionMode: perBrand ? 'per_brand' : 'shared',
-          brands: (r.brands || []).map(brand => ({
-            _id: brand._id || brand, claimed: claimedBrands.has(String(brand._id || brand)),
-            name: brand.brandName || brand.name || 'Brand', logo: brand.logo,
-          })),
+          requiresBrand,
+          brands,
           brand: r.brand
             ? { name: r.brand.brandName || r.brand.name, logo: r.brand.logo }
             : null,
@@ -892,7 +903,8 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
           canRedeem:
             balance >= r.costPoints &&
             (stockLeft === null || stockLeft > 0) &&
-            (perBrand ? (r.brands || []).some(brand => !claimedBrands.has(String(brand._id || brand))) : !perUserLimit || userRedeemed < perUserLimit),
+            (!requiresBrand || brands.some(brand => !brand.claimed && brand.stockLeft !== 0)) &&
+            (perBrand || !perUserLimit || userRedeemed < perUserLimit),
         };
       })
     );
@@ -1000,7 +1012,7 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
         Date.now() + (reward.validDays || 30) * 24 * 60 * 60 * 1000
       );
 
-      redemption = await RewardRedemption.create({
+      redemption = await createRewardCode({
         user: userId,
         reward: reward._id,
         rewardBrand: scope.brand,
@@ -1015,9 +1027,10 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
           kind: reward.kind,
           brand: reward.brand,
           brands: scope.brands,
-          benefit: reward.benefit || undefined,
+          benefit: scope.benefit || undefined,
+          terms: scope.terms,
         },
-      });
+      }, scope.stock);
 
       // 6. deduct points (spend wrapper) — idempotent per redemption
       const { spend } = require('../services/engagement/points');
@@ -1036,6 +1049,7 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
         await Reward.updateOne({ _id: reward._id }, { $inc: { stock: 1 } });
       }
       if (slotTaken) await releaseSlot(userKey);
+      if (e.code === 'BRAND_STOCK_UNAVAILABLE') return res.status(409).json({ message: e.message, code: e.code });
       if (e.code === 'INSUFFICIENT_POINTS') {
         return res.status(409).json({ message: 'not enough points' });
       }

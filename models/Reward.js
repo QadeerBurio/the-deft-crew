@@ -31,6 +31,15 @@ const rewardSchema = new mongoose.Schema(
     description: { type: String, default: '' },
     brand: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     brands: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], default: undefined },
+    brandTerms: {
+      type: [new mongoose.Schema({
+        brand: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
+        benefit: { type: benefitSchema, default: undefined },
+        stock: Number,
+        perUserLimit: Number,
+        terms: String,
+      }, { _id: false })], default: undefined,
+    },
     recipientStudent: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     audience: { type: audienceSchema, default: undefined },
     benefit: { type: benefitSchema, default: undefined },

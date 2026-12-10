@@ -67,12 +67,42 @@ const catalogCost = { $or: [{ costPoints: { $gte: 1 } }, { claimMode: 'free', co
 
 function claimScope(reward, brandId) {
   const brands = reward.brands ?? (reward.brand ? [reward.brand] : []);
-  if (reward.redemptionMode !== 'per_brand') {
-    return { brands, brand: reward.brand || null, limit: reward.perUserLimit ?? 1, filter: { status: { $in: ['active', 'used'] } }, keySuffix: '' };
+  const perBrand = reward.redemptionMode === 'per_brand';
+  const needsBrand = perBrand || !!reward.brandTerms?.length;
+  if (!needsBrand) {
+    return { brands, brand: reward.brand || null, benefit: reward.benefit, limit: reward.perUserLimit ?? 1, filter: { status: { $in: ['active', 'used'] } }, keySuffix: '' };
   }
   const brand = isObjectIdOrHexString(brandId) && brands.find(id => String(id) === String(brandId).toLowerCase());
   if (!brand) return null;
-  return { brands: [brand], brand, limit: 1, filter: { rewardBrand: brand }, keySuffix: `:${brand}` };
+  const terms = reward.brandTerms?.find(row => String(row.brand) === String(brand));
+  return {
+    brands: [brand], brand, benefit: terms?.benefit || reward.benefit,
+    stock: terms?.stock, terms: terms?.terms,
+    limit: perBrand ? terms?.perUserLimit ?? 1 : reward.perUserLimit ?? 1,
+    filter: perBrand ? { rewardBrand: brand } : { status: { $in: ['active', 'used'] } },
+    keySuffix: perBrand ? `:${brand}` : '',
+  };
+}
+
+function validateBrandTerms(raw, brands) {
+  if (!Array.isArray(raw) || raw.length > 100 || (raw.length && (brands?.length ?? 0) < 2)) {
+    throw new TypeError('Brand terms require at least two selected brands.');
+  }
+  const seen = new Set();
+  return raw.map(row => {
+    const brand = String(row?.brand || '').toLowerCase();
+    if (!brands.some(id => String(id) === brand) || seen.has(brand)) throw new TypeError('Each brand terms row must belong to a different selected brand.');
+    seen.add(brand);
+    for (const [value, label, min] of [[row.stock, 'stock', 0], [row.perUserLimit, 'student limit', 1]]) {
+      if (value != null && (!Number.isSafeInteger(value) || value < min || value > 1_000_000)) {
+        throw new TypeError(`Enter a valid whole-number brand ${label}.`);
+      }
+    }
+    if (row.terms != null && (typeof row.terms !== 'string' || row.terms.length > 500)) throw new TypeError('Brand terms must be 500 characters or fewer.');
+    if (row.benefit != null && row.benefit.kind !== 'percent') throw new TypeError('A brand discount must be a percentage.');
+    return { brand, stock: row.stock ?? undefined, perUserLimit: row.perUserLimit ?? undefined,
+      benefit: row.benefit == null ? undefined : validateBenefit(row.benefit), terms: row.terms?.trim() || undefined };
+  });
 }
 
 function brandIdsForRedemption(redemption) {
@@ -145,4 +175,4 @@ function billDiscount(benefit, amount) {
   return { billAmount: paisa / 100, discountAmount: discount / 100, amountDue: (paisa - discount) / 100 };
 }
 
-module.exports = { claimScope, brandIdsForRedemption, issuedForBrand, acceptedAtBrand, audienceOf, audienceQuery, eligible, validateAudience, validCost, catalogCost, validateBenefit, billDiscount, billBelowMinimum, cityKey };
+module.exports = { claimScope, validateBrandTerms, brandIdsForRedemption, issuedForBrand, acceptedAtBrand, audienceOf, audienceQuery, eligible, validateAudience, validCost, catalogCost, validateBenefit, billDiscount, billBelowMinimum, cityKey };
