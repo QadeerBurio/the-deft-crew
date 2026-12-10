@@ -628,6 +628,51 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
     !!canRedeemVoucher(hours, true, {}, new Date("2026-12-10T10:00:00Z")) &&
     !!canRedeemVoucher(hours, true, {}, new Date("2026-12-11T07:30:00Z")));
 
+  const qrVoucher = await call("POST", `${rewardAdmin}/rewards`, { tok: T.admin, body: {
+    ...voucherPayload, title: "QR campus drop", claimMode: "points", costPoints: 5,
+    voucher: { ...voucherPayload.voucher, version: 2, dailyCap: null, dineInOnly: false },
+  } });
+  const qrRewardId = qrVoucher.json?._id;
+  const claimQr = tok => call("POST", `/api/engagement/rewards/${qrRewardId}/redeem`, { tok });
+  await reqS("./models/User").updateOne({ _id: ids.S3 }, { $set: { status: "Pending" } });
+  const unverified = await claimQr(T.S3);
+  await reqS("./models/User").updateOne({ _id: ids.S1 }, { $set: { status: "Verified" } });
+  const qrClaim = await claimQr(T.S1);
+  check("v2 campus vouchers enforce verified status and are free to claim", qrVoucher.status === 201 &&
+    qrVoucher.json.costPoints === 0 && unverified.status === 403 && qrClaim.status === 201,
+    statuses([qrVoucher, unverified, qrClaim]));
+  if (qrClaim.json.redemption) {
+    const { _id, code } = qrClaim.json.redemption;
+    const uri = `/api/engagement/rewards/redemptions/${_id}/qr`;
+    const otherUser = await call("GET", uri, { tok: T.S3 });
+    const qr = (await call("GET", uri, { tok: T.S1 })).json?.qr;
+    const lookup = tok => call("POST", "/api/engagement/brand/redemptions/lookup", { tok, body: { qr } });
+    const manual = await call("POST", "/api/engagement/brand/redemptions/lookup", { tok: T.A, body: { code } });
+    const wrongBrand = await lookup(T.B);
+    const scanned = await lookup(T.A);
+    const use = confirmation => call("POST", `/api/engagement/brand/redemptions/${_id}/use`, { tok: T.A, body: {
+      confirmation, branchId: String(branch), billAmount: 4000,
+    } });
+    await call("PUT", `${rewardAdmin}/rewards/${qrRewardId}`, { tok: T.admin, body: { active: false } });
+    const direct = await use(undefined);
+    const applied = await use(scanned.json.confirmation);
+    const replay = await use(scanned.json.confirmation);
+    check("v2 uses owner-bound QR issuance and private brand confirmation; pause preserves issued vouchers",
+      otherUser.status === 404 && manual.status === 400 && wrongBrand.status === 403 && scanned.json.valid &&
+      !scanned.json.redemption?.user && !scanned.json.redemption?.code && direct.status === 403 &&
+      applied.status === 200 && replay.status === 400, statuses([otherUser, manual, wrongBrand, scanned, direct, applied, replay]));
+  }
+
+  const { voucherClaimOpen, voucherExpiry } = reqS("./services/engagement/brandVoucher");
+  const opens = new Date("2026-12-10T07:00:00Z");
+  const closes = new Date("2026-12-10T09:00:00Z");
+  const hardEnd = new Date("2026-12-12T09:00:00Z");
+  const schedule = { claimStartsAt: opens, claimEndsAt: closes, hardEndsAt: hardEnd };
+  check("claim windows and hard expiry bound new vouchers, and blackout dates prevent redemption",
+    !voucherClaimOpen(schedule, new Date(opens.getTime() - 1)) && voucherClaimOpen(schedule, opens) &&
+    !voucherClaimOpen(schedule, closes) && +voucherExpiry({ validDays: 7, voucher: schedule }, +opens) === +hardEnd &&
+    !!canRedeemVoucher({ blackoutDates: ["2026-12-10"] }, true, {}, opens));
+
   // ---------- leak scan ----------
   const leaky = responses.filter((x) => x.leaks.length);
   check(`leak scan: ${responses.length} responses, none expose hidden user fields`, leaky.length === 0, leaky.map((x) => `${x.url} ${x.leaks.join(",")}`).join(" | "));

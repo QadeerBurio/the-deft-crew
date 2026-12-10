@@ -6,7 +6,7 @@ const auth = require('../middleware/auth.middleware');
 const Reward = require('../models/Reward');
 const RewardRedemption = require('../models/RewardRedemption');
 const User = require('../models/User');
-const { voucherAllocation, localTime } = require('../services/engagement/brandVoucher');
+const { voucherClaimOpen, voucherExpiry, hasVoucherEligibility, voucherAllocation, localTime } = require('../services/engagement/brandVoucher');
 const { createRewardCode } = require('../services/engagement/rewardStock');
 const rewardRules = require('../services/engagement/rewardRules');
 const PointsLedger = require('../models/PointsLedger');
@@ -22,14 +22,14 @@ router.use(auth);
 router.get('/', async (req, res) => {
   try {
     if (req.userRole !== 'student') return res.status(403).json({ message: 'Student access required' });
-    const student = await User.findById(req.userId).select('_id city university gender').lean();
+    const student = await User.findById(req.userId).select('_id city university gender status').lean();
     const rewards = await Reward.find({ active: true, ...rewardRules.catalogCost })
       .populate('brand', 'name brandName logo')
       .populate('brands', 'name brandName logo')
       .sort({ costPoints: 1 })
       .lean();
 
-    res.json(rewards.filter(reward => rewardRules.validCost(reward) && rewardRules.eligible(reward, student) && voucherAllocation(reward.voucher, student) !== null)
+    res.json(rewards.filter(reward => rewardRules.validCost(reward) && rewardRules.eligible(reward, student) && voucherClaimOpen(reward.voucher) && hasVoucherEligibility(reward, student))
       .map(({ recipientStudent, audience, announcement, ...reward }) => ({
       ...reward, personal: rewardRules.audienceOf({ recipientStudent, audience }).students.length === 1, stockLeft: reward.stock ?? null,
     })));
@@ -91,15 +91,17 @@ router.post('/:id/redeem', async (req, res) => {
 
     const [reward, student] = await Promise.all([
       Reward.findById(rewardId),
-      User.findById(userId).select('_id city university gender').lean(),
+      User.findById(userId).select('_id city university gender status').lean(),
     ]);
     if (!reward || !reward.active || !rewardRules.validCost(reward) || !rewardRules.eligible(reward, student)) {
       return res.status(404).json({ message: 'reward not available' });
     }
 
     const scope = rewardRules.claimScope(reward, req.body?.brandId);
+    if (!voucherClaimOpen(reward.voucher)) return res.status(409).json({ message: 'This voucher is outside its claim window.' });
     const allocation = voucherAllocation(reward.voucher, student);
     if (allocation === null) return res.status(403).json({ message: 'No vouchers are allocated to your university.' });
+    if (!hasVoucherEligibility(reward, student)) return res.status(403).json({ message: 'Verify your university to claim this voucher.' });
     if (!scope) return res.status(400).json({ message: 'Choose an eligible brand to claim this reward.', code: 'REWARD_BRAND_REQUIRED' });
 
     let profile = await EngagementProfile.findOne({ user: userId }).lean();
@@ -109,7 +111,7 @@ router.post('/:id/redeem', async (req, res) => {
     }
 
     const perUserLimit = scope.limit;
-    const userKey = perUserLimit ? `reward-user:${userId}:${reward._id}${scope.keySuffix}` : null;
+    const userKey = perUserLimit && reward.voucher?.version !== 2 ? `reward-user:${userId}:${reward._id}${scope.keySuffix}` : null;
     if (userKey) {
       const mine = await RewardRedemption.countDocuments({ user: userId, reward: reward._id, ...scope.filter });
       if (!(await takeSlot(userKey, perUserLimit, mine, null))) {
@@ -152,9 +154,7 @@ router.post('/:id/redeem', async (req, res) => {
 
     // create redemption
     const code = generateCode('TDC');
-    const expiresAt = new Date(
-      Date.now() + (reward.validDays || 30) * 24 * 60 * 60 * 1000
-    );
+    const expiresAt = voucherExpiry(reward);
 
     let redemption;
     try {
@@ -162,6 +162,7 @@ router.post('/:id/redeem', async (req, res) => {
         user: userId,
         reward: reward._id,
         rewardBrand: scope.brand,
+        ...(reward.voucher?.version === 2 ? { voucherProfile: { university: student.university || undefined, gender: student.gender, city: student.city, verified: student.status === 'Verified' } } : {}),
         ...(reward.voucher ? { voucherUniversity: student.university || undefined, voucherClaimDay: localTime().date } : {}),
         code,
         costPoints: reward.costPoints,
@@ -177,15 +178,15 @@ router.post('/:id/redeem', async (req, res) => {
           benefit: scope.benefit || undefined,
           terms: scope.terms,
           voucher: reward.voucher ? {
-            minimumOrder: reward.voucher.minimumOrder, branchIds: reward.voucher.branchIds, weekdays: reward.voucher.weekdays,
+            version: reward.voucher.version, blackoutDates: reward.voucher.blackoutDates, minimumOrder: reward.voucher.minimumOrder, branchIds: reward.voucher.branchIds, weekdays: reward.voucher.weekdays,
             startTime: reward.voucher.startTime, endTime: reward.voucher.endTime, dineInOnly: reward.voucher.dineInOnly,
           } : undefined,
         },
-      }, scope.stock, { universityStock: allocation?.stock, dailyCap: reward.voucher?.dailyCap });
+      }, scope.stock, { universityStock: allocation?.stock, dailyCap: reward.voucher?.dailyCap, perUserLimit: reward.voucher?.version === 2 ? perUserLimit : null });
     } catch (e) {
       if (reward.costPoints > 0) await refund(userId, reward.costPoints, 'reward_redeem_failed', 'reward', String(reward._id));
       await release();
-      if (e.code === 'BRAND_STOCK_UNAVAILABLE') return res.status(409).json({ message: e.message, code: e.code });
+      if (['BRAND_STOCK_UNAVAILABLE', 'VOUCHER_USER_LIMIT'].includes(e.code)) return res.status(409).json({ message: e.message, code: e.code });
       throw e;
     }
 

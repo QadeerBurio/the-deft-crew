@@ -1,5 +1,7 @@
 // routes/adminEngagement.routes.js
 const express = require('express');
+const { randomUUID } = require('node:crypto');
+const { recordSafe } = require('../services/domainEvents');
 const { isObjectIdOrHexString } = require('mongoose');
 const router = express.Router();
 const auth = require('../middleware/auth.middleware');
@@ -1049,7 +1051,14 @@ async function validateReward(req, res, next) {
       if ((body.redemptionMode || existing?.redemptionMode || 'shared') !== 'shared' || body.brandTerms?.length) {
         return res.status(400).json({ message: 'Create one entry per brand voucher.' });
       }
-      if (Object.hasOwn(body, 'voucher')) body.voucher = await validateVoucher(body.voucher, brands);
+      if (Object.hasOwn(body, 'voucher')) {
+        if (existing?.voucher && body.voucher.version !== existing.voucher.version) throw new TypeError('The voucher version is set at creation.');
+        body.voucher = await validateVoucher(body.voucher, brands);
+      }
+      if ((body.voucher ?? existing?.voucher)?.version === 2) {
+        body.claimMode = 'free';
+        body.costPoints = 0;
+      }
       const benefit = Object.hasOwn(body, 'benefit') ? body.benefit : existing?.benefit;
       if (!benefit) throw new TypeError('Choose a voucher benefit.');
       body.benefit = benefit.kind === 'percent' ? { ...benefit, maxDiscountAmount: benefit.maxDiscountAmount ?? 1000 } : benefit;
@@ -1108,6 +1117,7 @@ router.post('/rewards', validateReward, async (req, res) => {
       ...req.body,
       announcement: { status: req.body.active === false ? 'draft' : 'queued', recipientStudent: req.body.recipientStudent || null, audience: req.body.audience },
     });
+    if (reward.voucher?.version === 2) await recordSafe('voucher.created', String(reward._id), { actor: req.userId, subject: { kind: 'Reward', id: reward._id } });
     if (reward.announcement.status === 'queued') rewardAnnouncements.kick();
     res.status(201).json(reward);
   } catch (err) {
@@ -1124,6 +1134,7 @@ router.put('/rewards/:id', validateReward, async (req, res) => {
       { returnDocument: 'after', runValidators: true }
     );
     if (!reward) return res.status(404).json({ message: 'reward not found' });
+    if (reward.voucher?.version === 2) await recordSafe('voucher.edited', randomUUID(), { actor: req.userId, subject: { kind: 'Reward', id: reward._id } });
     if (reward.active && reward.announcement?.status === 'draft') {
       const queued = await Reward.findOneAndUpdate(
         { _id: reward._id, active: true, 'announcement.status': 'draft', recipientStudent: reward.recipientStudent ?? null },
@@ -1178,6 +1189,15 @@ router.post('/redemptions/:id/cancel', async (req, res) => {
       $set: { status: 'cancelled', cancelledAt: new Date() }, $unset: { brandStockSlot: '', universityStockSlot: '' },
     });
     if (!cancelled.modifiedCount) return res.status(409).json({ message: 'This code is no longer active.' });
+
+    if (redemption.snapshot?.voucher?.version === 2) {
+      await recordSafe('voucher.revoked', String(redemption._id), { actor: req.userId, subject: { kind: 'RewardRedemption', id: redemption._id } });
+      await require('../models/Notification').create({
+        recipient: redemption.user, type: 'System', title: 'Voucher removed',
+        description: `${redemption.snapshot.title || 'Your voucher'} was removed from your rewards.`,
+        metadata: { route: 'Rewards' },
+      }).catch(error => console.error('[voucher revoke notification]', error.message));
+    }
 
     const { award } = require('../services/engagement/points');
     if (redemption.costPoints > 0) await award(

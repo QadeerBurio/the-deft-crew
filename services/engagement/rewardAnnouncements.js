@@ -48,7 +48,7 @@ async function processBatch() {
   const now = new Date();
   const leaseUntil = new Date(now.getTime() + LEASE_MS);
   const reward = await Reward.findOneAndUpdate(
-    { 'announcement.status': 'queued', $or: [
+    { 'announcement.status': 'queued', 'voucher.claimStartsAt': { $not: { $gt: now } }, $or: [
       { 'announcement.leaseUntil': null },
       { 'announcement.leaseUntil': { $lt: now } },
     ] },
@@ -59,13 +59,15 @@ async function processBatch() {
 
   const job = reward.announcement;
   const lease = { _id: reward._id, 'announcement.leaseUntil': leaseUntil };
-  if (!reward.active || JSON.stringify(audienceOf(reward)) !== JSON.stringify(audienceOf(job))) {
+  if (!reward.active || (reward.voucher?.claimEndsAt && new Date(reward.voucher.claimEndsAt) <= now) ||
+      (reward.voucher?.hardEndsAt && new Date(reward.voucher.hardEndsAt) <= now) || JSON.stringify(audienceOf(reward)) !== JSON.stringify(audienceOf(job))) {
     await Reward.updateOne(lease, { $set: { 'announcement.status': 'cancelled', 'announcement.leaseUntil': null } });
     return true;
   }
 
   const query = audienceQuery(job, job.afterStudent);
   const allocations = reward.voucher?.universityStock || [];
+  if (reward.voucher?.version === 2 && (allocations.length || query.university)) query.status = 'Verified';
   if (allocations.length) {
     const universities = new Set(allocations.map(row => String(row.university)));
     query.university = { $in: (query.university?.$in ?? [...universities]).filter(id => universities.has(String(id))) };

@@ -28,9 +28,10 @@ async function createRewardCode(data, stock, voucherLimits = {}) {
   }, { $set: { status: 'expired' }, $unset: { brandStockSlot: '', universityStockSlot: '' } });
 
   for (let attempt = 0; attempt < 8; attempt += 1) {
-    const [claims, dailyClaims] = await Promise.all([
+    const [claims, dailyClaims, userClaims] = await Promise.all([
       RewardRedemption.find({ ...scope, ...liveClaims(now) }).select('brandStockSlot voucherUniversity universityStockSlot').lean(),
       voucherLimits.dailyCap == null ? [] : RewardRedemption.find({ reward: data.reward, voucherClaimDay: data.voucherClaimDay }).select('dailyStockSlot').lean(),
+      voucherLimits.perUserLimit ? RewardRedemption.find({ reward: data.reward, user: data.user }).select('voucherUserSlot').lean() : [],
     ]);
     const brandStockSlot = availableSlot(claims, 'brandStockSlot', stock);
     if (brandStockSlot == null) break;
@@ -43,6 +44,10 @@ async function createRewardCode(data, stock, voucherLimits = {}) {
     if (voucherLimits.dailyCap != null) {
       slots.dailyStockSlot = availableSlot(dailyClaims, 'dailyStockSlot', voucherLimits.dailyCap);
       if (slots.dailyStockSlot == null) break;
+    }
+    if (voucherLimits.perUserLimit) {
+      slots.voucherUserSlot = availableSlot(userClaims, 'voucherUserSlot', voucherLimits.perUserLimit);
+      if (slots.voucherUserSlot == null) throw Object.assign(new Error('You already claimed this voucher.'), { code: 'VOUCHER_USER_LIMIT' });
     }
     try {
       return await RewardRedemption.create({ ...data, ...slots });
