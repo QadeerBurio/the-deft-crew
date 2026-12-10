@@ -5,6 +5,7 @@ const audienceSchema = new mongoose.Schema({
   students: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }],
   universities: [{ type: mongoose.Schema.Types.ObjectId, ref: 'University' }],
   cities: [String],
+  genders: [{ type: String, enum: ["Male", "Female"] }],
 }, { _id: false });
 
 const benefitSchema = new mongoose.Schema({
@@ -33,6 +34,7 @@ const rewardSchema = new mongoose.Schema(
     recipientStudent: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     audience: { type: audienceSchema, default: undefined },
     benefit: { type: benefitSchema, default: undefined },
+    redemptionMode: { type: String, enum: ['shared', 'per_brand'], default: 'shared' },
     claimMode: { type: String, enum: ['points', 'free'], default: 'points' },
     announcement: { type: announcementSchema, default: undefined },
     image: { type: String, default: '' },

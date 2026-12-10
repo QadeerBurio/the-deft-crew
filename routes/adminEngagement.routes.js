@@ -986,7 +986,7 @@ router.post('/reward-audience/preview', async (req, res) => {
 });
 
 async function validateReward(req, res, next) {
-  const fields = ['title', 'description', 'image', 'costPoints', 'stock', 'perUserLimit', 'validDays', 'kind', 'active', 'brand', 'brands', 'recipientStudent', 'audience', 'claimMode', 'benefit'];
+  const fields = ['title', 'description', 'image', 'costPoints', 'stock', 'perUserLimit', 'validDays', 'kind', 'active', 'brand', 'brands', 'recipientStudent', 'audience', 'claimMode', 'benefit', 'redemptionMode'];
   req.body = Object.fromEntries(fields.filter(field => Object.hasOwn(req.body || {}, field)).map(field => [field, req.body[field]]));
   const body = req.body;
   if (req.method === 'POST' || Object.hasOwn(body, 'costPoints') || Object.hasOwn(body, 'claimMode')) {
@@ -1025,6 +1025,17 @@ async function validateReward(req, res, next) {
       if (!isObjectIdOrHexString(body[field]) || !await User.exists({ _id: body[field], role })) {
         return res.status(400).json({ message: `Choose a valid ${role}.` });
       }
+    }
+    if (Object.hasOwn(body, 'redemptionMode') && !['shared', 'per_brand'].includes(body.redemptionMode)) {
+      return res.status(400).json({ message: 'Choose a reward redemption mode.' });
+    }
+    const existing = req.params.id ? await Reward.findById(req.params.id).select('redemptionMode brands').lean() : null;
+    if (existing && Object.hasOwn(body, 'redemptionMode') && body.redemptionMode !== (existing.redemptionMode || 'shared')) {
+      return res.status(400).json({ message: 'The redemption mode is set when the reward is created.' });
+    }
+    if ((body.redemptionMode || existing?.redemptionMode) === 'per_brand' &&
+        (body.brands ?? existing?.brands ?? []).length < 2) {
+      return res.status(400).json({ message: 'Select at least two brands for one redemption per brand.' });
     }
     return next();
   } catch (err) {

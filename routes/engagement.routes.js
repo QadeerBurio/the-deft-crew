@@ -843,7 +843,7 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
       .lean();
     const balance = profile?.points?.balance || 0;
 
-    const student = await User.findById(userId).select('_id city university').lean();
+    const student = await User.findById(userId).select('_id city university gender').lean();
     const rewards = await Reward.find({ active: true, ...rewardRules.catalogCost })
       .populate('brand', 'name brandName logo')
       .populate({ path: 'brands', select: 'name brandName logo', transform: (doc, id) => doc || id })
@@ -856,17 +856,23 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
         const stockLeft = r.stock ?? null;
         const perUserLimit = r.perUserLimit ?? 1;
 
-        const userRedeemed = await RewardRedemption.countDocuments({
+        const perBrand = r.redemptionMode === 'per_brand';
+        const claimQuery = {
           user: userId,
           reward: r._id,
-          status: { $in: ['active', 'used'] },
-        });
+          ...(perBrand ? {} : { status: { $in: ['active', 'used'] } }),
+        };
+        const claimed = perBrand ? await RewardRedemption.find(claimQuery).select('rewardBrand').lean() : null;
+        const claimedBrands = new Set(claimed?.map(item => String(item.rewardBrand)));
+        const userRedeemed = claimed?.length ?? await RewardRedemption.countDocuments(claimQuery);
 
         return {
           _id: r._id,
           title: r.title,
           description: r.description,
+          redemptionMode: perBrand ? 'per_brand' : 'shared',
           brands: (r.brands || []).map(brand => ({
+            _id: brand._id || brand, claimed: claimedBrands.has(String(brand._id || brand)),
             name: brand.brandName || brand.name || 'Brand', logo: brand.logo,
           })),
           brand: r.brand
@@ -886,7 +892,7 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
           canRedeem:
             balance >= r.costPoints &&
             (stockLeft === null || stockLeft > 0) &&
-            (!perUserLimit || userRedeemed < perUserLimit),
+            (perBrand ? (r.brands || []).some(brand => !claimedBrands.has(String(brand._id || brand))) : !perUserLimit || userRedeemed < perUserLimit),
         };
       })
     );
@@ -906,6 +912,7 @@ router.get('/rewards/my-redemptions', auth, requireAuth, async (req, res) => {
       .sort({ createdAt: -1 })
       .limit(100)
       .populate('reward', 'title image costPoints kind')
+      .populate('rewardBrand', 'name brandName')
       .lean();
     res.json(items);
   } catch (err) {
@@ -928,11 +935,14 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
     // 1. load reward
     const [reward, student] = await Promise.all([
       Reward.findById(rewardId),
-      User.findById(userId).select('_id city university').lean(),
+      User.findById(userId).select('_id city university gender').lean(),
     ]);
     if (!reward || !reward.active || !rewardRules.validCost(reward) || !rewardRules.eligible(reward, student)) {
       return res.status(404).json({ message: 'reward not found' });
     }
+
+    const scope = rewardRules.claimScope(reward, req.body?.brandId);
+    if (!scope) return res.status(400).json({ message: 'Choose an eligible brand to claim this reward.', code: 'REWARD_BRAND_REQUIRED' });
 
     // 2. load profile & check balance
     const profile = await EngagementProfile.findOne({ user: userId });
@@ -962,8 +972,8 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
 
     // 4. per-user limit, taken atomically (two simultaneous redeems can't both pass)
     const { takeSlot, releaseSlot } = require('../models/RedemptionGuard');
-    const perUserLimit = reward.perUserLimit ?? 1;
-    const userKey = perUserLimit ? `reward-user:${userId}:${reward._id}` : null;
+    const perUserLimit = scope.limit;
+    const userKey = perUserLimit ? `reward-user:${userId}:${reward._id}${scope.keySuffix}` : null;
     let slotTaken = false;
     let redemption;
     let spendResult;
@@ -972,7 +982,7 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
         const mine = await RewardRedemption.countDocuments({
           user: userId,
           reward: reward._id,
-          status: { $in: ['active', 'used'] },
+          ...scope.filter,
         });
         if (!(await takeSlot(userKey, perUserLimit, mine, null))) {
           if (reward.stock !== null && reward.stock !== undefined) {
@@ -993,7 +1003,7 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
       redemption = await RewardRedemption.create({
         user: userId,
         reward: reward._id,
-        rewardBrand: reward.brand || null,
+        rewardBrand: scope.brand,
         code,
         costPoints: reward.costPoints,
         expiresAt,
@@ -1004,7 +1014,7 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
           description: reward.description,
           kind: reward.kind,
           brand: reward.brand,
-          brands: reward.brands ?? (reward.brand ? [reward.brand] : []),
+          brands: scope.brands,
           benefit: reward.benefit || undefined,
         },
       });

@@ -20,7 +20,7 @@ router.use(auth);
 router.get('/', async (req, res) => {
   try {
     if (req.userRole !== 'student') return res.status(403).json({ message: 'Student access required' });
-    const student = await User.findById(req.userId).select('_id city university').lean();
+    const student = await User.findById(req.userId).select('_id city university gender').lean();
     const rewards = await Reward.find({ active: true, ...rewardRules.catalogCost })
       .populate('brand', 'name brandName logo')
       .populate('brands', 'name brandName logo')
@@ -89,11 +89,14 @@ router.post('/:id/redeem', async (req, res) => {
 
     const [reward, student] = await Promise.all([
       Reward.findById(rewardId),
-      User.findById(userId).select('_id city university').lean(),
+      User.findById(userId).select('_id city university gender').lean(),
     ]);
     if (!reward || !reward.active || !rewardRules.validCost(reward) || !rewardRules.eligible(reward, student)) {
       return res.status(404).json({ message: 'reward not available' });
     }
+
+    const scope = rewardRules.claimScope(reward, req.body?.brandId);
+    if (!scope) return res.status(400).json({ message: 'Choose an eligible brand to claim this reward.', code: 'REWARD_BRAND_REQUIRED' });
 
     let profile = await EngagementProfile.findOne({ user: userId }).lean();
     if (!profile && reward.costPoints > 0) profile = (await EngagementProfile.create({ user: userId })).toObject();
@@ -101,10 +104,10 @@ router.post('/:id/redeem', async (req, res) => {
       return res.status(400).json({ message: 'not enough points' });
     }
 
-    const perUserLimit = reward.perUserLimit ?? 1;
-    const userKey = perUserLimit ? `reward-user:${userId}:${reward._id}` : null;
+    const perUserLimit = scope.limit;
+    const userKey = perUserLimit ? `reward-user:${userId}:${reward._id}${scope.keySuffix}` : null;
     if (userKey) {
-      const mine = await RewardRedemption.countDocuments({ user: userId, reward: reward._id, status: { $in: ['active', 'used'] } });
+      const mine = await RewardRedemption.countDocuments({ user: userId, reward: reward._id, ...scope.filter });
       if (!(await takeSlot(userKey, perUserLimit, mine, null))) {
         return res.status(400).json({ message: 'you already redeemed this' });
       }
@@ -154,7 +157,7 @@ router.post('/:id/redeem', async (req, res) => {
       redemption = await RewardRedemption.create({
         user: userId,
         reward: reward._id,
-        rewardBrand: reward.brand || null,
+        rewardBrand: scope.brand,
         code,
         costPoints: reward.costPoints,
         expiresAt,
@@ -165,7 +168,7 @@ router.post('/:id/redeem', async (req, res) => {
           description: reward.description,
           kind: reward.kind,
           brand: reward.brand,
-          brands: reward.brands ?? (reward.brand ? [reward.brand] : []),
+          brands: scope.brands,
           benefit: reward.benefit || undefined,
         },
       });

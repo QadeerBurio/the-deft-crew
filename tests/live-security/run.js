@@ -153,7 +153,7 @@ const user = (id, role, name, extra = {}) => ({ _id: id, name, email: `${name}@t
 fake.seed("universities", [{ _id: ids.uni, name: "SZABIST" }]);
 fake.seed(coll("User"), [
   user(ids.A, "brand", "brandA", { brandName: "Alpha Cafe" }), user(ids.B, "brand", "brandB", { brandName: "Beta" }),
-  user(ids.S1, "student", "sana", { rollNo: "21K-1", university: ids.uni }), user(ids.S2, "student", "taha", { rollNo: "21K-2" }),
+  user(ids.S1, "student", "sana", { rollNo: "21K-1", university: ids.uni, gender: "Female" }), user(ids.S2, "student", "taha", { rollNo: "21K-2", gender: "Male" }),
   user(ids.S3, "student", "umar"), user(ids.S4, "student", "zara"),
   user(ids.admin, "admin", "admin"), user(ids.E, "employee", "employer", { companyName: "Hire Co" }),
 ]);
@@ -533,6 +533,32 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
   check("a newly issued all-brand code is accepted by a brand outside the old selection",
     generalClaim.status === 200 && generalLookup.status === 200 && generalLookup.json.valid &&
     generalLookup.json.redemption.reward.benefit.minBillAmount === 4000, statuses([generalClaim, generalLookup]));
+
+  const perBrand = await call("POST", `${rewardAdmin}/rewards`, {
+    tok: T.admin, body: { ...multi, redemptionMode: "per_brand", audience: { genders: ["Female"] } },
+  });
+  const perBrandId = perBrand.json?._id;
+  const claimAt = (student, brand, legacy = false) => call("POST", `/api/${legacy ? "" : "engagement/"}rewards/${perBrandId}/redeem`,
+    { tok: student, body: { brandId: String(brand) } });
+  const eligibleGender = await call("POST", `${rewardAdmin}/reward-audience/preview`, { tok: T.admin, body: { audience: { genders: ["Female"] } } });
+  const blockedGender = await claimAt(T.S2, ids.A);
+  const blockedBrand = await claimAt(T.S1, excludedBrand);
+  check("gender targeting applies to audience preview and claim, and an unselected brand is refused",
+    perBrand.status === 201 && eligibleGender.json.count === 1 && blockedGender.status === 404 && blockedBrand.status === 400,
+    statuses([perBrand, eligibleGender, blockedGender, blockedBrand]));
+  const sameBrand = await Promise.all([claimAt(T.S1, ids.A), claimAt(T.S1, ids.A, true)]);
+  const successfulClaims = sameBrand.filter(item => item.json?.ok);
+  const firstCode = successfulClaims[0]?.json.redemption;
+  check("only one brand-specific claim succeeds across both claim routes", successfulClaims.length === 1, statuses(sameBrand));
+  const crossBrand = await call("POST", "/api/engagement/brand/redemptions/lookup", { tok: T.B, body: { code: firstCode?.code } });
+  const firstUse = await call("POST", `/api/engagement/brand/redemptions/${firstCode?._id}/use`, { tok: T.A, body: { billAmount: 1000 } });
+  const nextBrand = await claimAt(T.S1, ids.B);
+  const listing = await call("GET", "/api/engagement/rewards", { tok: T.S1 });
+  const remaining = listing.json?.find?.(item => same(item._id, perBrandId));
+  check("using the first code leaves the other selected brands available and returns their claim status",
+    crossBrand.status === 403 && firstUse.status === 200 && nextBrand.status === 201 && nextBrand.json.redemption.code !== firstCode.code &&
+    remaining?.canRedeem && remaining.brands.filter(brand => brand.claimed).length === 2,
+    statuses([crossBrand, firstUse, nextBrand, listing]));
 
   // ---------- leak scan ----------
   const leaky = responses.filter((x) => x.leaks.length);

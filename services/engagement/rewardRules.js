@@ -11,14 +11,16 @@ function audienceOf(reward = {}) {
   return {
     students: unique((audience.students || []).map(id => String(id).toLowerCase()).concat(reward.recipientStudent ? [String(reward.recipientStudent).toLowerCase()] : [])).sort(),
     universities: unique((audience.universities || []).map(id => String(id).toLowerCase())).sort(),
+    genders: unique(audience.genders || []).sort(),
     cities: unique((audience.cities || []).map(cityKey).filter(Boolean)).sort(),
   };
 }
 
 function audienceQuery(reward, afterStudent) {
-  const { students, universities, cities } = audienceOf(reward);
+  const { students, universities, cities, genders } = audienceOf(reward);
   return {
     role: 'student',
+    ...(genders.length ? { gender: { $in: genders } } : {}),
     ...(students.length || afterStudent ? { _id: {
       ...(students.length ? { $in: students } : {}),
       ...(afterStudent ? { $gt: afterStudent } : {}),
@@ -29,8 +31,9 @@ function audienceQuery(reward, afterStudent) {
 }
 
 function eligible(reward, student) {
-  const { students, universities, cities } = audienceOf(reward);
-  return (!students.length || students.includes(String(student?._id))) &&
+  const { students, universities, cities, genders } = audienceOf(reward);
+  return (!genders.length || genders.includes(student?.gender)) &&
+    (!students.length || students.includes(String(student?._id))) &&
     (!universities.length || universities.includes(String(student?.university))) &&
     (!cities.length || cities.includes(cityKey(student?.city)));
 }
@@ -43,6 +46,9 @@ async function validateAudience(raw) {
         list.some(value => typeof value !== 'string' || (key === 'cities' ? !cityKey(value) || value.length > 80 : !isObjectIdOrHexString(value)))) {
       throw new TypeError('Select valid students, universities and cities, up to 100 values in each field.');
     }
+  }
+  if (raw.genders != null && (!Array.isArray(raw.genders) || raw.genders.some(gender => !['Male', 'Female'].includes(gender)))) {
+    throw new TypeError('Choose Male, Female, or leave gender unrestricted.');
   }
   const audience = audienceOf({ audience: raw });
   const [students, universities] = await Promise.all([
@@ -58,6 +64,16 @@ async function validateAudience(raw) {
 const validCost = (reward) => reward.claimMode === 'free' ? reward.costPoints === 0
   : Number.isSafeInteger(reward.costPoints) && reward.costPoints >= 1;
 const catalogCost = { $or: [{ costPoints: { $gte: 1 } }, { claimMode: 'free', costPoints: 0 }] };
+
+function claimScope(reward, brandId) {
+  const brands = reward.brands ?? (reward.brand ? [reward.brand] : []);
+  if (reward.redemptionMode !== 'per_brand') {
+    return { brands, brand: reward.brand || null, limit: reward.perUserLimit ?? 1, filter: { status: { $in: ['active', 'used'] } }, keySuffix: '' };
+  }
+  const brand = isObjectIdOrHexString(brandId) && brands.find(id => String(id) === String(brandId).toLowerCase());
+  if (!brand) return null;
+  return { brands: [brand], brand, limit: 1, filter: { rewardBrand: brand }, keySuffix: `:${brand}` };
+}
 
 function brandIdsForRedemption(redemption) {
   if (Array.isArray(redemption.snapshot?.brands)) return redemption.snapshot.brands;
@@ -129,4 +145,4 @@ function billDiscount(benefit, amount) {
   return { billAmount: paisa / 100, discountAmount: discount / 100, amountDue: (paisa - discount) / 100 };
 }
 
-module.exports = { brandIdsForRedemption, issuedForBrand, acceptedAtBrand, audienceOf, audienceQuery, eligible, validateAudience, validCost, catalogCost, validateBenefit, billDiscount, billBelowMinimum, cityKey };
+module.exports = { claimScope, brandIdsForRedemption, issuedForBrand, acceptedAtBrand, audienceOf, audienceQuery, eligible, validateAudience, validCost, catalogCost, validateBenefit, billDiscount, billBelowMinimum, cityKey };
