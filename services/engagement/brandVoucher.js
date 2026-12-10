@@ -57,6 +57,10 @@ async function validateVoucher(raw, brands) {
   const claimStartsAt = date(raw.claimStartsAt);
   const claimEndsAt = date(raw.claimEndsAt);
   const hardEndsAt = date(raw.hardEndsAt);
+  const validHours = raw.validHours ?? undefined;
+  if (validHours != null && (raw.version !== 2 || !validCount(validHours, 1) || validHours > 8760)) {
+    throw new TypeError('Enter whole voucher validity hours from 1 to 8,760.');
+  }
   if ((claimStartsAt && claimEndsAt && claimStartsAt >= claimEndsAt) ||
       (hardEndsAt && ((claimStartsAt && hardEndsAt <= claimStartsAt) || (claimEndsAt && hardEndsAt < claimEndsAt)))) {
     throw new TypeError('The campaign end must follow the start, and the hard expiry must be at or after the campaign end.');
@@ -87,7 +91,7 @@ async function validateVoucher(raw, brands) {
   const modes = raw.orderModes ?? [];
   if (!Array.isArray(modes) || modes.some(mode => !['dine_in', 'takeaway', 'delivery'].includes(mode)) ||
       (raw.dineInOnly === true && modes.some(mode => mode !== 'dine_in'))) throw new TypeError('Choose compatible voucher order types.');
-  return { regularDiscountPercent, weeklyCap: weeklyCap ?? undefined, genderStock, branchStock, orderModes: [...new Set(modes)], ...validateItemScope(raw), version: raw.version, poolOnly: raw.version === 2 && raw.poolOnly === true, claimStartsAt, claimEndsAt, hardEndsAt, blackoutDates: [...new Set(blackoutDates)], totalStock, dailyCap: dailyCap ?? undefined, minimumOrder: minimumOrder ?? undefined, universityStock, branchIds: branches,
+  return { validHours, regularDiscountPercent, weeklyCap: weeklyCap ?? undefined, genderStock, branchStock, orderModes: [...new Set(modes)], ...validateItemScope(raw), version: raw.version, poolOnly: raw.version === 2 && raw.poolOnly === true, claimStartsAt, claimEndsAt, hardEndsAt, blackoutDates: [...new Set(blackoutDates)], totalStock, dailyCap: dailyCap ?? undefined, minimumOrder: minimumOrder ?? undefined, universityStock, branchIds: branches,
     weekdays: [...new Set(days)].sort(), startTime: startTime || undefined, endTime: endTime || undefined, dineInOnly: raw.dineInOnly === true };
 }
 
@@ -142,7 +146,7 @@ function voucherClaimOpen(voucher, now = new Date()) {
 }
 
 function voucherExpiry(reward, now = Date.now()) {
-  const relative = now + (reward.validDays || 30) * 86400000;
+  const relative = now + (reward.voucher?.validHours ?? (reward.validDays || 30) * 24) * 3600000;
   return new Date(Math.min(relative, reward.voucher?.hardEndsAt ? new Date(reward.voucher.hardEndsAt).getTime() : Infinity));
 }
 

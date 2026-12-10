@@ -34,7 +34,7 @@ const rewardSchema = new mongoose.Schema(
     brand: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     brands: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], default: undefined },
     voucher: { type: new mongoose.Schema({
-      version: Number, poolOnly: Boolean, claimStartsAt: Date, claimEndsAt: Date, hardEndsAt: Date, blackoutDates: [String], totalStock: Number, dailyCap: Number, weeklyCap: Number,
+      version: Number, poolOnly: Boolean, claimStartsAt: Date, claimEndsAt: Date, hardEndsAt: Date, validHours: Number, blackoutDates: [String], totalStock: Number, dailyCap: Number, weeklyCap: Number,
       genderStock: [{ _id: false, gender: String, stock: Number }],
       branchStock: [{ _id: false, branch: mongoose.Schema.Types.ObjectId, stock: Number }], minimumOrder: Number,
       universityStock: [{ _id: false, university: mongoose.Schema.Types.ObjectId, stock: Number }],

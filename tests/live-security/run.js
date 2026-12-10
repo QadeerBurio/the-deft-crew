@@ -1121,6 +1121,14 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
     birthdayCampaign.status === 201 && birthdayIssued.length === 1 && same(birthdayIssued[0].user, ids.S1), birthdayCampaign.text);
   await setBirthday(null);
 
+  const hourlyVoucher = await quotaVoucher({ validHours: 6 });
+  const hourlyStart = Date.now();
+  const hourlyClaim = await takeQuota(hourlyVoucher, T.S2);
+  const hourlyExpiry = Date.parse(hourlyClaim.json.redemption?.expiresAt);
+  check("QR vouchers can expire six hours after claim even when the default day validity is set",
+    hourlyVoucher.status === 201 && hourlyClaim.status === 201 &&
+    hourlyExpiry >= hourlyStart + 6 * 3600000 && hourlyExpiry <= Date.now() + 6 * 3600000);
+
   // ---------- leak scan ----------
   const leaky = responses.filter((x) => x.leaks.length);
   check(`leak scan: ${responses.length} responses, none expose hidden user fields`, leaky.length === 0, leaky.map((x) => `${x.url} ${x.leaks.join(",")}`).join(" | "));
