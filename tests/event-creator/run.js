@@ -120,7 +120,8 @@ const eventOf = (draftId) => rows(Event, (e) => e.ownerMeta && same(e.ownerMeta.
   const DOC = r.json?.document?.id;
   check("…private: no URL anywhere in the reply (the bytes stay in the database, never on a file host)", !/https?:|cloudinary|url/i.test(JSON.stringify(r.json)), r.text.slice(0, 160));
   const stored = rows(OrganizerVerificationDocument, (d) => same(d._id, DOC))[0] || {};
-  check("…stored server-side with no link, not yet scheduled for deletion (undecided)", !!stored.data && !Object.keys(stored).some((k) => /url|public/i.test(k)) && stored.deleteAfter == null);
+  const pendingTtl = new Date(stored.deleteAfter || 0).getTime() - Date.now();
+  check("…stored server-side with no link; undecided: deleted 180 days after upload if never decided (owner, 10 Dec)", !!stored.data && !Object.keys(stored).some((k) => /url|public/i.test(k)) && stored.decidedAt == null && pendingTtl > 179.9 * day && pendingTtl <= 180 * day, String(pendingTtl / day));
   check("…the bytes are never selected by default", OrganizerVerificationDocument.schema.path("data").options.select === false);
   check("…a TTL index on deleteAfter (deleted when the date passes)", OrganizerVerificationDocument.schema.indexes().some(([k, o]) => JSON.stringify(k) === JSON.stringify({ deleteAfter: 1 }) && o.expireAfterSeconds === 0));
 
@@ -149,6 +150,23 @@ const eventOf = (draftId) => rows(Event, (e) => e.ownerMeta && same(e.ownerMeta.
   check("approve the brand's workspace: active", r.status === 200 && r.json?.workspace?.status === "active", r.status);
   const ttl = new Date(rows(OrganizerVerificationDocument, (d) => same(d._id, DOC))[0]?.deleteAfter || 0).getTime() - Date.now();
   check("…its documents are deleted 90 days after the decision", ttl > 89.9 * day && ttl <= 90 * day, String(ttl / day));
+  // documents from before the 180-day rule: dated once at start (models/OrganizerVerificationDocument.js backfillRetention)
+  {
+    const old = new Date(Date.now() - 200 * day), recent = new Date(Date.now() - 10 * day), decided = new Date(Date.now() + 30 * day);
+    const ids = { old: oid(), recent: oid(), decided: oid() };
+    fake.seed(OrganizerVerificationDocument.collection.collectionName, [
+      { _id: ids.old, userId: oid(), workspaceId: oid(), kind: "other", mimeType: "application/pdf", size: 1, data: Buffer.from("x"), deleteAfter: null, createdAt: old },
+      { _id: ids.recent, userId: oid(), workspaceId: oid(), kind: "other", mimeType: "application/pdf", size: 1, data: Buffer.from("x"), deleteAfter: null, createdAt: recent },
+      { _id: ids.decided, userId: oid(), workspaceId: oid(), kind: "other", mimeType: "application/pdf", size: 1, data: Buffer.from("x"), deleteAfter: decided, createdAt: old },
+    ]);
+    const r1 = await OrganizerVerificationDocument.backfillRetention();
+    const doc = (id) => rows(OrganizerVerificationDocument, (d) => same(d._id, id))[0] || {};
+    check("backfill: an undecided document 200 days old gets upload + 180 days (already past: the TTL sweep removes it)", new Date(doc(ids.old).deleteAfter) < new Date() && Math.abs(new Date(doc(ids.old).deleteAfter) - (old.getTime() + 180 * day)) < 1000, String(doc(ids.old).deleteAfter));
+    check("…a 10-day-old undecided one: 170 days left", Math.abs(new Date(doc(ids.recent).deleteAfter) - (recent.getTime() + 180 * day)) < 1000 && doc(ids.recent).decidedAt == null);
+    check("…a decided one keeps its date and is marked decided (decision = date - 90 days)", same(new Date(doc(ids.decided).deleteAfter).getTime(), decided.getTime()) && Math.abs(new Date(doc(ids.decided).decidedAt) - (decided.getTime() - 90 * day)) < 1000);
+    const r2 = await OrganizerVerificationDocument.backfillRetention();
+    check("…running it again changes nothing", r1.dated === 2 && r2.dated === 0 && r2.decided === 0, JSON.stringify([r1, r2]));
+  }
   r = await call("POST", `/api/organizer/admin/applications/${WB}/decide`, { tok: T.admin, body: { action: "approve" } });
   check("approve it twice: 409 (already active)", r.status === 409, r.status);
   r = await call("GET", "/api/organizer/me", { tok: T.brand });

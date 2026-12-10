@@ -94,4 +94,5 @@ async function isBlocked({ email, phone }) {
 
 module.exports = router;
 module.exports.isBlocked = isBlocked;
+module.exports.blockHashes = (email, phone) => [["email", normEmail(email)], ["phone", normPhone(phone)]].filter(([, v]) => v).map(([kind, v]) => ({ kind, hash: sha(v) }));
 module.exports.EMAIL_LINK_ADMIN = EMAIL_LINK_ADMIN;

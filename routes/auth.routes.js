@@ -154,7 +154,8 @@ const cleanupFile = async (file) => {
 // ==========================================
 // AUTH MIDDLEWARE
 // ==========================================
-const authMiddleware = async (req, res, next) => {
+// named authMiddleware: applyPermissions (middleware/adminAccess.js) puts the admin check right after a function named auth…
+const makeAuthMiddleware = ({ allowLocked = false } = {}) => async function authMiddleware(req, res, next) {
   try {
     const token = req.headers.authorization?.split(" ")[1];
     if (!token) {
@@ -165,7 +166,7 @@ const authMiddleware = async (req, res, next) => {
     req.userId = decoded.id;
     req.userRole = decoded.role;
     // suspended / banned accounts (P0-6, flag accountStatusEnforce), as in middleware/auth.middleware.js
-    const lock = await accountStatus.lockOfId(decoded.id);
+    const lock = allowLocked ? { locked: false } : await accountStatus.lockOfId(decoded.id);
     if (lock.locked) return res.status(401).json(accountStatus.lockBody(lock));
     // Phase A (adminSessionsV1): an admin token needs a live session, as in middleware/auth.middleware.js
     const session = await require("../services/adminSessions").checkToken(decoded);
@@ -177,6 +178,9 @@ const authMiddleware = async (req, res, next) => {
     return res.status(401).json({ message: "Invalid token" });
   }
 };
+const authMiddleware = makeAuthMiddleware();
+// only for DELETE /delete-account: a suspended or banned account may still delete itself (owner, 10 Dec 2026)
+const authMiddlewareAllowLocked = makeAuthMiddleware({ allowLocked: true });
 
 // Admin check against the database (the role in a token can be out of date). Phase A: an admin with this permission
 // (services/adminAccess.js; shadow mode until adminRbacEnforce).
@@ -1237,7 +1241,8 @@ router.get("/:id", authMiddleware, async (req, res) => {
 // DELETE ACCOUNT (the app: Settings → log out → delete account)
 // ==========================================
 // The steps are in services/accountDeletion.js deleteOwnAccount, shared with the web page below.
-router.delete("/delete-account", authMiddleware, async (req, res) => {
+// owner (10 Dec 2026): a suspended or banned account can delete itself too (its e-mail and phone stay blocked, hashed)
+router.delete("/delete-account", authMiddlewareAllowLocked, async (req, res) => {
   try {
     await accountDeletion.deleteOwnAccount(req.userId, { via: "app" });
     return res.status(200).json({
@@ -1346,11 +1351,8 @@ router.post("/delete-account/confirm", webDeleteLimit("confirm", byAddress), web
       return badCode();
     }
     await OtpCode.deleteMany({ user: user._id, purpose: WEB_DELETE_PURPOSE });
-    // as in the app: a suspended or banned account can't delete itself (the app's sign-in check refuses it too)
-    const lock = await accountStatus.lockOfId(user._id);
-    if (lock.locked) {
-      return res.status(403).json({ success: false, code: "ACCOUNT_LOCKED", message: `This account is suspended. To delete it, email ${WEB_DELETE_HELP}.` });
-    }
+    // a suspended or banned account can delete itself (owner, 10 Dec 2026): deleteOwnAccount keeps its e-mail and phone
+    // hashed so it can't sign up again
     if (adminAccess.isAdminAccount(user)) {
       return res.status(403).json({ success: false, code: "ADMIN_ACCOUNT", message: `Admin accounts can't be deleted here. Email ${WEB_DELETE_HELP}.` });
     }

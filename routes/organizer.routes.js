@@ -305,7 +305,7 @@ router.post("/applications/:wid/documents", ...partner, receive(uploadProof), ha
   if (!DOC_MIME[file.mimetype] || !looksLikeDoc(file.buffer, file.mimetype)) return fail(res, 400, "INVALID_FILE_TYPE", "Upload a PDF or an image (JPEG, PNG or WebP)", { field: "file" });
   if ((await OrganizerVerificationDocument.countDocuments({ workspaceId: ws._id })) >= 5) return fail(res, 429, "TOO_MANY_UPLOADS", "At most 5 documents per application");
   const fileName = String(file.originalname || "").replace(/[^\w .()-]/g, "_").slice(0, 120) || `document.${DOC_MIME[file.mimetype]}`;
-  const doc = await OrganizerVerificationDocument.create({ userId: req.userId, workspaceId: ws._id, kind, fileName, mimeType: file.mimetype, size: file.size, sha256: crypto.createHash("sha256").update(file.buffer).digest("hex"), data: file.buffer });
+  const doc = await OrganizerVerificationDocument.create({ userId: req.userId, workspaceId: ws._id, kind, fileName, mimeType: file.mimetype, size: file.size, sha256: crypto.createHash("sha256").update(file.buffer).digest("hex"), data: file.buffer, deleteAfter: OrganizerVerificationDocument.pendingDeleteAfter() }); // deleted 180 days after upload if never decided
   await OrganizerWorkspace.updateOne({ _id: ws._id }, { $push: { "verification.documentIds": doc._id } });
   res.status(201).json({ success: true, document: { id: String(doc._id), kind, fileName, mimeType: file.mimetype, size: file.size, uploadedAt: doc.createdAt } });
 }));
@@ -944,8 +944,9 @@ router.post("/admin/applications/:id/decide", ...admin("organizers.review"), han
     return cur ? fail(res, 409, "WRONG_STATUS", `This application is ${cur.status}`) : notFound(res);
   }
   if (to !== "suspended") { // the application is decided: its documents are deleted 90 days from now (TTL index)
-    const deleteAfter = new Date(Date.now() + OrganizerVerificationDocument.RETENTION_DAYS * 86400e3);
-    await OrganizerVerificationDocument.updateMany({ workspaceId: ws._id, deleteAfter: null }, { $set: { deleteAfter } });
+    const decidedAt = new Date();
+    const deleteAfter = new Date(decidedAt.getTime() + OrganizerVerificationDocument.RETENTION_DAYS * 86400e3);
+    await OrganizerVerificationDocument.updateMany({ workspaceId: ws._id, decidedAt: null }, { $set: { decidedAt, deleteAfter } });
   }
   await audit({ workspaceId: ws._id, actorId: req.userId, actorKind: "admin", action: to === "active" ? "application.approved" : to === "rejected" ? "application.rejected" : "workspace.suspended", note: reason });
   // Phase 3a: the owner's e-mail (eventTeamV1 on for them, reviewEmails on; normal priority; never fails the decision)
