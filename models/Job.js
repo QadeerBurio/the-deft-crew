@@ -170,6 +170,9 @@ const JobSchema = new mongoose.Schema({
     // an employer's job posted before tdc verified their company: not live (active: false) until the company is
     // approved, then published (services/jobs/jobStatus.js). Jobs live before this field existed stay live.
     pendingVerification: { type: Boolean, default: false },
+    // feat/jobs-public-api: 3 reports from different people on the jobs site hide the job from every public list (app
+    // and site) until an admin restores it or takes it down (models/JobReport.js, routes/adminJobReports.routes.js)
+    reportHold: { type: Boolean, default: false },
     publishedAt: { type: Date, default: null },
     // closed by the expiry job when its deadline passed (closedReason "deadline") or its import batch expired
     // ("batch_expired"); reopening clears it (and follows the trial / plan lock)

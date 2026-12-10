@@ -125,6 +125,11 @@ const FLAGS = {
   // feat/admissions: the admissions tracker in the app (list, detail, save, deadline reminders for saved admissions and
   // scholarships; routes/admissions.routes.js, services/admissions/). Off = 404 and no reminders. Per user only.
   admissionsV1: { default: false, client: true, grant: { roles: ["student"], label: "Admissions tracker" } },
+  // feat/jobs-public-api: the jobs site (jobs-portal: jobs.gettdc.pk). Every /api/jobs-web route (public job lists,
+  // student log-in with the 30-day cookie, apply, my applications; routes/jobsWeb.routes.js) answers 404 while off.
+  // Public: the site asks before anyone signs in, so only "on" counts. The resume copies employers open
+  // (/api/application-resume) stay up whatever this says.
+  jobsSiteV1: { default: false, client: false },
   // Event Creator Portal, Phase 1 (routes/organizer.routes.js, services/events/organizerPublish.js): the Events portal
   // type on the partner sign-up / log-in, organizer applications, private drafts, admin review and publish. Public (the
   // sign-up page asks before anyone signs in: there only "on" counts) and per account (ids / roles, or an admin grant to
