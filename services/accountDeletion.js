@@ -523,11 +523,17 @@ async function preview(userId) {
   }
   if (user.role === "employee" || user.role === "organizer") Object.assign(counts, await require("./partnerDeletion").previewCounts(id));
   for (const k of Object.keys(counts)) if (!counts[k]) delete counts[k];
-  return { id: String(id), role: user.role, name: displayName(user), supported: SUPPORTED_ROLES.has(user.role), counts };
+  const reasonRequired = require("./partnerDeletion").PARTNER_ROLES.has(user.role);
+  return { id: String(id), role: user.role, name: displayName(user), supported: SUPPORTED_ROLES.has(user.role), counts, reasonRequired, reasonMin: REASON_MIN };
 }
 
-// actor: { type: "admin", adminId } or { type: "self" }; confirmName: required for admins
-async function deleteAccount(userId, { actor, confirmName } = {}) {
+// an admin deleting an employer or organizer account gives a reason (stored in AdminAuditLog and AdminActionLog)
+const REASON_MIN = 10;
+const REASON_MAX = 500;
+
+// actor: { type: "admin", adminId } or { type: "self" }; confirmName: required for admins; reason: required for an
+// admin deleting an employer ("employee") or organizer account, at least REASON_MIN characters
+async function deleteAccount(userId, { actor, confirmName, reason } = {}) {
   const user = await loadTarget(userId);
   const isAdminActor = actor?.type === "admin";
   if (isAdminActor && String(actor.adminId) === String(userId)) throw new DeletionError(400, "you can't delete your own account here");
@@ -543,6 +549,10 @@ async function deleteAccount(userId, { actor, confirmName } = {}) {
     if (require("./adminAccess").isAdminAccount(user)) throw new DeletionError(403, "admin accounts can't be deleted");
     if (!SUPPORTED_ROLES.has(user.role)) throw new DeletionError(400, "not supported yet");
     if (isAdminActor && String(confirmName || "").trim() !== displayName(user)) throw new DeletionError(400, "the name doesn't match");
+    const why = isAdminActor ? String(reason || "").trim().slice(0, REASON_MAX) : "";
+    if (isAdminActor && require("./partnerDeletion").PARTNER_ROLES.has(user.role) && why.length < REASON_MIN) {
+      throw new DeletionError(400, `give a reason for deleting this account (at least ${REASON_MIN} characters)`);
+    }
     audit = await AdminAuditLog.findOne({ targetId: user._id, status: { $in: ["running", "failed"] } }).sort({ startedAt: -1 });
     if (!audit) {
       audit = await AdminAuditLog.create({
@@ -553,7 +563,13 @@ async function deleteAccount(userId, { actor, confirmName } = {}) {
         role: user.role,
         deletionId: crypto.randomBytes(12).toString("hex"),
         status: "running",
+        reason: why,
       });
+      // the admin action log: who deleted which account and why (written before anything is deleted; a failure here
+      // stops the deletion, so no admin deletion goes unrecorded)
+      if (isAdminActor) {
+        await require("./adminActionLog").record({ admin: actor.adminId, action: "account.delete", targetType: "User", targetId: String(user._id), before: { role: user.role }, after: { deletionId: audit.deletionId }, reason: why });
+      }
     }
   }
   const id = new mongoose.Types.ObjectId(String(userId));

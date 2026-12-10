@@ -357,7 +357,8 @@ function whereIs(id) {
     if (Array.isArray(v)) return v.forEach((x) => walk(x, where));
     if (typeof v === "object") for (const [k, x] of Object.entries(v)) walk(x, `${where}.${k}`);
   };
-  for (const [name, docs] of fake.STORE) { if (name === coll(Models.AdminAuditLog)) continue; docs.forEach((d) => walk(d, name)); }
+  // the deletion record: AdminAuditLog, and the admin action log's "account.delete" row (who deleted which account, why)
+  for (const [name, docs] of fake.STORE) { if (name === coll(Models.AdminAuditLog)) continue; docs.forEach((d) => { if (name === "adminactionlogs" && d.action === "account.delete") return; walk(d, name); }); }
   return [...new Set(hits)];
 }
 const textAnywhere = (needle, skip = []) => [...fake.STORE].filter(([n]) => !skip.includes(n)).filter(([, docs]) => JSON.stringify(docs).includes(needle)).map(([n]) => n);

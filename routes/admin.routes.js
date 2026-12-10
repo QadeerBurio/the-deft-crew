@@ -278,13 +278,15 @@ router.get("/users/:id/delete-preview", auth, isAdmin, async (req, res) => {
   }
 });
 
-// body: { confirmName } — exactly the account's name as the admin screens show it
+// body: { confirmName, reason } — exactly the account's name as the admin screens show it; reason: required for
+// employer and organizer accounts (10+ characters; preview says reasonRequired), stored and in the admin action log
 router.delete("/users/:id", auth, isAdmin, async (req, res) => {
   if (!deletionEnabled()) return res.status(503).json({ message: "account deletion is not enabled" });
   try {
     const out = await accountDeletion.deleteAccount(req.params.id, {
       actor: { type: "admin", adminId: req.userId },
       confirmName: req.body?.confirmName,
+      reason: req.body?.reason,
     });
     res.json({ message: "account deleted", ...out });
   } catch (err) {

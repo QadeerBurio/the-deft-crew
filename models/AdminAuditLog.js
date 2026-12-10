@@ -20,6 +20,8 @@ const adminAuditLogSchema = new mongoose.Schema({
   // steps after the database commit: images and files, AI chat history, caches
   external: { type: mongoose.Schema.Types.Mixed, default: {} },
   error: { type: String, default: "" },
+  // why an admin deleted the account (required for employer and organizer accounts); "" for a self-delete
+  reason: { type: String, default: "", maxlength: 500 },
   startedAt: { type: Date, default: Date.now },
   finishedAt: { type: Date, default: null },
 });

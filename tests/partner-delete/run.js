@@ -14,7 +14,7 @@ process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || "test-only-not-a-key"
 const path = require("path");
 const http = require("http");
 const Module = require("module");
-const h = require("../hiring-fixes/harness")(process.argv[2], { models: ["Post", "Chat", "AdminAuditLog", "OtpCode"] });
+const h = require("../hiring-fixes/harness")(process.argv[2], { models: ["Post", "Chat", "AdminAuditLog", "AdminActionLog", "OtpCode"] });
 const { check, oid, user, fake, coll, reqS, SERVER, same, token } = h;
 process.env.MONGO_URI = "mongodb://127.0.0.1:1/test-only-never-connected";
 process.env.BACKEND_MONGO_URI = "mongodb://127.0.0.1:1/test-only-never-connected";
@@ -36,16 +36,17 @@ http.createServer = function (...a) { const s = realCreate.apply(this, a); if (!
 reqS("./server.js");
 http.createServer = realCreate;
 
-function call(method, url, { auth } = {}) {
+function call(method, url, { auth, body = {} } = {}) {
+  const payload = JSON.stringify(body);
   return new Promise((resolve) => {
-    const hd = { "content-type": "application/json", "content-length": 2 };
+    const hd = { "content-type": "application/json", "content-length": Buffer.byteLength(payload) };
     if (auth) hd.authorization = auth;
     const q = http.request({ host: "127.0.0.1", port: server.address().port, method, path: url, headers: hd, timeout: 20000 }, (res) => {
       let t = ""; res.on("data", (c) => (t += c)); res.on("end", () => { let j = null; try { j = JSON.parse(t); } catch {} resolve({ status: res.statusCode, json: j, text: t }); });
     });
     q.on("timeout", () => { q.destroy(); resolve({ status: 0, text: "timeout" }); });
     q.on("error", (e) => resolve({ status: 0, text: String(e) }));
-    q.write("{}");
+    q.write(payload);
     q.end();
   });
 }
@@ -68,11 +69,11 @@ function whereIs(id) {
 }
 
 // ---------- data ----------
-const ids = { E: oid(), O: oid(), S: oid(), S2: oid(), M: oid(), O2: oid(), ADM: oid() };
+const ids = { E: oid(), O: oid(), S: oid(), S2: oid(), M: oid(), O2: oid(), ADM: oid(), E3: oid(), O3: oid() };
 fake.seed(C("User"), [
   user(ids.E, "employee", "Hire Co"), user(ids.O, "organizer", "Code Club"), user(ids.S, "student", "Sana Student"),
   user(ids.S2, "student", "Saad Student"), user(ids.M, "student", "Team Mate"), user(ids.O2, "organizer", "Other Club"),
-  user(ids.ADM, "admin", "Site Admin"),
+  user(ids.ADM, "admin", "Site Admin"), user(ids.E3, "employee", "Gone Co"), user(ids.O3, "organizer", "Third Club"),
 ]);
 // employer
 const job1 = oid(), job2 = oid(), app1 = oid(), app2 = oid(), ivFuture = oid(), ivPast = oid(), offer = oid(), rating = oid(), trial = oid(), bill = oid(), conv = oid();
@@ -119,7 +120,12 @@ fake.seed(C("OrganizerTeamMember"), [
 fake.seed(C("OrganizerInvite"), [{ _id: oid(), workspaceId: ws, email: "new@uni.edu", role: "checkin", status: "pending", invitedBy: ids.O }]);
 fake.seed(C("OrganizerVerificationDocument"), [{ _id: oid(), userId: ids.O, workspaceId: ws, kind: "letter", mimeType: "application/pdf", size: 10, deleteAfter: future }]);
 fake.seed(C("OrganizerAgreementAcceptance"), [{ _id: oid(), workspaceId: ws, userId: ids.O, version: "1.0", workspaceName: "Code Club", ipHash: "abc", acceptedAt: past }]);
-fake.seed(C("OrganizerAuditLog"), [{ _id: oid(), workspaceId: ws, actorId: ids.O, actorKind: "organizer", action: "draft.submitted", at: past }]);
+const logOther = oid(), logInOther = oid();
+fake.seed(C("OrganizerAuditLog"), [
+  { _id: oid(), workspaceId: ws, actorId: ids.O, actorKind: "organizer", action: "draft.submitted", at: past },
+  { _id: logInOther, workspaceId: ws2, actorId: ids.O, actorKind: "organizer", action: "checkin.override", at: past }, // O in another workspace
+  { _id: logOther, workspaceId: ws2, actorId: ids.O2, actorKind: "organizer", action: "draft.submitted", at: past }, // someone else's
+]);
 fake.seed(C("EventDraft"), [
   { _id: dFuture, workspaceId: ws, createdBy: ids.O, status: "approved", publishedEventId: evFuture, startAt: future, endAt: future, content: { title: "Hack night" } },
   { _id: dPast, workspaceId: ws, createdBy: ids.O, status: "approved", publishedEventId: evPast, startAt: past, endAt: past, content: { title: "Old meetup" } },
@@ -187,11 +193,40 @@ const noticesFor = (id, re) => R("Notification", (n) => same(n.recipient, id) &&
   const ag = R("OrganizerAgreementAcceptance")[0];
   const agYears = ag?.retainUntil ? (new Date(ag.retainUntil) - now) / (365.25 * DAY) : 0;
   check("agreement kept without them for 6 years (version, date, workspace name; ip hash cleared)", !!ag && !same(ag.userId, ids.O) && ag.ipHash === "" && ag.version === "1.0" && agYears > 5.9 && agYears < 6.1, JSON.stringify(ag || {}));
-  check("the activity log (append-only, no personal data) untouched", R("OrganizerAuditLog", (a) => a.action === "draft.submitted").length === 1);
+  const yrs = (d) => (d ? (new Date(d) - now) / (365.25 * DAY) : 0);
+  const mine = R("OrganizerAuditLog", (a) => !same(a._id, logOther)), other = R("OrganizerAuditLog", (a) => same(a._id, logOther))[0];
+  check("activity log: their entries (own workspace, elsewhere, and the cancel just now) unchanged but removed in 2 years", mine.length >= 3 && mine.some((a) => same(a._id, logInOther)) && mine.some((a) => a.action === "event.cancelled") && mine.every((a) => yrs(a.purgeAt) > 1.9 && yrs(a.purgeAt) < 2.1 && same(a.actorId, ids.O) && a.action), JSON.stringify(mine).slice(0, 300));
+  check("activity log: another organizer's entry untouched (no expiry)", !!other && !other.purgeAt);
+  const OAL = reqS("./models/OrganizerAuditLog");
+  const refused = async (fn) => { try { await fn(); return false; } catch (e) { return /append-only/.test(e.message); } };
+  check("activity log: still append-only (an edit, an expiry without retention, an expiry plus an edit: all refused)",
+    (await refused(() => OAL.updateMany({}, { $set: { note: "x" } }, { retention: true }))) &&
+    (await refused(() => OAL.updateMany({}, { $set: { purgeAt: new Date() } }))) &&
+    (await refused(() => OAL.updateMany({}, { $set: { purgeAt: new Date(), action: "event.published" } }, { retention: true }))) &&
+    (await refused(() => OAL.deleteMany({}))));
   const oAudit = R("AdminAuditLog", (a) => same(a.targetId, ids.O))[0];
   check("audit: done, says 1 event cancelled first", oAudit?.status === "done" && oAudit.external?.eventsCancelled?.eventsCancelled === 1, JSON.stringify(oAudit?.external || {}).slice(0, 200));
   const left = whereIs(ids.O).filter((c) => c !== C("AdminAuditLog") && c !== C("OrganizerAuditLog") && c !== EV && c !== C("EventDraft"));
   check("the organizer's id is nowhere but the audit entries and the cancelled event's 'cancelled by'", left.length === 0, left.join(" "));
+
+  console.log("── 4. an admin deletes an employer / organizer account: a reason is required");
+  process.env.ADMIN_DELETE_ENABLED = "true";
+  const ADM = `Bearer ${token(ids.ADM, "admin")}`;
+  r = await call("GET", `/api/admin/users/${ids.E3}/delete-preview`, { auth: ADM });
+  check("preview says a reason is required (10+ characters)", r.json?.reasonRequired === true && r.json?.reasonMin === 10, r.text.slice(0, 200));
+  r = await call("DELETE", `/api/admin/users/${ids.E3}`, { auth: ADM, body: { confirmName: "Gone Co" } });
+  check("no reason → 400, nothing deleted", r.status === 400 && /reason/.test(r.text) && R("User", (u) => same(u._id, ids.E3)).length === 1 && R("AdminAuditLog", (a) => same(a.targetId, ids.E3)).length === 0, `${r.status} ${r.text}`);
+  r = await call("DELETE", `/api/admin/users/${ids.E3}`, { auth: ADM, body: { confirmName: "Gone Co", reason: "   fake co  " } });
+  check("a reason under 10 characters (spaces don't count) → 400", r.status === 400 && R("User", (u) => same(u._id, ids.E3)).length === 1, `${r.status} ${r.text}`);
+  r = await call("DELETE", `/api/admin/users/${ids.E3}`, { auth: ADM, body: { confirmName: "Gone Co", reason: "fake company, reported by 3 students" } });
+  const a3 = R("AdminAuditLog", (a) => same(a.targetId, ids.E3))[0];
+  const l3 = R("AdminActionLog", (a) => a.action === "account.delete" && a.targetId === String(ids.E3))[0];
+  check("with a reason → 200; the reason stored in the deletion record", r.status === 200 && R("User", (u) => same(u._id, ids.E3)).length === 0 && a3?.reason === "fake company, reported by 3 students" && a3.status === "done" && a3.via === "admin", `${r.status} ${JSON.stringify(a3 || {}).slice(0, 200)}`);
+  check("and in the admin action log (who, which account, why)", !!l3 && same(l3.admin, ids.ADM) && l3.reason === "fake company, reported by 3 students" && l3.targetType === "User", JSON.stringify(l3 || {}));
+  r = await call("DELETE", `/api/admin/users/${ids.O3}`, { auth: ADM, body: { confirmName: "Third Club", reason: "short" } });
+  check("an organizer too: a short reason → 400", r.status === 400 && R("User", (u) => same(u._id, ids.O3)).length === 1, `${r.status} ${r.text}`);
+  r = await call("DELETE", `/api/admin/users/${ids.O3}`, { auth: ADM, body: { confirmName: "Third Club", reason: "duplicate account of Code Club" } });
+  check("an organizer with a reason → 200, reason stored", r.status === 200 && R("AdminAuditLog", (a) => same(a.targetId, ids.O3))[0]?.reason === "duplicate account of Code Club", `${r.status} ${r.text}`);
 
   server.close();
   const failed = h.results.filter((x) => !x).length;

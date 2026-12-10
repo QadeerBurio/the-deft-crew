@@ -8,7 +8,8 @@
 //   - students' own records stay theirs: applications, interviews, offers and outcomes keep their stages and dates
 //     (the student's history), with the employer replaced; a past event and its tickets stay for the people who went
 //   - a paid event's open refunds and disputes stay until they are settled (an admin follows them up)
-//   - the organizer activity log (OrganizerAuditLog): append-only, ids / actions / dates, no personal data
+//   - the organizer activity log (OrganizerAuditLog): append-only, ids / actions / dates, no personal data; the
+//     deleted account's entries and those of the workspaces it owned are removed 2 years after the deletion (TTL)
 // Everything else goes: jobs are taken down (archived, contact details cleared), company verification and its
 // documents, hiring access, plan requests, workspaces, team memberships, invites, drafts, verification documents.
 //
@@ -43,6 +44,7 @@ const EmployerPlanRequest = require("../models/EmployerPlanRequest");
 const EmployerHiringTrial = require("../models/EmployerHiringTrial");
 const EmployerHiringBillingEvent = require("../models/EmployerHiringBillingEvent");
 const Notification = require("../models/Notification");
+const OrganizerAuditLog = require("../models/OrganizerAuditLog");
 
 const PARTNER_ROLES = new Set(["employee", "organizer"]);
 const LEGAL_YEARS = 6;
@@ -50,6 +52,8 @@ const DELETED_EMAIL = "deleted@tdc.invalid";
 const OPEN_APPLICATION = ["pending", "reviewed", "shortlisted", "interview"];
 const OPEN_INTERVIEW = ["invited", "accepted", "reschedule_requested"];
 const legalUntil = (now) => { const d = new Date(now); d.setFullYear(d.getFullYear() + LEGAL_YEARS); return d; };
+const LOG_YEARS = OrganizerAuditLog.RETENTION_YEARS_AFTER_DELETION; // 2
+const logUntil = (now) => { const d = new Date(now); d.setFullYear(d.getFullYear() + LOG_YEARS); return d; };
 const same = (a, b) => a != null && String(a._id || a) === String(b);
 
 // the workspaces this account owns (organizer accounts, and any account that applied as an organizer)
@@ -158,8 +162,7 @@ async function organizerSteps({ id, ghost, session, o, upd, del, add, now }) {
     await del(OrganizerTeamMember, { workspaceId: { $in: workspaceIds } });
     await del(OrganizerInvite, { workspaceId: { $in: workspaceIds } });
     await del(OrganizerVerificationDocument, { workspaceId: { $in: workspaceIds } });
-    // OrganizerAuditLog stays: append-only by design (its hooks refuse changes) and without personal data
-    // (ids, actions, dates); its ids point to nothing once the account and workspace are gone
+    // OrganizerAuditLog: unchanged (append-only, no personal data) but removed 2 years from now: see the end
     // drafts go; a published event stays as the public record for the people registered (cancelled if upcoming,
     // beforeDelete), its refund contact kept while refunds or disputes are open
     await del(EventDraft, { workspaceId: { $in: workspaceIds } });
@@ -176,6 +179,12 @@ async function organizerSteps({ id, ghost, session, o, upd, del, add, now }) {
   await upd(OrganizerInvite, { acceptedBy: id }, { $set: { acceptedBy: ghost } }, "anonymised");
   await upd(OrganizerAgreementAcceptance, { userId: id }, { $set: { userId: ghost, ipHash: "", retainUntil: legalUntil(now) } }, "keptForLaw");
   await del(OrganizerVerificationDocument, { userId: id });
+
+  // the activity log: this account's entries and those of the workspaces it owned stay as they are for 2 years, then
+  // the TTL index removes them (the model's one retention exception: only purgeAt is set)
+  const logFilter = { $or: [{ actorId: id }, ...(workspaceIds.length ? [{ workspaceId: { $in: workspaceIds } }] : [])], purgeAt: { $exists: false } };
+  const r = await OrganizerAuditLog.updateMany(logFilter, { $set: { purgeAt: logUntil(now) } }, { ...o, retention: true });
+  add(OrganizerAuditLog.collection.collectionName, "removedIn2Years", r.modifiedCount || 0);
 }
 
 // counts for the admin's confirm dialog
