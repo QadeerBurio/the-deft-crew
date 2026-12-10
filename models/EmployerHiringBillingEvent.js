@@ -21,9 +21,13 @@ const schema = new mongoose.Schema({
   note: { type: String, default: "" },
   idempotencyKey: { type: String, required: true, unique: true },
   createdAt: { type: Date, default: Date.now },
+  // set only when the employer deleted their account (services/partnerDeletion.js): kept without them for 6 years
+  // (tax records), then deleted by the TTL index below. Rows of live accounts have none and never expire.
+  retainUntil: { type: Date, default: undefined },
 });
 schema.index({ companyGroupKey: 1, createdAt: -1 });
 schema.index({ eventType: 1, createdAt: -1 });
 schema.index({ applicationId: 1 });
+schema.index({ retainUntil: 1 }, { expireAfterSeconds: 0 });
 
 module.exports = mongoose.models.EmployerHiringBillingEvent || mongoose.model("EmployerHiringBillingEvent", schema);

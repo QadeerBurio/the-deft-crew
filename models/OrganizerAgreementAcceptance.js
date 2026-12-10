@@ -11,7 +11,11 @@ const schema = new mongoose.Schema({
   workspaceName: { type: String, maxlength: 200, default: "" }, // "I accept on behalf of <workspace>", as shown
   ipHash: { type: String, maxlength: 64, default: "" },
   acceptedAt: { type: Date, required: true },
+  // set only when the organizer deleted their account (services/partnerDeletion.js): kept without them for 6 years
+  // (proof of the terms), then deleted by the TTL index below. Rows of live accounts have none and never expire.
+  retainUntil: { type: Date, default: undefined },
 }, { timestamps: true });
 schema.index({ workspaceId: 1, version: 1 }, { unique: true });
+schema.index({ retainUntil: 1 }, { expireAfterSeconds: 0 });
 
 module.exports = mongoose.models.OrganizerAgreementAcceptance || mongoose.model("OrganizerAgreementAcceptance", schema);

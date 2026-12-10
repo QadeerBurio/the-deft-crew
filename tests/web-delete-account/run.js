@@ -179,7 +179,7 @@ const leaksPerson = (r) => /@test\.local|Amna|Bilal|Hiring|Code Club|Site Admin/
     const c = await codeFor(EMAIL[key], before);
     r = await call("POST", CONFIRM, { body: { email: EMAIL[key], code: c, confirmText: PHRASE }, ip: `198.51.100.${key === "E" ? 8 : 9}` });
     const a = rows("AdminAuditLog", (x) => same(x.targetId, ids[key]))[0];
-    check(`${label}: code, then deleted (200), the app's steps for this role, audit via web`, r.status === 200 && !exists(ids[key]) && a?.role === role && a.via === "web" && a.status === "done" && a.counts?.users === 1, `${r.status} ${r.text} ${JSON.stringify(a || {}).slice(0, 200)}`);
+    check(`${label}: code, then deleted (200), the full steps (feat/partner-delete), audit via web`, r.status === 200 && !exists(ids[key]) && a?.role === role && a.via === "web" && a.status === "done" && a.counts?.users?.deleted === 1, `${r.status} ${r.text} ${JSON.stringify(a || {}).slice(0, 200)}`);
   }
   check("the employer's notifications went too (same as the app's steps)", rows("Notification", (n) => same(n.recipient, ids.E)).length === 0);
 
