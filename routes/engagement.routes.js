@@ -14,6 +14,7 @@ const { brandReport } = require('../services/engagement/voucherReports');
 const voucherWallet = require('../services/engagement/voucherWallet');
 const voucherGifts = require('../services/engagement/voucherGifts');
 const voucherOffer = require('../services/engagement/voucherOffer');
+const VoucherCounter = require('../models/VoucherCounter');
 const voucherQr = require('../services/engagement/voucherQr');
 const { createRewardCode, brandStockLeft, extraStockLeft, markUsed } = require('../services/engagement/rewardStock');
 const rewardRules = require('../services/engagement/rewardRules');
@@ -83,7 +84,7 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, async (req, res) =>
   try {
     const { code, qr } = req.body || {};
     const scan = qr && voucherQr.read(qr, 'voucher-scan');
-    if (qr && !scan) return res.status(400).json({ valid: false, reason: 'Scan a fresh voucher QR from the student app.' });
+    if (qr && (!scan || (scan.brand && scan.brand !== String(req.userId)))) return res.status(400).json({ valid: false, reason: 'Scan a fresh voucher QR from the student app.' });
     if (!code && !scan) {
       return res.status(400).json({ valid: false, reason: 'code required' });
     }
@@ -1065,6 +1066,54 @@ router.put('/rewards/birthday', auth, requireAuth, async (req, res, next) => {
   } catch (error) { next(error); }
 });
 
+const counterLimit = require('express-rate-limit').rateLimit({
+  windowMs: 60_000, limit: 20, keyGenerator: req => String(req.userId),
+});
+
+router.post('/brand/voucher-counter', auth, requireBrand, counterLimit, async (req, res, next) => {
+  try {
+    const counter = await VoucherCounter.create({ brand: req.userId, expiresAt: new Date(Date.now() + 180000) });
+    res.set('Cache-Control', 'no-store').status(201).json({
+      id: counter._id, expiresAt: counter.expiresAt, qr: voucherQr.sign(counter._id, 'voucher-counter', String(req.userId)),
+    });
+  } catch (error) { next(error); }
+});
+
+router.get('/brand/voucher-counter/:id', auth, requireBrand, async (req, res, next) => {
+  try {
+    if (!mongoose.isObjectIdOrHexString(req.params.id)) return res.sendStatus(404);
+    const counter = await VoucherCounter.findOne({ _id: req.params.id, brand: req.userId, expiresAt: { $gt: new Date() } }).lean();
+    if (!counter) return res.sendStatus(404);
+    res.set('Cache-Control', 'no-store').json({
+      qr: counter.claim ? voucherQr.sign(counter.claim, 'voucher-scan', String(req.userId), counter.giftVersion) : null,
+    });
+  } catch (error) { next(error); }
+});
+
+router.post('/rewards/redemptions/:id/counter', auth, requireAuth, counterLimit, async (req, res, next) => {
+  try {
+    if (req.userRole !== 'student' || !mongoose.isObjectIdOrHexString(req.params.id)) return res.sendStatus(404);
+    const ticket = voucherQr.read(req.body?.qr, 'voucher-counter');
+    if (!ticket) return res.status(400).json({ message: 'Scan a fresh counter QR from the brand portal.' });
+    const now = new Date();
+    const claim = await RewardRedemption.findOne({ _id: req.params.id, ...voucherGifts.ownerFilter(req.userId),
+      status: 'active', expiresAt: { $gt: now }, 'snapshot.voucher.version': 2 }).lean();
+    if (!claim) return res.status(404).json({ message: 'This voucher is unavailable.' });
+    if (!canBrandRedeem(ticket.brand, claim).allowed) return res.status(403).json({ message: 'This voucher cannot be used at this brand.' });
+    if (claim.wallet) {
+      const result = await voucherWallet.checkWallet(claim, ticket.brand, now);
+      if (result.reason) return res.status(409).json({ message: result.reason });
+    }
+    const result = await VoucherCounter.findOneAndUpdate({
+      _id: ticket.sub, brand: ticket.brand, expiresAt: { $gt: now }, $or: [{ claim: null }, { claim: claim._id, giftVersion: claim.giftVersion ?? 0 }],
+    }, { $set: { claim: claim._id, giftVersion: claim.giftVersion ?? 0 } }, { returnDocument: 'after' });
+    if (!result) return res.status(409).json({ message: 'Ask staff for a fresh counter QR.' });
+    await RewardRedemption.updateOne({ _id: claim._id, ...voucherGifts.ownerFilter(req.userId), voucherFirstShownAt: null },
+      { $set: { voucherFirstShownAt: now } });
+    res.json({ ok: true });
+  } catch (error) { next(error); }
+});
+
 router.get('/rewards/redemptions/:id/qr', auth, requireAuth, async (req, res, next) => {
   try {
     if (req.userRole !== 'student' || !require('mongoose').isObjectIdOrHexString(req.params.id)) return res.sendStatus(404);
@@ -1092,6 +1141,14 @@ router.post('/rewards/redemptions/:id/gift', auth, requireAuth, giftLimit, async
     if (error instanceof TypeError) return res.status(400).json({ message: error.message });
     next(error);
   }
+});
+
+router.delete('/rewards/redemptions/:id/gift', auth, requireAuth, giftLimit, async (req, res, next) => {
+  try {
+    if (req.userRole !== 'student' || !mongoose.isObjectIdOrHexString(req.params.id)) return res.sendStatus(404);
+    if (!await voucherGifts.cancelInvite(req.params.id, req.userId)) return res.status(409).json({ message: 'This invitation cannot be cancelled.' });
+    res.json({ ok: true });
+  } catch (error) { next(error); }
 });
 
 router.post('/rewards/gifts/accept', auth, requireAuth, giftLimit, async (req, res, next) => {

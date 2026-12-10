@@ -38,7 +38,13 @@ function unlocked(campaign, supplied) {
   if (typeof supplied !== 'string' || supplied.length > 100 || !campaign.unlockDigest) return false;
   const prefix = 'tdc-voucher-event:';
   if (campaign.distribution === 'event_qr' && !supplied.startsWith(prefix)) return false;
-  const code = (campaign.distribution === 'event_qr' ? supplied.slice(prefix.length) : supplied).trim().toUpperCase();
+  let credential = campaign.distribution === 'event_qr' ? supplied.slice(prefix.length) : supplied;
+  if (campaign.distribution === 'event_qr' && credential.includes(':')) {
+    const [id, code, extra] = credential.split(':');
+    if (id !== String(campaign._id) || extra !== undefined) return false;
+    credential = code;
+  }
+  const code = credential.trim().toUpperCase();
   return timingSafeEqual(Buffer.from(codeDigest(code), 'hex'), Buffer.from(campaign.unlockDigest, 'hex'));
 }
 

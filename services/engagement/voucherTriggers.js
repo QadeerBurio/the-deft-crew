@@ -12,11 +12,15 @@ function validBirthday(value) {
   return Number.isFinite(+date) && date.toISOString().slice(5, 10) === value;
 }
 
-function birthdayMatches(value, now) {
+function birthdaysOn(now) {
   const date = localTime(now).date;
-  if (!validBirthday(value)) return false;
-  return date.slice(5) === value || (value === '02-29' && date.slice(5) === '02-28' &&
-    new Date(Date.UTC(Number(date.slice(0, 4)), 1, 29)).getUTCMonth() !== 1);
+  const monthDay = date.slice(5);
+  return monthDay === '02-28' && new Date(Date.UTC(Number(date.slice(0, 4)), 1, 29)).getUTCMonth() !== 1
+    ? [monthDay, '02-29'] : [monthDay];
+}
+
+function birthdayMatches(value, now) {
+  return birthdaysOn(now).includes(value);
 }
 
 function validateTrigger(raw) {
@@ -76,4 +80,4 @@ async function triggered(campaign, student, now = new Date()) {
   return false;
 }
 
-module.exports = { validBirthday, birthdayMatches, validateTrigger, triggered };
+module.exports = { birthdaysOn, validBirthday, birthdayMatches, validateTrigger, triggered };

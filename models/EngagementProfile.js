@@ -186,6 +186,7 @@ const profileSchema = new mongoose.Schema(
 
 profileSchema.index({ 'streak.lastActionDay': 1, 'streak.count': 1 });
 profileSchema.index({ 'stats.lastActiveAt': 1 });
+profileSchema.index({ voucherBirthday: 1, user: 1 }, { partialFilterExpression: { voucherBirthday: { $exists: true } } });
 profileSchema.index({ verifiedReferralCount: -1 });
 
 module.exports = mongoose.model('EngagementProfile', profileSchema);

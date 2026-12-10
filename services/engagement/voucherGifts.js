@@ -79,7 +79,7 @@ async function accept(token, student, now = new Date()) {
     await Notification.create({
       recipient: student._id, type: 'Promotion', title: 'You received a voucher',
       description: `${updated.snapshot.title} is ready in My rewards.`,
-      metadata: { event: 'reward_available', route: 'Rewards', params: { usedRedemptionId: String(updated._id) } },
+      metadata: { event: 'reward_available', route: 'Rewards', recipientId: String(student._id), params: { usedRedemptionId: String(updated._id) } },
     }).catch(error => console.error('[voucher gift notification]', error.message));
     return updated;
   } catch (error) {
@@ -90,4 +90,12 @@ async function accept(token, student, now = new Date()) {
   }
 }
 
-module.exports = { invite, accept, ownerFilter, idle };
+async function cancelInvite(id, owner) {
+  const now = new Date();
+  const result = await RewardRedemption.updateOne({
+    _id: id, voucherGiftable: true, giftedAt: null, status: 'active', $and: [ownerFilter(owner), idle(now)],
+  }, { $unset: { giftInvite: '' } });
+  return result.matchedCount > 0;
+}
+
+module.exports = { invite, accept, cancelInvite, ownerFilter, idle };

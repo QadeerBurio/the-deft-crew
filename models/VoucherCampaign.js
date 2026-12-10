@@ -15,6 +15,7 @@ const schema = new mongoose.Schema({
   },
   automation: {
     cursor: mongoose.Schema.Types.ObjectId,
+    birthdayDate: String,
     leaseUntil: Date,
     nextRunAt: Date,
   },

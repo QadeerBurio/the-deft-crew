@@ -5,6 +5,9 @@ const VoucherCampaign = require('../../models/VoucherCampaign');
 const RewardRedemption = require('../../models/RewardRedemption');
 const Notification = require('../../models/Notification');
 const User = require('../../models/User');
+const EngagementProfile = require('../../models/EngagementProfile');
+const { birthdaysOn } = require('./voucherTriggers');
+const { localTime } = require('./brandVoucher');
 const { audienceQuery } = require('./rewardRules');
 const { open, claim } = require('./voucherCampaigns');
 
@@ -33,7 +36,18 @@ async function issueBatch(now = new Date()) {
     return true;
   }
 
-  const query = audienceQuery(campaign, campaign.automation?.cursor);
+  const birthday = campaign.trigger?.kind === 'birthday';
+  const date = localTime(now).date;
+  const cursor = birthday && campaign.automation?.birthdayDate !== date ? null : campaign.automation?.cursor;
+  const candidates = birthday ? await EngagementProfile.find({
+    voucherBirthday: { $in: birthdaysOn(now) }, ...(cursor ? { user: { $gt: cursor } } : {}),
+  }).select('user').sort({ user: 1 }).limit(batch).lean() : null;
+  const query = audienceQuery(campaign, cursor);
+  if (candidates) {
+    const ids = candidates.map(row => row.user);
+    const allowed = query._id?.$in;
+    query._id = { ...query._id, $in: allowed ? ids.filter(id => allowed.some(member => String(member) === String(id))) : ids };
+  }
   const students = await User.find(query).select('_id gender city university status email emailVerified createdAt isAlumni verifiedAt')
     .sort({ _id: 1 }).limit(batch).lean();
   for (const student of students) {
@@ -41,9 +55,10 @@ async function issueBatch(now = new Date()) {
     await claim(campaign._id, student, undefined, undefined, { automatic: true });
   }
 
-  const complete = students.length < batch;
+  const complete = (candidates || students).length < batch;
   await VoucherCampaign.updateOne(scope, { $set: {
-    'automation.leaseUntil': null, 'automation.cursor': complete ? null : students.at(-1)._id,
+    'automation.leaseUntil': null, 'automation.cursor': complete ? null : candidates ? candidates.at(-1).user : students.at(-1)._id,
+    ...(birthday ? { 'automation.birthdayDate': date } : {}),
     'automation.nextRunAt': new Date(+now + (complete ? 15 * minute : minute)),
   } });
   return true;

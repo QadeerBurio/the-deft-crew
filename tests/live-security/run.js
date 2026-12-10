@@ -767,10 +767,11 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
   const wrongPromo = await gatedClaim(promoGate, T.S2, "WRONG26");
   const plainEvent = await gatedClaim(eventGate, T.S4, "INDUS26");
   const promoClaim = await gatedClaim(promoGate, T.S2, "indus26");
-  const eventClaim = await gatedClaim(eventGate, T.S4, "tdc-voucher-event:INDUS26");
+  const wrongEvent = await gatedClaim(eventGate, T.S4, `tdc-voucher-event:${promoGate.json._id}:INDUS26`);
+  const eventClaim = await gatedClaim(eventGate, T.S4, `tdc-voucher-event:${eventGate.json._id}:INDUS26`);
   check("promo and event campaigns require the matching code format without exposing secrets",
     promoGate.status === 201 && eventGate.status === 201 && !promoGate.json.unlockDigest && !eventGate.json.unlockDigest &&
-    wrongPromo.status === 409 && plainEvent.status === 409 && promoClaim.status === 201 && eventClaim.status === 201,
+    wrongPromo.status === 409 && plainEvent.status === 409 && wrongEvent.status === 409 && promoClaim.status === 201 && eventClaim.status === 201,
     statuses([promoGate, eventGate, wrongPromo, plainEvent, promoClaim, eventClaim]));
 
   const reviewerId = oid();
@@ -913,12 +914,20 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
   if (giftId) {
     const oldScan = await walletScan(giftId, T.S2, T.A);
     await reqS("./models/User").updateOne({ _id: ids.S3 }, { $set: { emailVerified: false } });
+    const abandoned = await call("POST", `/api/engagement/rewards/redemptions/${giftId}/gift`, {
+      tok: T.S2, body: { email: "umar@test.local" },
+    });
+    const unrelatedCancel = await call("DELETE", `/api/engagement/rewards/redemptions/${giftId}/gift`, { tok: T.S1 });
+    const cancelledInvite = await call("DELETE", `/api/engagement/rewards/redemptions/${giftId}/gift`, { tok: T.S2 });
     const gift = await call("POST", `/api/engagement/rewards/redemptions/${giftId}/gift`, {
       tok: T.S2, body: { email: "umar@test.local" },
     });
     const acceptGift = tok => call("POST", "/api/engagement/rewards/gifts/accept", { tok, body: { token: gift.json.token } });
     const unsigned = await acceptGift(T.S3);
     await reqS("./models/User").updateOne({ _id: ids.S3 }, { $set: { emailVerified: true } });
+    const cancelledAttempt = await call("POST", "/api/engagement/rewards/gifts/accept", { tok: T.S3, body: { token: abandoned.json.token } });
+    check("only the sender can cancel a gift invitation and a cancelled code cannot be accepted",
+      unrelatedCancel.status === 409 && cancelledInvite.status === 200 && cancelledAttempt.status === 409);
     const accepted = await acceptGift(T.S3);
     const replayGift = await acceptGift(T.S3);
     const stale = await useWallet(giftId, oldScan, T.A);
@@ -1079,6 +1088,38 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
   check("counter stacking respects voucher cap, uses the configured rate and rejects unconfigured stacking",
     stacked.discountAmount === 900 && stacked.regularDiscountAmount === 400 && stacked.voucherDiscountAmount === 500 &&
     stacked.amountDue === 3100 && rejectedStack);
+
+  const counterReward = await quotaVoucher({});
+  const counterClaim = await takeQuota(counterReward, T.S1);
+  const counterClaimId = counterClaim.json.redemption?._id;
+  const counter = await call("POST", "/api/engagement/brand/voucher-counter", { tok: T.A });
+  const counterPath = `/api/engagement/brand/voucher-counter/${counter.json.id}`;
+  const presentAtCounter = tok => call("POST", `/api/engagement/rewards/redemptions/${counterClaimId}/counter`,
+    { tok, body: { qr: counter.json.qr } });
+  const waitingCounter = await call("GET", counterPath, { tok: T.A });
+  const rejectedPresenter = await presentAtCounter(T.S2);
+  const presentedCounter = await presentAtCounter(T.S1);
+  const unrelatedCounter = await call("GET", counterPath, { tok: T.B });
+  const readyCounter = await call("GET", counterPath, { tok: T.A });
+  const counterLookup = await call("POST", "/api/engagement/brand/redemptions/lookup", { tok: T.A, body: { qr: readyCounter.json.qr } });
+  const counterUse = await useWallet(counterClaimId, counterLookup, T.A);
+  check("student scans a brand counter QR and only that brand can review and confirm the owned voucher",
+    counter.status === 201 && waitingCounter.json.qr === null && rejectedPresenter.status === 404 &&
+    presentedCounter.status === 200 && unrelatedCounter.status === 404 && counterLookup.json.valid && counterUse.status === 200,
+    statuses([counter, waitingCounter, rejectedPresenter, presentedCounter, unrelatedCounter, counterLookup, counterUse]));
+
+  const birthdayVoucher = await makePoolVoucher(ids.A);
+  await setBirthday(reqS("./services/engagement/brandVoucher").localTime().date.slice(5));
+  const birthdayCampaign = await call("POST", `${rewardAdmin}/voucher-campaigns`, { tok: T.admin, body: {
+    title: "Birthday opt-in test", description: "", active: true, distribution: "auto",
+    trigger: { kind: "birthday" }, strategy: "fixed", audience: { students: [String(ids.S1), String(ids.S2)] },
+    pool: [{ reward: birthdayVoucher.json._id, weight: 1 }],
+  } });
+  await issueBatch();
+  const birthdayIssued = rows("RewardRedemption", item => same(item.voucherCampaign, birthdayCampaign.json._id));
+  check("birthday automation selects opted-in students and issues in the wallet only on the local birthday",
+    birthdayCampaign.status === 201 && birthdayIssued.length === 1 && same(birthdayIssued[0].user, ids.S1), birthdayCampaign.text);
+  await setBirthday(null);
 
   // ---------- leak scan ----------
   const leaky = responses.filter((x) => x.leaks.length);
