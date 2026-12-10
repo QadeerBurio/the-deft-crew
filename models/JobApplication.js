@@ -105,6 +105,8 @@ const JobApplicationSchema = new mongoose.Schema({
         }, { _id: false }),
         default: undefined,
     },
+    // feat/jobs-public-api: "web" for an application sent from the jobs site (jobs.gettdc.pk); missing = the app
+    channel: { type: String, enum: ["web"], default: undefined },
     // Status Tracking
     status: {
         type: String,

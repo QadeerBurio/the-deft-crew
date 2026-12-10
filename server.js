@@ -227,6 +227,7 @@ app.use("/api/admin/universities", require("./routes/adminUniversities.routes"))
 app.use("/api/admin/admissions", require("./routes/adminAdmissions.routes")); // feat/admissions: admissions tracker (admin only, logged, review queue)
 app.use("/api/admin/store-connections", require("./routes/adminStoreConnections.routes")); // feat/store-connect: every brand's store connection (admin only)
 app.use("/api/admin/features", require("./routes/adminFeatures.routes")); // features per account (admin only, logged)
+app.use("/api/admin/job-reports", require("./routes/adminJobReports.routes")); // feat/jobs-public-api: "report this job" from the jobs site (admins, jobs.manage)
 app.use("/api/safety", require("./routes/safetyReports.routes").intake);
 app.use("/api/admin/safety-reports", require("./routes/safetyReports.routes").moderation);
 app.use("/api/admin/safety", require("./routes/adminSafety.routes")); // confession safety log (plan P4-7, admins only)
@@ -245,6 +246,8 @@ app.use("/api/app", require("./routes/appFlags.routes")); // public app switches
 app.use("/api/app", require("./routes/appInstall.routes")); // feat/app-growth: anonymous first open of an install
 app.use("/api/invites", require("./routes/invites.routes")); // the invite page reports opens (P1-2, public, rate-limited)
 app.use("/api/jobs", require("./routes/jobs.routes"));
+app.use("/api/jobs-web", require("./routes/jobsWeb.routes")); // feat/jobs-public-api: the jobs site (jobs.gettdc.pk; flag jobsSiteV1, 404 otherwise)
+app.use("/api/application-resume", require("./routes/jobsWeb.routes").copyRouter); // a tdc resume sent from the jobs site, as the employer opens it (always on)
 app.use("/api/traveler", require("./routes/traveler.routes"));
 // P3b: the resume coach (flags resumeV2 + resumeCoach; speech: resumeSpeak), before the resume routes
 app.use("/api/resume/ai", require("./routes/resumeCoach.routes"));

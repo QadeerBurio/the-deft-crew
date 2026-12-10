@@ -146,6 +146,10 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     ["POST", "/api/shopify-app/compliance", {}],
     ["POST", "/api/v1/store/orders", {}],
     ["POST", `/api/safety/action/${"s".repeat(32)}`, {}],
+    // feat/jobs-public-api: the jobs site's log in / log out and "report this job" (the full flow: tests/jobs-web)
+    ["POST", "/api/jobs-web/login", { email: "nobody@example.pk", password: "Wrong123" }],
+    ["POST", "/api/jobs-web/logout", {}],
+    ["POST", `/api/jobs-web/jobs/${"a".repeat(24)}/report`, { reason: "scam" }],
   ];
   for (const [method, url, body] of PUBLIC) {
     r = await guest(method, url, { body });
@@ -157,7 +161,7 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     r = await guest("GET", url);
     check(`GET ${url} as a guest: answered (${r.status})`, r.status === 200, `${r.status} ${r.text.slice(0, 100)}`);
   }
-  for (const [method, url] of [["POST", "/api/events/register"], ["POST", "/api/organizer/request-access"], ["POST", `/api/organizer/workspaces/${id}/events`], ["POST", "/api/social/create-post"], ["POST", "/api/notification/send"]]) {
+  for (const [method, url] of [["POST", `/api/jobs-web/apply/${"a".repeat(24)}`], ["POST", "/api/events/register"], ["POST", "/api/organizer/request-access"], ["POST", `/api/organizer/workspaces/${id}/events`], ["POST", "/api/social/create-post"], ["POST", "/api/notification/send"]]) {
     for (const [label, auth] of GUESTS) {
       r = await call(method, url, { auth, body: {} });
       if (!blockedByGuard(r)) { check(`${method} ${url} (${label}): still refused by the guard`, false, `${r.status} ${r.text.slice(0, 100)}`); break; }

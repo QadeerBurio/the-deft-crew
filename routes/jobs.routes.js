@@ -487,6 +487,7 @@ router.get("/public/all", async (req, res) => {
         const now = new Date();
         let query = {
             active: true,
+            reportHold: { $ne: true }, // held after 3 reports on the jobs site (models/JobReport.js)
             applicationDeadline: { $gte: now },
             $or: [
                 { batchExpiresAt: { $gte: now } },
@@ -558,7 +559,7 @@ router.get("/public/all", async (req, res) => {
 router.get("/public/job/:id", async (req, res) => {
     try {
         const job = await Job.findById(req.params.id).select("-email");
-        if (!job || job.archivedAt || job.pendingVerification) return res.status(404).json({ message: "Job not found" });
+        if (!job || job.archivedAt || job.pendingVerification || job.reportHold) return res.status(404).json({ message: "Job not found" });
 
         const now = new Date();
         const isExpired = !job.active || (job.applicationDeadline && new Date(job.applicationDeadline) < now);
@@ -599,6 +600,7 @@ router.get("/public/tdc", async (req, res) => {
         // Strictly restrict to Pakistan
         let query = {
             active: true,
+            reportHold: { $ne: true }, // held after 3 reports on the jobs site
             isExternal: false,
             applicationDeadline: { $gte: new Date() },
             location: { $regex: 'pakistan|karachi|lahore|islamabad|rawalpindi|faisalabad|multan|peshawar|quetta|sialkot|gujranwala|hyderabad|abbottabad|sargodha|bahawalpur|sukkur|larkana|gujrat|sheikhupura|jhelum|sahiwal|pk|remote', $options: 'i' }
@@ -652,7 +654,10 @@ router.get("/public/tdc", async (req, res) => {
 // ==================== APPLICATION ROUTES ====================
 
 // Apply for a job with resume upload to Cloudinary
-router.post("/apply/:jobId", authMiddleware, uploadResume.single('resume'), async (req, res) => {
+// the apply step itself, shared by the app's route below and the jobs site (routes/jobsWeb.routes.js, which signs in with
+// its cookie and checks the file first). req.afterApplicationSaved(application), when a caller sets it, runs right after
+// the application is saved (the jobs site keeps its resume copy there).
+async function applyHandler(req, res) {
     try {
         const { jobId } = req.params;
         const {
@@ -715,6 +720,7 @@ router.post("/apply/:jobId", authMiddleware, uploadResume.single('resume'), asyn
         }
         const application = new JobApplication(applicationData);
         await application.save();
+        if (typeof req.afterApplicationSaved === "function") await req.afterApplicationSaved(application);
         await careerLegacy.recordApplied(application._id); // FLAG_CAREER_TIMELINE pilot only
         await Job.findByIdAndUpdate(jobId, { $inc: { totalApplications: 1 } });
 
@@ -741,8 +747,7 @@ router.post("/apply/:jobId", authMiddleware, uploadResume.single('resume'), asyn
                 metadata: { 
                     jobId: job._id, 
                     applicationId: application._id,
-                    applicantName: fullName,
-                    applicantEmail: email
+                    applicantName: fullName
                 }
             });
         }
@@ -776,7 +781,9 @@ try {
         console.error(err);
         res.status(500).json({ error: err.message });
     }
-});
+}
+router.post("/apply/:jobId", authMiddleware, uploadResume.single('resume'), applyHandler);
+router.applyHandler = applyHandler; // the jobs site (routes/jobsWeb.routes.js)
 
 // Update application status
 router.patch("/application/:id/status", authMiddleware, async (req, res) => {

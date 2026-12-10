@@ -343,6 +343,10 @@ async function deleteInDatabase({ id, role, deletionId, ghost, session, notices 
   await del(ProfessionalProfile, { userId: id });
   await del(CareerInvite, { $or: [{ student: id }, { employer: id }] }); // invites to apply, either side
   await del(JobApplication, { userId: id });
+  // feat/jobs-public-api: the copies of their tdc resume sent from the jobs site go with the applications; the jobs
+  // they reported stay reported (other people's reports count with theirs) without them
+  await del(require("../models/JobApplicationResumeCopy"), { userId: id });
+  await upd(require("../models/JobReport"), { reporterId: id }, { $set: { reporterId: null, reporterKey: `deleted:${ghost}` } }, "anonymised");
   // hiring timeline and Resume Studio (services/career/retentionService.js): timeline rows keep their types and
   // times with the placeholder id (employers' funnel counts stay); outcomes, notifications, drafts and versions go
   if (role === "student") await require("./career/retentionService").forDeletedStudent({ id, ghost, upd, del });

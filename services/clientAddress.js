@@ -9,8 +9,11 @@
 //   x-tdc-proxy: <secret>        x-tdc-visitor-ip: <address>
 // Only a request with the right secret has its x-tdc-visitor-ip used; every other request (no secret configured,
 // a wrong or missing secret, an address that isn't one) gets the edge address, exactly as before.
+// The jobs site (jobs-portal, feat/jobs-public-api) forwards /api/* the same way with its own secret:
+//   x-tdc-jobs-proxy: <JOBS_PROXY_SECRET>   x-tdc-visitor-ip: <address>
 //   edgeAddress(req)     the address Railway's edge added (the last X-Forwarded-For entry), as loginGuard.clientIp
-//   visitorAddress(req)  the forwarded visitor when the portal proved itself, else edgeAddress(req)
+//   visitorAddress(req)  the forwarded visitor when the portal or the jobs site proved itself, else edgeAddress(req)
+//   fromJobsSite(req)    the request came through the jobs site's forwarder (JOBS_PROXY_SECRET)
 const crypto = require("crypto");
 const { clientIp } = require("./loginGuard");
 
@@ -18,21 +21,23 @@ const IP = /^(?:\d{1,3}(?:\.\d{1,3}){3}|[0-9a-f:]{2,39}(?::\d{1,3}(?:\.\d{1,3}){
 
 const edgeAddress = (req) => clientIp(req);
 
-function fromPortal(req) {
-  const secret = String(process.env.PORTAL_PROXY_SECRET || "");
+function proves(req, envName, header) {
+  const secret = String(process.env[envName] || "");
   if (secret.length < 16) return false; // not configured (or too short to be a secret): trust nothing
-  const given = String(req.headers?.["x-tdc-proxy"] || "");
+  const given = String(req.headers?.[header] || "");
   const a = crypto.createHash("sha256").update(given).digest();
   const b = crypto.createHash("sha256").update(secret).digest();
   return crypto.timingSafeEqual(a, b);
 }
+const fromPortal = (req) => proves(req, "PORTAL_PROXY_SECRET", "x-tdc-proxy");
+const fromJobsSite = (req) => proves(req, "JOBS_PROXY_SECRET", "x-tdc-jobs-proxy");
 
 function visitorAddress(req) {
-  if (fromPortal(req)) {
+  if (fromPortal(req) || fromJobsSite(req)) {
     const ip = String(req.headers?.["x-tdc-visitor-ip"] || "").trim();
     if (IP.test(ip)) return ip;
   }
   return edgeAddress(req);
 }
 
-module.exports = { visitorAddress, edgeAddress, fromPortal };
+module.exports = { visitorAddress, edgeAddress, fromPortal, fromJobsSite };

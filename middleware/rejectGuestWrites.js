@@ -48,6 +48,11 @@ const ALLOW = [
   ["POST", /^\/engagement\/streak\/expiry-warnings\/send\/?$/i],
   // the chat service's knowledge search (read-only)
   ["POST", /^\/v1\/knowledge\/search\/?$/i],
+  // feat/jobs-public-api: the jobs site (jobs.gettdc.pk, routes/jobsWeb.routes.js; flag jobsSiteV1): a student logs in
+  // (loginGuard: per e-mail and per visitor address), logs out (clears the cookie), and anyone can report a job (5 an
+  // hour per visitor, one per person per job). Each needs the jobs site's forwarder secret and Origin.
+  ["POST", /^\/jobs-web\/(login|logout)\/?$/i],
+  ["POST", /^\/jobs-web\/jobs\/[A-Za-z0-9]{1,32}\/report\/?$/i], // (the route checks the id)
 ];
 const GUEST_TOKENS = new Set(["", "undefined", "null", "guest-token-2024"]);
 
@@ -61,10 +66,15 @@ function isGuest(req) {
 
 const allowed = (method, path) => ALLOW.some(([m, re]) => m === method && re.test(path));
 
+// the jobs site signs students in with its own cookie (services/jobsWeb/session.js), only on /api/jobs-web: a valid one
+// counts as signed in there (the route still checks the account)
+const jobsWebCookie = (req) => /^\/jobs-web\//i.test(req.path) && !!require("../services/jobsWeb/session").fromCookie(req);
+
 function rejectGuestWrites(req, res, next) {
   if (String(process.env.GUEST_WRITES_GUARD || "").toLowerCase() === "off") return next();
   if (["GET", "HEAD", "OPTIONS"].includes(req.method)) return next();
   if (!isGuest(req)) return next();
+  if (jobsWebCookie(req)) return next();
   if (allowed(req.method, req.path)) return next();
   return res.status(401).json({ code: "SIGN_IN_REQUIRED", message: "Sign in to do this." });
 }
