@@ -5,6 +5,8 @@ const profileSchema = new mongoose.Schema(
   {
     user: { type: mongoose.Schema.Types.ObjectId, ref: 'User', unique: true, index: true },
 
+    voucherBirthday: { type: String, select: false },
+
     // 8 "sorted cards"
     sorted: {
       discounts:   { type: Date, default: null },

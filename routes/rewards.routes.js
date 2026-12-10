@@ -6,8 +6,9 @@ const auth = require('../middleware/auth.middleware');
 const Reward = require('../models/Reward');
 const RewardRedemption = require('../models/RewardRedemption');
 const User = require('../models/User');
-const { voucherClaimOpen, voucherExpiry, hasVoucherEligibility, voucherAllocation, localTime } = require('../services/engagement/brandVoucher');
+const { voucherClaimOpen, voucherExpiry, hasVoucherEligibility, genderAllocation, voucherAllocation, localTime } = require('../services/engagement/brandVoucher');
 const { createRewardCode } = require('../services/engagement/rewardStock');
+const { ownerFilter } = require('../services/engagement/voucherGifts');
 const rewardRules = require('../services/engagement/rewardRules');
 const PointsLedger = require('../models/PointsLedger');
 const EngagementProfile = require('../models/EngagementProfile');
@@ -41,7 +42,7 @@ router.get('/', async (req, res) => {
 // ─── GET /rewards/my-redemptions ───
 router.get('/my-redemptions', async (req, res) => {
   try {
-    const items = await RewardRedemption.find({ user: req.userId })
+    const items = await RewardRedemption.find({ ...ownerFilter(req.userId), walletId: null })
       .sort({ createdAt: -1 })
       .limit(100)
       .populate('reward', 'title image costPoints kind')
@@ -163,7 +164,7 @@ router.post('/:id/redeem', async (req, res) => {
         reward: reward._id,
         rewardBrand: scope.brand,
         ...(reward.voucher?.version === 2 ? { voucherProfile: { university: student.university || undefined, gender: student.gender, city: student.city, verified: student.status === 'Verified' } } : {}),
-        ...(reward.voucher ? { voucherUniversity: student.university || undefined, voucherClaimDay: localTime().date } : {}),
+        ...(reward.voucher ? { voucherUniversity: student.university || undefined, voucherGender: student.gender || undefined, voucherClaimDay: localTime().date } : {}),
         code,
         costPoints: reward.costPoints,
         expiresAt,
@@ -178,11 +179,11 @@ router.post('/:id/redeem', async (req, res) => {
           benefit: scope.benefit || undefined,
           terms: scope.terms,
           voucher: reward.voucher ? {
-            version: reward.voucher.version, blackoutDates: reward.voucher.blackoutDates, minimumOrder: reward.voucher.minimumOrder, branchIds: reward.voucher.branchIds, weekdays: reward.voucher.weekdays,
-            startTime: reward.voucher.startTime, endTime: reward.voucher.endTime, dineInOnly: reward.voucher.dineInOnly,
+            version: reward.voucher.version, blackoutDates: reward.voucher.blackoutDates, branchStock: reward.voucher.branchStock, eligibleItems: reward.voucher.eligibleItems, excludedItems: reward.voucher.excludedItems, minimumOrder: reward.voucher.minimumOrder, branchIds: reward.voucher.branchIds, weekdays: reward.voucher.weekdays,
+            startTime: reward.voucher.startTime, endTime: reward.voucher.endTime, dineInOnly: reward.voucher.dineInOnly, regularDiscountPercent: reward.voucher.regularDiscountPercent, orderModes: reward.voucher.orderModes,
           } : undefined,
         },
-      }, scope.stock, { universityStock: allocation?.stock, dailyCap: reward.voucher?.dailyCap, perUserLimit: reward.voucher?.version === 2 ? perUserLimit : null });
+      }, scope.stock, { universityStock: allocation?.stock, genderStock: genderAllocation(reward.voucher, student.gender)?.stock, weeklyCap: reward.voucher?.weeklyCap, dailyCap: reward.voucher?.dailyCap, perUserLimit: reward.voucher?.version === 2 ? perUserLimit : null });
     } catch (e) {
       if (reward.costPoints > 0) await refund(userId, reward.costPoints, 'reward_redeem_failed', 'reward', String(reward._id));
       await release();

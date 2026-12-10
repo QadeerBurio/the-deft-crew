@@ -19,6 +19,7 @@ const User = require('../models/User');
 const VoucherGroup = require('../models/VoucherGroup');
 const { validateGroup } = require('../services/engagement/voucherGroups');
 const VoucherCampaign = require('../models/VoucherCampaign');
+const { campaignReport } = require('../services/engagement/voucherReports');
 const voucherCampaigns = require('../services/engagement/voucherCampaigns');
 const rewardRules = require('../services/engagement/rewardRules');
 const University = require('../models/University');
@@ -994,6 +995,7 @@ router.post('/reward-audience/preview', async (req, res) => {
   }
 });
 
+const { advancedKinds, validateOffer } = require('../services/engagement/voucherOffer');
 const { validateVoucher } = require('../services/engagement/brandVoucher');
 
 router.get('/voucher-groups', async (req, res, next) => {
@@ -1028,9 +1030,10 @@ router.get('/voucher-campaigns', async (req, res, next) => {
 
 router.post('/voucher-campaigns', async (req, res, next) => {
   try {
-    const campaign = await VoucherCampaign.create(await voucherCampaigns.validate(req.body || {}));
+    const campaign = await VoucherCampaign.create({ ...await voucherCampaigns.validate(req.body || {}), createdBy: req.userId });
     await recordSafe('voucher.campaign.created', String(campaign._id), { actor: req.userId, subject: { kind: 'VoucherCampaign', id: campaign._id } });
-    res.status(201).json(campaign);
+    const { unlockDigest, ...created } = campaign.toObject();
+    res.status(201).json(created);
   } catch (error) {
     if (error instanceof TypeError) return res.status(400).json({ message: error.message });
     next(error);
@@ -1040,9 +1043,46 @@ router.post('/voucher-campaigns', async (req, res, next) => {
 router.patch('/voucher-campaigns/:id', async (req, res, next) => {
   try {
     if (!isObjectIdOrHexString(req.params.id) || typeof req.body?.active !== 'boolean') return res.sendStatus(400);
+    const current = await VoucherCampaign.findById(req.params.id).lean();
+    if (!current) return res.sendStatus(404);
+    if (req.body.active && !voucherCampaigns.approvalReady(current)) return res.status(409).json({ message: 'Complete campaign approvals before activating it.' });
     const campaign = await VoucherCampaign.findByIdAndUpdate(req.params.id, { $set: { active: req.body.active } }, { returnDocument: 'after' });
-    if (!campaign) return res.sendStatus(404);
     await recordSafe('voucher.campaign.status', randomUUID(), { actor: req.userId, subject: { kind: 'VoucherCampaign', id: campaign._id }, data: { active: campaign.active } });
+    res.json(campaign);
+  } catch (error) { next(error); }
+});
+
+router.get('/voucher-campaigns/:id/report', async (req, res, next) => {
+  try {
+    if (!isObjectIdOrHexString(req.params.id)) return res.sendStatus(404);
+    const campaign = await VoucherCampaign.findById(req.params.id).lean();
+    if (!campaign) return res.sendStatus(404);
+    res.json(await campaignReport(campaign, req.query));
+  } catch (error) {
+    if (error instanceof TypeError) return res.status(400).json({ message: error.message });
+    next(error);
+  }
+});
+
+router.post('/voucher-campaigns/:id/review', async (req, res, next) => {
+  try {
+    const { action } = req.body || {};
+    if (!isObjectIdOrHexString(req.params.id) || !['submit', 'approve'].includes(action)) return res.sendStatus(400);
+    const current = await VoucherCampaign.findById(req.params.id).lean();
+    if (!current) return res.sendStatus(404);
+    if (action === 'approve' && String(current.createdBy) === String(req.userId)) {
+      return res.status(403).json({ message: 'Another admin must approve this campaign.' });
+    }
+    const expected = action === 'submit' ? 'draft' : 'review';
+    const update = action === 'submit' ? { 'approval.internalState': 'review' }
+      : { 'approval.internalState': 'approved', 'approval.approvedBy': req.userId, 'approval.approvedAt': new Date() };
+    const campaign = await VoucherCampaign.findOneAndUpdate({
+      _id: current._id, 'approval.internalRequired': true, 'approval.internalState': expected,
+    }, { $set: update }, { returnDocument: 'after' });
+    if (!campaign) return res.status(409).json({ message: 'This campaign is not in the right review state.' });
+    await recordSafe('voucher.campaign.review', `${campaign._id}:${action}`, {
+      actor: req.userId, subject: { kind: 'VoucherCampaign', id: campaign._id }, data: { action },
+    });
     res.json(campaign);
   } catch (error) { next(error); }
 });
@@ -1068,7 +1108,7 @@ async function validateReward(req, res, next) {
       body.audience = await rewardRules.validateAudience(body.audience);
       body.recipientStudent = null;
     }
-    if (Object.hasOwn(body, 'benefit')) body.benefit = rewardRules.validateBenefit(body.benefit);
+    if (Object.hasOwn(body, 'benefit')) body.benefit = validateOffer(body.benefit) || rewardRules.validateBenefit(body.benefit);
     if (Object.hasOwn(body, 'brands')) {
       if (!Array.isArray(body.brands) || body.brands.length > 100 ||
           body.brands.some(id => typeof id !== 'string' || !isObjectIdOrHexString(id))) {
@@ -1116,9 +1156,15 @@ async function validateReward(req, res, next) {
       }
       const benefit = Object.hasOwn(body, 'benefit') ? body.benefit : existing?.benefit;
       if (!benefit) throw new TypeError('Choose a voucher benefit.');
+      if ((body.voucher ?? existing?.voucher)?.regularDiscountPercent && !['percent', 'amount'].includes(benefit.kind)) {
+        throw new TypeError('The regular discount can be combined with percentage and fixed-amount vouchers.');
+      }
       body.benefit = benefit.kind === 'percent' ? { ...benefit, maxDiscountAmount: benefit.maxDiscountAmount ?? 1000 } : benefit;
       body.stock = null;
       if (!(body.validDays ?? existing?.validDays)) body.validDays = 7;
+    }
+    if (advancedKinds.includes(body.benefit?.kind) && (body.voucher ?? existing?.voucher)?.version !== 2) {
+      return res.status(400).json({ message: 'This offer type requires a QR brand voucher.' });
     }
     if (Object.hasOwn(body, 'brandTerms') || (Object.hasOwn(body, 'brands') && existing?.brandTerms?.length)) {
       body.brandTerms = rewardRules.validateBrandTerms(Object.hasOwn(body, 'brandTerms') ? body.brandTerms : existing.brandTerms, body.brands ?? existing?.brands ?? []);
@@ -1240,15 +1286,17 @@ router.post('/redemptions/:id/cancel', async (req, res) => {
       return res.status(400).json({ message: `cannot cancel a ${redemption.status} redemption` });
     }
 
-    const cancelled = await RewardRedemption.updateOne({ _id: redemption._id, status: 'active' }, {
-      $set: { status: 'cancelled', cancelledAt: new Date() }, $unset: { brandStockSlot: '', universityStockSlot: '' },
+    const cancelled = await RewardRedemption.updateOne({ _id: redemption._id, status: 'active',
+      ...((redemption.wallet || redemption.voucherGiftable) ? require('../services/engagement/voucherGifts').idle(new Date()) : {}),
+    }, {
+      $set: { status: 'cancelled', cancelledAt: new Date() }, $unset: { brandStockSlot: '', universityStockSlot: '', genderStockSlot: '' },
     });
     if (!cancelled.modifiedCount) return res.status(409).json({ message: 'This code is no longer active.' });
 
     if (redemption.snapshot?.voucher?.version === 2) {
       await recordSafe('voucher.revoked', String(redemption._id), { actor: req.userId, subject: { kind: 'RewardRedemption', id: redemption._id } });
       await require('../models/Notification').create({
-        recipient: redemption.user, type: 'System', title: 'Voucher removed',
+        recipient: redemption.voucherOwner || redemption.user, type: 'System', title: 'Voucher removed',
         description: `${redemption.snapshot.title || 'Your voucher'} was removed from your rewards.`,
         metadata: { route: 'Rewards' },
       }).catch(error => console.error('[voucher revoke notification]', error.message));
@@ -1294,6 +1342,8 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "POST /voucher-groups": "rewards.manage",
   "GET /voucher-campaigns": "rewards.manage",
   "POST /voucher-campaigns": "rewards.manage",
+  "GET /voucher-campaigns/:id/report": "rewards.manage",
+  "POST /voucher-campaigns/:id/review": "rewards.manage",
   "PATCH /voucher-campaigns/:id": "rewards.manage",
   "GET /reward-audience": "rewards.manage",
   "POST /reward-audience/preview": "rewards.manage",

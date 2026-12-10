@@ -39,10 +39,14 @@ function groupMatches(group, student) {
 }
 
 async function canJoinGroups(campaign, student, groups) {
-  if (!campaign.groups?.length) return true;
-  const list = groups || await VoucherGroup.find({ _id: { $in: campaign.groups } }).lean();
-  const ids = new Set(campaign.groups.map(String));
-  return list.some(group => ids.has(String(group._id)) && groupMatches(group, student));
+  const included = new Set((campaign.groups || []).map(String));
+  const excluded = new Set((campaign.excludedGroups || []).map(String));
+  if (!included.size && !excluded.size) return true;
+  const list = groups || await VoucherGroup.find({ _id: { $in: [...included, ...excluded] } }).lean();
+  const matches = list.filter(group => groupMatches(group, student));
+  return !matches.some(group => excluded.has(String(group._id))) &&
+    (!included.size || matches.some(group => included.has(String(group._id))));
+
 }
 
 module.exports = { validateGroup, validateGroupIds, canJoinGroups };

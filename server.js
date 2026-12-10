@@ -96,6 +96,9 @@ connectDB().then(() => {
     require("./services/socialPush").startScheduler();
   }
 
+  if (jobEnabled("voucherAutomation")) {
+    require("./services/engagement/voucherAutomation").start();
+  }
   if (jobEnabled("rewardAnnouncements")) {
     require("./services/engagement/rewardAnnouncements").start();
   }

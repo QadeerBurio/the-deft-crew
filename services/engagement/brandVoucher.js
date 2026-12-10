@@ -1,4 +1,5 @@
 const { isObjectIdOrHexString } = require('mongoose');
+const { validateItemScope } = require('./voucherOffer');
 const Branch = require('../../models/Branch');
 const University = require('../../models/University');
 
@@ -18,11 +19,12 @@ async function validateVoucher(raw, brands) {
     throw new TypeError('A brand voucher must be linked to exactly one selected brand.');
   }
   if (raw.version != null && raw.version !== 2) throw new TypeError('Unsupported voucher version.');
-  const { totalStock, dailyCap, minimumOrder, universityStock = [], branchIds = [], weekdays: days = [], startTime, endTime } = raw;
+  const { totalStock, dailyCap, weeklyCap, minimumOrder, universityStock = [], branchIds = [], weekdays: days = [], startTime, endTime } = raw;
   const validCount = (value, min) => Number.isSafeInteger(value) && value >= min && value <= 1_000_000;
   if (!validCount(totalStock, 1) || (dailyCap != null && !validCount(dailyCap, 1))) {
     throw new TypeError('Enter a positive total stock and, if used, a positive daily claim cap.');
   }
+  if (weeklyCap != null && !validCount(weeklyCap, 1)) throw new TypeError('Enter a positive weekly stock cap.');
   if (minimumOrder != null && !validCount(minimumOrder, 1)) throw new TypeError('Enter a whole PKR minimum order amount.');
   if (!Array.isArray(universityStock) || universityStock.length > 100 || universityStock.some(row =>
     !isObjectIdOrHexString(row?.university) || !validCount(row.stock, 1))) {
@@ -65,7 +67,27 @@ async function validateVoucher(raw, brands) {
     Number.isNaN(Date.parse(value + 'T00:00:00+05:00')) || new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) !== value)) {
     throw new TypeError('Enter valid blackout dates as YYYY-MM-DD.');
   }
-  return { version: raw.version, poolOnly: raw.version === 2 && raw.poolOnly === true, claimStartsAt, claimEndsAt, hardEndsAt, blackoutDates: [...new Set(blackoutDates)], totalStock, dailyCap: dailyCap ?? undefined, minimumOrder: minimumOrder ?? undefined, universityStock, branchIds: branches,
+  function split(rows, field, allowed) {
+    if (!Array.isArray(rows) || rows.length > 100 || rows.some(row => !allowed.includes(String(row?.[field])) || !validCount(row.stock, 1))) {
+      throw new TypeError(`Enter valid ${field} stock allocations.`);
+    }
+    if (rows.length && (new Set(rows.map(row => String(row[field]))).size !== rows.length ||
+        rows.reduce((sum, row) => sum + row.stock, 0) !== totalStock)) throw new TypeError(`The ${field} allocation must match total stock.`);
+    return rows.map(row => ({ [field]: row[field], stock: row.stock }));
+  }
+  const genderStock = split(raw.genderStock ?? [], 'gender', ['Female', 'Male']);
+  const branchStock = split(raw.branchStock ?? [], 'branch', branches);
+  if (genderStock.length && raw.version !== 2 || branchStock.length && raw.version !== 2 || weeklyCap != null && raw.version !== 2) {
+    throw new TypeError('These stock rules require a QR brand voucher.');
+  }
+  const regularDiscountPercent = raw.regularDiscountPercent ?? undefined;
+  if (regularDiscountPercent != null && (raw.version !== 2 || !validCount(regularDiscountPercent, 100))) {
+    throw new TypeError('Enter a regular counter discount from 1 to 100 percent for a QR voucher.');
+  }
+  const modes = raw.orderModes ?? [];
+  if (!Array.isArray(modes) || modes.some(mode => !['dine_in', 'takeaway', 'delivery'].includes(mode)) ||
+      (raw.dineInOnly === true && modes.some(mode => mode !== 'dine_in'))) throw new TypeError('Choose compatible voucher order types.');
+  return { regularDiscountPercent, weeklyCap: weeklyCap ?? undefined, genderStock, branchStock, orderModes: [...new Set(modes)], ...validateItemScope(raw), version: raw.version, poolOnly: raw.version === 2 && raw.poolOnly === true, claimStartsAt, claimEndsAt, hardEndsAt, blackoutDates: [...new Set(blackoutDates)], totalStock, dailyCap: dailyCap ?? undefined, minimumOrder: minimumOrder ?? undefined, universityStock, branchIds: branches,
     weekdays: [...new Set(days)].sort(), startTime: startTime || undefined, endTime: endTime || undefined, dineInOnly: raw.dineInOnly === true };
 }
 
@@ -74,7 +96,7 @@ function voucherAllocation(voucher, student) {
   return voucher.universityStock.find(row => String(row.university) === String(student?.university)) || null;
 }
 
-function canRedeemVoucher(voucher, active, { branchId, dineIn, billAmount }, now = new Date()) {
+function canRedeemVoucher(voucher, active, { branchId, dineIn, billAmount, orderMode }, now = new Date()) {
   if (!voucher) return null;
   if (voucher.version !== 2 && !active) return 'This voucher is paused.';
   if (voucher.branchIds?.length && !voucher.branchIds.some(id => String(id) === String(branchId))) {
@@ -84,7 +106,8 @@ function canRedeemVoucher(voucher, active, { branchId, dineIn, billAmount }, now
       billAmount < voucher.minimumOrder || billAmount > 1_000_000 || Math.round(billAmount * 100) / 100 !== billAmount)) {
     return `This voucher requires a valid bill of PKR ${voucher.minimumOrder.toLocaleString('en-PK')} or more.`;
   }
-  if (voucher.dineInOnly && dineIn !== true) return 'Confirm that this is a dine-in order.';
+  if (voucher.orderModes?.length && !voucher.orderModes.includes(orderMode)) return 'Choose an eligible order type.';
+  if (voucher.dineInOnly && dineIn !== true && orderMode !== 'dine_in') return 'Confirm that this is a dine-in order.';
   const { date, day, time } = localTime(now);
   if (voucher.blackoutDates?.includes(date)) return 'This voucher cannot be redeemed on this date.';
   if ((voucher.weekdays?.length && !voucher.weekdays.includes(day)) ||
@@ -95,9 +118,21 @@ function canRedeemVoucher(voucher, active, { branchId, dineIn, billAmount }, now
 }
 
 function hasVoucherEligibility(reward, student) {
-  if (voucherAllocation(reward.voucher, student) === null) return false;
+  if (voucherAllocation(reward.voucher, student) === null || genderAllocation(reward.voucher, student?.gender) === null) return false;
   const campusTargeted = reward.voucher?.universityStock?.length || reward.audience?.universities?.length;
   return reward.voucher?.version !== 2 || !campusTargeted || student?.status === 'Verified';
+}
+
+function genderAllocation(voucher, gender) {
+  if (!voucher?.genderStock?.length) return undefined;
+  return voucher.genderStock.find(row => row.gender === gender) || null;
+}
+
+function weekRange(now = new Date()) {
+  const { date, day: weekday } = localTime(now);
+  const start = +new Date(date + 'T00:00:00Z') - ((weekday + 6) % 7) * 86400000;
+  const format = value => new Date(value).toISOString().slice(0, 10);
+  return { start: format(start), end: format(start + 7 * 86400000) };
 }
 
 function voucherClaimOpen(voucher, now = new Date()) {
@@ -111,4 +146,4 @@ function voucherExpiry(reward, now = Date.now()) {
   return new Date(Math.min(relative, reward.voucher?.hardEndsAt ? new Date(reward.voucher.hardEndsAt).getTime() : Infinity));
 }
 
-module.exports = { voucherClaimOpen, voucherExpiry, hasVoucherEligibility, validateVoucher, voucherAllocation, canRedeemVoucher, localTime };
+module.exports = { weekRange, genderAllocation, voucherClaimOpen, voucherExpiry, hasVoucherEligibility, validateVoucher, voucherAllocation, canRedeemVoucher, localTime };

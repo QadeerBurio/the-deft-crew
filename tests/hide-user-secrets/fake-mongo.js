@@ -246,10 +246,17 @@ function install(mongoose, ObjectId, opts = {}) {
   P.distinct = async function (field, filter) { const s = new Map(); for (const d of coll(this).filter((x) => matches(x, filter))) for (const v of valuesAt(d, field).flat()) s.set(String(norm(v)), v); return [...s.values()]; };
   P.insertOne = async function (doc) { const d = clone(doc); if (d._id == null) d._id = new ObjectId(); unique(this, d); coll(this).push(d); return { acknowledged: true, insertedId: d._id }; };
   P.insertMany = async function (docs) { const ids = {}; docs.forEach((doc, i) => { const d = clone(doc); if (d._id == null) d._id = new ObjectId(); unique(this, d); coll(this).push(d); ids[i] = d._id; }); return { acknowledged: true, insertedCount: docs.length, insertedIds: ids }; };
+  const optsInstallUnique = opts.unique;
   const upd = (self, filter, update, opts = {}, many) => {
     const hits = coll(self).filter((d) => matches(d, filter));
     const targets = many ? hits : hits.slice(0, 1);
-    for (const d of targets) applyUpdate(d, update, filter, false);
+    for (const d of targets) {
+      const candidate = clone(d);
+      applyUpdate(candidate, update, filter, false);
+      if (optsInstallUnique) checkUnique(mongoose, self.collectionName || self.name, coll(self).filter(row => row !== d), candidate);
+      Object.keys(d).forEach(key => delete d[key]);
+      Object.assign(d, candidate);
+    }
     let upserted = null;
     if (!targets.length && opts.upsert) {
       const d = {}; for (const [k, v] of Object.entries(filter || {})) if (!k.startsWith("$") && !isPlain(v)) setPath(d, k, clone(v));

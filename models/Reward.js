@@ -9,12 +9,14 @@ const audienceSchema = new mongoose.Schema({
 }, { _id: false });
 
 const benefitSchema = new mongoose.Schema({
-  kind: { type: String, enum: ['percent', 'amount', 'item'], required: true },
+  kind: { type: String, enum: ['percent', 'amount', 'item', 'bogo', 'combo', 'upgrade', 'entry', 'cashback', 'custom'], required: true },
   value: Number,
   minBillAmount: Number,
   maxDiscountAmount: Number,
   maxBillAmount: Number,
   item: String,
+  buyQty: Number,
+  getQty: Number,
 }, { _id: false });
 
 const announcementSchema = new mongoose.Schema({
@@ -32,9 +34,11 @@ const rewardSchema = new mongoose.Schema(
     brand: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     brands: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], default: undefined },
     voucher: { type: new mongoose.Schema({
-      version: Number, poolOnly: Boolean, claimStartsAt: Date, claimEndsAt: Date, hardEndsAt: Date, blackoutDates: [String], totalStock: Number, dailyCap: Number, minimumOrder: Number,
+      version: Number, poolOnly: Boolean, claimStartsAt: Date, claimEndsAt: Date, hardEndsAt: Date, blackoutDates: [String], totalStock: Number, dailyCap: Number, weeklyCap: Number,
+      genderStock: [{ _id: false, gender: String, stock: Number }],
+      branchStock: [{ _id: false, branch: mongoose.Schema.Types.ObjectId, stock: Number }], minimumOrder: Number,
       universityStock: [{ _id: false, university: mongoose.Schema.Types.ObjectId, stock: Number }],
-      branchIds: [mongoose.Schema.Types.ObjectId], weekdays: [Number], startTime: String, endTime: String, dineInOnly: Boolean,
+      eligibleItems: [String], excludedItems: [String], branchIds: [mongoose.Schema.Types.ObjectId], weekdays: [Number], startTime: String, endTime: String, dineInOnly: Boolean, regularDiscountPercent: Number, orderModes: [String],
     }, { _id: false }), default: undefined },
     brandTerms: {
       type: [new mongoose.Schema({

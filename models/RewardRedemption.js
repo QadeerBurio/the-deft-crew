@@ -12,14 +12,50 @@ const redemptionSchema = new mongoose.Schema(
 
     brandStockSlot: Number,
     voucherProfile: { university: mongoose.Schema.Types.ObjectId, gender: String, city: String, verified: Boolean },
+    voucherEligibility: [{ _id: false, metric: String, matched: Boolean, observed: mongoose.Schema.Types.Mixed }],
     voucherUniversity: mongoose.Schema.Types.ObjectId,
     universityStockSlot: Number,
     voucherClaimDay: String,
     dailyStockSlot: Number,
+    weeklyStockSlot: Number,
+    voucherClaimWeek: String,
+    voucherGender: String,
+    genderStockSlot: Number,
+    branchStockSlot: Number,
     voucherUserSlot: Number,
+    voucherOwner: mongoose.Schema.Types.ObjectId,
+    voucherConflictGroup: String,
+    voucherConflictOwner: mongoose.Schema.Types.ObjectId,
+    voucherGiftable: Boolean,
+    giftVersion: Number,
+    giftInvite: {
+      type: new mongoose.Schema({ tokenDigest: String, emailDigest: String, expiresAt: Date }, { _id: false }),
+      default: undefined, select: false,
+    },
+    giftedAt: Date,
     voucherCampaign: { type: mongoose.Schema.Types.ObjectId, ref: 'VoucherCampaign' },
     campaignUserSlot: Number,
     campaignIssueSlot: Number,
+    voucherIssueSource: String,
+    voucherReminderAt: Date,
+    voucherFirstShownAt: Date,
+    cashbackAwardedAt: Date,
+    voucherAutoIssued: Boolean,
+    voucherIssuedNotifiedAt: Date,
+    walletId: mongoose.Schema.Types.ObjectId,
+    walletUseKey: String,
+    walletLockUntil: Date,
+    wallet: {
+      type: new mongoose.Schema({
+        mode: { type: String, enum: ['pick_one', 'pass', 'repeat'] },
+        completionPoints: Number,
+        usage: { uses: Number, unlimited: Boolean, frequency: String, cooldownDays: Number },
+        entries: [{ _id: false, reward: mongoose.Schema.Types.ObjectId, brand: mongoose.Schema.Types.ObjectId,
+          brandName: String, title: String, description: String, benefit: mongoose.Schema.Types.Mixed,
+          rules: mongoose.Schema.Types.Mixed,
+        }],
+      }, { _id: false }), default: undefined,
+    },
     usedBranch: mongoose.Schema.Types.ObjectId,
     code: { type: String, required: true, unique: true, index: true },
     costPoints: { type: Number, required: true, min: 0 },
@@ -40,16 +76,16 @@ const redemptionSchema = new mongoose.Schema(
     cancelledAt: { type: Date, default: null },
 
     offerRedemptionId: { type: mongoose.Schema.Types.ObjectId, default: undefined },
-    bill: { billAmount: Number, discountAmount: Number, amountDue: Number },
+    bill: { billAmount: Number, discountAmount: Number, amountDue: Number, regularDiscountAmount: Number, voucherDiscountAmount: Number },
 
     snapshot: {
       title: String,
-      benefit: { kind: String, value: Number, item: String, minBillAmount: Number, maxDiscountAmount: Number, maxBillAmount: Number },
+      benefit: { kind: String, value: Number, item: String, buyQty: Number, getQty: Number, minBillAmount: Number, maxDiscountAmount: Number, maxBillAmount: Number },
       description: String,
       terms: String,
       voucher: {
         type: new mongoose.Schema({
-          version: Number, blackoutDates: [String], minimumOrder: Number, branchIds: [mongoose.Schema.Types.ObjectId], weekdays: [Number], startTime: String, endTime: String, dineInOnly: Boolean,
+          version: Number, blackoutDates: [String], minimumOrder: Number, branchStock: [{ _id: false, branch: mongoose.Schema.Types.ObjectId, stock: Number }], eligibleItems: [String], excludedItems: [String], branchIds: [mongoose.Schema.Types.ObjectId], weekdays: [Number], startTime: String, endTime: String, dineInOnly: Boolean, regularDiscountPercent: Number, orderModes: [String],
         }, { _id: false }), default: undefined,
       },
       kind: String,
@@ -86,6 +122,34 @@ redemptionSchema.index({ voucherCampaign: 1, user: 1, campaignUserSlot: 1 }, {
 });
 redemptionSchema.index({ voucherCampaign: 1, campaignIssueSlot: 1 }, {
   unique: true, partialFilterExpression: { campaignIssueSlot: { $exists: true } },
+});
+
+redemptionSchema.index({ walletId: 1, walletUseKey: 1 }, {
+  unique: true, partialFilterExpression: { walletUseKey: { $exists: true } },
+});
+
+redemptionSchema.index({ voucherCampaign: 1, voucherOwner: 1 }, {
+  unique: true, partialFilterExpression: { voucherOwner: { $exists: true } },
+});
+redemptionSchema.index({ 'giftInvite.tokenDigest': 1 }, {
+  unique: true, partialFilterExpression: { 'giftInvite.tokenDigest': { $exists: true } },
+});
+
+redemptionSchema.index({ user: 1, voucherConflictGroup: 1 }, {
+  unique: true, partialFilterExpression: { voucherConflictGroup: { $exists: true } },
+});
+redemptionSchema.index({ voucherConflictOwner: 1, voucherConflictGroup: 1 }, {
+  unique: true, partialFilterExpression: { voucherConflictGroup: { $exists: true } },
+});
+
+redemptionSchema.index({ reward: 1, voucherClaimWeek: 1, weeklyStockSlot: 1 }, {
+  unique: true, partialFilterExpression: { weeklyStockSlot: { $exists: true } },
+});
+redemptionSchema.index({ reward: 1, voucherGender: 1, genderStockSlot: 1 }, {
+  unique: true, partialFilterExpression: { genderStockSlot: { $exists: true } },
+});
+redemptionSchema.index({ reward: 1, usedBranch: 1, branchStockSlot: 1 }, {
+  unique: true, partialFilterExpression: { branchStockSlot: { $exists: true } },
 });
 
 module.exports = mongoose.model('RewardRedemption', redemptionSchema);

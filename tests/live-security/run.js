@@ -718,6 +718,368 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
     emailGroup.status === 201 && grouped.status === 201 && pending.status === 409 && allowedGroup.status === 201 &&
     wrongGroup.status === 409 && !emailGroup.json.emails, statuses([emailGroup, grouped, pending, allowedGroup, wrongGroup]));
 
+  const [walletA, walletB] = await Promise.all([makePoolVoucher(ids.A), makePoolVoucher(ids.B)]);
+  const walletPool = [walletA.json._id, walletB.json._id].map(reward => ({ reward, weight: 1 }));
+  const openWallet = scope => call("POST", `${rewardAdmin}/voucher-campaigns`, { tok: T.admin, body: {
+    title: "Wallet campaign", description: "", active: true, pool: walletPool, strategy: "fixed", scope, completionPoints: scope === "pass" ? 50 : 0,
+  } });
+  async function walletScan(id, student, brand) {
+    const token = await call("GET", `/api/engagement/rewards/redemptions/${id}/qr`, { tok: student });
+    return call("POST", "/api/engagement/brand/redemptions/lookup", { tok: brand, body: { qr: token.json.qr } });
+  }
+  const useWallet = (id, scan, brand) => call("POST", `/api/engagement/brand/redemptions/${id}/use`, {
+    tok: brand, body: { confirmation: scan.json.confirmation, billAmount: 4000 },
+  });
+  const pickCampaign = await openWallet("pick_one");
+  const pickClaim = await takePool(pickCampaign.json._id, T.S1);
+  const pickId = pickClaim.json?.redemption?._id;
+  const pickA = await walletScan(pickId, T.S1, T.A);
+  const pickB = await walletScan(pickId, T.S1, T.B);
+  const pickRace = await Promise.all([useWallet(pickId, pickA, T.A), useWallet(pickId, pickB, T.B)]);
+  const pickSaved = await call("GET", "/api/engagement/rewards/my-redemptions", { tok: T.S1 });
+  check("pick-one wallet offers both brands at scan but concurrent confirmations consume exactly one",
+    pickClaim.status === 201 && pickA.json.valid && pickB.json.valid &&
+    pickRace.filter(item => item.status === 200).length === 1 &&
+    pickSaved.json.find(item => same(item._id, pickId))?.wallet?.entries.some(row => row.state === "locked"),
+    statuses([pickClaim, pickA, pickB, ...pickRace]));
+  const passCampaign = await openWallet("pass");
+  const pass = await takePool(passCampaign.json._id, T.S3);
+  const passId = pass.json?.redemption?._id;
+  const passA = await walletScan(passId, T.S3, T.A);
+  const usedA = await useWallet(passId, passA, T.A);
+  const usedAgain = await useWallet(passId, passA, T.A);
+  const passB = await walletScan(passId, T.S3, T.B);
+  const usedB = await useWallet(passId, passB, T.B);
+  const passSaved = await call("GET", "/api/engagement/rewards/my-redemptions", { tok: T.S3 });
+  check("a pass keeps the same wallet QR for remaining brands and blocks reuse at a redeemed brand",
+    usedA.status === 200 && usedAgain.status === 400 && usedB.status === 200 &&
+    passSaved.json.find(item => same(item._id, passId))?.status === "used", statuses([pass, usedA, usedAgain, usedB]));
+
+  const completionCredit = rows("PointsLedger", item => item.reason === "voucher_pass_completed" && same(item.user, ids.S3));
+  check("completing a pass awards its configured Crew Points once", completionCredit.length === 1 && completionCredit[0].delta === 50);
+  const gateVoucher = await makePoolVoucher(ids.A);
+  const makeGated = distribution => call("POST", `${rewardAdmin}/voucher-campaigns`, { tok: T.admin, body: {
+    title: "Activation voucher", description: "", active: true, strategy: "fixed", distribution, unlockCode: "INDUS26",
+    pool: [{ reward: gateVoucher.json._id, weight: 1 }],
+  } });
+  const [promoGate, eventGate] = await Promise.all([makeGated("promo"), makeGated("event_qr")]);
+  const gatedClaim = (gate, tok, unlockCode) => call("POST", `/api/engagement/voucher-campaigns/${gate.json._id}/claim`, { tok, body: { unlockCode } });
+  const wrongPromo = await gatedClaim(promoGate, T.S2, "WRONG26");
+  const plainEvent = await gatedClaim(eventGate, T.S4, "INDUS26");
+  const promoClaim = await gatedClaim(promoGate, T.S2, "indus26");
+  const eventClaim = await gatedClaim(eventGate, T.S4, "tdc-voucher-event:INDUS26");
+  check("promo and event campaigns require the matching code format without exposing secrets",
+    promoGate.status === 201 && eventGate.status === 201 && !promoGate.json.unlockDigest && !eventGate.json.unlockDigest &&
+    wrongPromo.status === 409 && plainEvent.status === 409 && promoClaim.status === 201 && eventClaim.status === 201,
+    statuses([promoGate, eventGate, wrongPromo, plainEvent, promoClaim, eventClaim]));
+
+  const reviewerId = oid();
+  fake.seed(coll("User"), [user(reviewerId, "admin", "voucher-reviewer")]);
+  ids.voucherReviewer = reviewerId;
+  const reviewer = token("voucherReviewer", "admin");
+  const approvedVoucher = await makePoolVoucher(ids.A);
+  const controlled = await call("POST", `${rewardAdmin}/voucher-campaigns`, { tok: T.admin, body: {
+    title: "Approval and funding campaign", description: "", strategy: "fixed", active: true,
+    pool: [{ reward: approvedVoucher.json._id, weight: 1 }],
+    approval: { brandRequired: true, internalRequired: true },
+    funding: { payer: "split", brandPercent: 60, costPerRedemption: 250 },
+  } });
+  const controlledId = controlled.json._id;
+  const activate = () => call("PATCH", `${rewardAdmin}/voucher-campaigns/${controlledId}`, { tok: T.admin, body: { active: true } });
+  const review = (tok, action) => call("POST", `${rewardAdmin}/voucher-campaigns/${controlledId}/review`, { tok, body: { action } });
+  const brandApproval = tok => call("POST", `/api/engagement/brand/voucher-approvals/${controlledId}`, { tok });
+  const missingApprovals = await activate();
+  const submitted = await review(T.admin, "submit");
+  const selfApproved = await review(T.admin, "approve");
+  const unrelatedApprover = await brandApproval(T.B);
+  const internallyApproved = await review(reviewer, "approve");
+  const needsBrand = await activate();
+  const partnerApproved = await brandApproval(T.A);
+  const activeCampaign = await activate();
+  check("campaigns wait for a second admin and the participating brand before activation",
+    controlled.status === 201 && controlled.json.active === false && missingApprovals.status === 409 &&
+    submitted.status === 200 && selfApproved.status === 403 && unrelatedApprover.status === 404 &&
+    internallyApproved.status === 200 && needsBrand.status === 409 && partnerApproved.status === 200 && activeCampaign.status === 200,
+    statuses([controlled, missingApprovals, submitted, selfApproved, unrelatedApprover, internallyApproved, needsBrand, partnerApproved, activeCampaign]));
+  const fundedClaim = await takePool(controlledId, T.S1);
+  if (fundedClaim.json?.redemption?._id) {
+    const fundedId = fundedClaim.json.redemption._id;
+    const fundedScan = await walletScan(fundedId, T.S1, T.A);
+    const redeemedFunding = await useWallet(fundedId, fundedScan, T.A);
+    const report = await call("GET", `${rewardAdmin}/voucher-campaigns/${controlledId}/report`, { tok: T.admin });
+    const brandReport = await call("GET", "/api/engagement/brand/voucher-report", { tok: T.A });
+    check("funding reports show the configured split and brand reports expose aggregate rows only",
+      redeemedFunding.status === 200 && report.status === 200 && report.json.funding?.brandShare === 150 &&
+      report.json.funding?.tdcShare === 100 && brandReport.status === 200 && brandReport.json.redeemed > 0 &&
+      !JSON.stringify(brandReport.json).includes("sana@test.local"), statuses([redeemedFunding, report, brandReport]));
+  } else check("approved funding campaign can be claimed", false, fundedClaim.text);
+
+  const rulesVoucher = await makePoolVoucher(ids.A);
+  fake.seed(coll("EngagementEvent"), [
+    { _id: oid(), user: ids.S3, name: "app_open", createdAt: new Date(Date.now() - 86400000), dayKey: "day-a" },
+    { _id: oid(), user: ids.S3, name: "app_open", createdAt: new Date(Date.now() - 2 * 86400000), dayKey: "day-b" },
+    { _id: oid(), user: ids.S4, name: "app_open", createdAt: new Date(Date.now() - 86400000), dayKey: "day-a" },
+    { _id: oid(), user: ids.S4, name: "app_open", createdAt: new Date(Date.now() - 2 * 86400000), dayKey: "day-b" },
+  ]);
+  const advanced = await call("POST", `${rewardAdmin}/voucher-campaigns`, { tok: T.admin, body: {
+    title: "Engaged students", description: "", strategy: "fixed", active: true,
+    pool: [{ reward: rulesVoucher.json._id, weight: 1 }],
+    eligibility: { match: "any", excludedStudents: [String(ids.S4)],
+      rules: [{ metric: "active_days", minimum: 2, days: 7 }, { metric: "badge", value: "rare_badge" }] },
+  } });
+  const excluded = await takePool(advanced.json._id, T.S4);
+  const qualifies = await takePool(advanced.json._id, T.S3);
+  const qualification = rows("RewardRedemption", item => same(item.voucherCampaign, advanced.json._id))[0]?.voucherEligibility;
+  check("advanced rules combine activity and badges, override eligibility for exclusions, and snapshot observations at claim",
+    advanced.status === 201 && excluded.status === 409 && qualifies.status === 201 &&
+    qualification?.some(row => row.metric === "active_days" && row.observed === 2 && row.matched) &&
+    qualification?.some(row => row.metric === "badge" && !row.matched), statuses([advanced, excluded, qualifies]));
+
+  const [autoVoucher, drawVoucher] = await Promise.all([makePoolVoucher(ids.A), makePoolVoucher(ids.B)]);
+  const autoCampaign = await call("POST", `${rewardAdmin}/voucher-campaigns`, { tok: T.admin, body: {
+    title: "Automatic welcome voucher", description: "", active: true, distribution: "auto", trigger: { kind: "live" },
+    strategy: "fixed", pool: [{ reward: autoVoucher.json._id, weight: 1 }], audience: { students: [String(ids.S4)] },
+  } });
+  const { issueBatch, runDraw, maintainWallet } = reqS("./services/engagement/voucherAutomation");
+  const automaticDirect = await takePool(autoCampaign.json._id, T.S4);
+  await issueBatch();
+  const automatic = rows("RewardRedemption", item => same(item.voucherCampaign, autoCampaign.json._id))[0];
+  await maintainWallet();
+  await maintainWallet();
+  const autoNotes = rows("Notification", item => same(item.recipient, ids.S4) && same(item.metadata?.params?.usedRedemptionId, automatic?._id));
+  check("automatic issue runs through the wallet claim path and sends one inbox notification",
+    autoCampaign.status === 201 && automaticDirect.status === 409 && same(automatic?.user, ids.S4) &&
+    automatic?.voucherIssueSource === "live" && autoNotes.length === 1, statuses([autoCampaign, automaticDirect]));
+
+  const drawBase = Date.now();
+  const drawCampaign = await call("POST", `${rewardAdmin}/voucher-campaigns`, { tok: T.admin, body: {
+    title: "Activation draw", description: "", active: true, distribution: "draw", strategy: "fixed",
+    endsAt: new Date(drawBase + 20000), drawAt: new Date(drawBase + 20000), issueLimit: 1,
+    pool: [{ reward: drawVoucher.json._id, weight: 1 }],
+  } });
+  const drawId = drawCampaign.json._id;
+  const enter = tok => call("POST", `/api/engagement/voucher-campaigns/${drawId}/claim`, { tok, body: { enterDraw: true } });
+  const [entryA, entryB] = await Promise.all([enter(T.S2), enter(T.S3)]);
+  const againEntry = await enter(T.S2);
+  const nextDraw = await runDraw(new Date(drawBase));
+  await reqS("./models/VoucherCampaign").updateOne({ _id: drawId }, { $set: { drawAt: new Date(drawBase - 1000), endsAt: new Date(drawBase - 1000) } });
+  await runDraw();
+  await runDraw();
+  const drawn = rows("RewardRedemption", item => same(item.voucherCampaign, drawId));
+  check("draw entries are idempotent and scheduled selection issues at most the configured winners",
+    drawCampaign.status === 201 && entryA.status === 201 && entryB.status === 201 && againEntry.status === 201 && nextDraw === false &&
+    drawn.length === 1 && drawn[0].voucherIssueSource === "draw", statuses([drawCampaign, entryA, entryB, againEntry]));
+
+  if (automatic) {
+    await reqS("./models/RewardRedemption").updateOne({ _id: automatic._id }, { $set: { expiresAt: new Date(Date.now() + 86400000) } });
+    await maintainWallet();
+    await maintainWallet();
+    const reminders = rows("Notification", note => note.metadata?.event === "voucher_expiring" && same(note.metadata?.params?.usedRedemptionId, automatic._id));
+    await maintainWallet(new Date(Date.now() + 2 * 86400000));
+    const state = rows("RewardRedemption", item => same(item._id, automatic._id))[0];
+    check("expiry job reminds once and returns an unused stock reservation", reminders.length === 1 && state?.status === "expired" && state.brandStockSlot == null);
+  }
+
+  const weeklyVoucher = await makePoolVoucher(ids.A);
+  const weekly = await call("POST", `${rewardAdmin}/voucher-campaigns`, { tok: T.admin, body: {
+    title: "Weekly coffee", description: "", active: true, strategy: "fixed",
+    pool: [{ reward: weeklyVoucher.json._id, weight: 1 }], usage: { uses: 2, frequency: "week", cooldownDays: 0 },
+  } });
+  const weeklyClaim = await takePool(weekly.json._id, T.S4);
+  const weeklyId = weeklyClaim.json?.redemption?._id;
+  if (weeklyId) {
+    const weeklyScan = await walletScan(weeklyId, T.S4, T.A);
+    const firstCoffee = await useWallet(weeklyId, weeklyScan, T.A);
+    const sameWeek = await useWallet(weeklyId, weeklyScan, T.A);
+    await reqS("./models/RewardRedemption").updateOne({ walletId: weeklyId }, {
+      $set: { walletUseKey: "period:2000-01-03", usedAt: new Date(Date.now() - 8 * 86400000) },
+    });
+    const nextScan = await walletScan(weeklyId, T.S4, T.A);
+    const secondCoffee = await useWallet(weeklyId, nextScan, T.A);
+    const coffeeWallet = await call("GET", "/api/engagement/rewards/my-redemptions", { tok: T.S4 });
+    check("repeat voucher blocks a second use in the same PKT week and completes after its last use",
+      firstCoffee.status === 200 && sameWeek.status === 400 && secondCoffee.status === 200 &&
+      coffeeWallet.json.find(item => same(item._id, weeklyId))?.wallet?.usesLeft === 0,
+      statuses([weekly, weeklyClaim, firstCoffee, sameWeek, secondCoffee]));
+  } else check("weekly voucher can be claimed", false, weeklyClaim.text);
+
+  const giftVoucher = await makePoolVoucher(ids.A);
+  const giftCampaign = await call("POST", `${rewardAdmin}/voucher-campaigns`, { tok: T.admin, body: {
+    title: "Giftable coffee", description: "", active: true, strategy: "fixed", giftable: true,
+    pool: [{ reward: giftVoucher.json._id, weight: 1 }],
+  } });
+  const senderClaim = await takePool(giftCampaign.json._id, T.S2);
+  const giftId = senderClaim.json?.redemption?._id;
+  if (giftId) {
+    const oldScan = await walletScan(giftId, T.S2, T.A);
+    await reqS("./models/User").updateOne({ _id: ids.S3 }, { $set: { emailVerified: false } });
+    const gift = await call("POST", `/api/engagement/rewards/redemptions/${giftId}/gift`, {
+      tok: T.S2, body: { email: "umar@test.local" },
+    });
+    const acceptGift = tok => call("POST", "/api/engagement/rewards/gifts/accept", { tok, body: { token: gift.json.token } });
+    const unsigned = await acceptGift(T.S3);
+    await reqS("./models/User").updateOne({ _id: ids.S3 }, { $set: { emailVerified: true } });
+    const accepted = await acceptGift(T.S3);
+    const replayGift = await acceptGift(T.S3);
+    const stale = await useWallet(giftId, oldScan, T.A);
+    const oldQr = await call("GET", `/api/engagement/rewards/redemptions/${giftId}/qr`, { tok: T.S2 });
+    const newScan = await walletScan(giftId, T.S3, T.A);
+    const usedGift = await useWallet(giftId, newScan, T.A);
+    check("gifting requires the invited verified account, transfers once, and revokes the previous owner's QR confirmation",
+      gift.status === 201 && unsigned.status === 409 && accepted.status === 200 && replayGift.status === 409 &&
+      stale.status === 403 && oldQr.status === 404 && newScan.json.valid && usedGift.status === 200,
+      statuses([gift, unsigned, accepted, replayGift, stale, oldQr, newScan, usedGift]));
+  } else check("giftable campaign can be claimed", false, senderClaim.text);
+
+  const { calculate: calculateVoucherOffer } = reqS("./services/engagement/voucherOffer");
+  const bogoOffer = { kind: "bogo", item: "Coffee", buyQty: 2, getQty: 1, maxDiscountAmount: 500 };
+  const bogo = calculateVoucherOffer(bogoOffer, { version: 2, eligibleItems: ["Coffee"] },
+    { billAmount: 2600, eligibleSubtotal: 1800, itemsConfirmed: true, itemQuantity: 3, freeItemsTotal: 600 });
+  const combo = calculateVoucherOffer({ kind: "combo", item: "Lunch", value: 900, maxDiscountAmount: 1000 }, { version: 2 },
+    { billAmount: 2100, eligibleSubtotal: 1600, itemsConfirmed: true });
+  let rejectedBasket = false;
+  try { calculateVoucherOffer(bogoOffer, { version: 2 }, { billAmount: 2600, eligibleSubtotal: 1800, itemQuantity: 2, itemsConfirmed: true, freeItemsTotal: 600 }); } catch { rejectedBasket = true; }
+  check("voucher calculator applies basket scope, BOGO quantities and caps, and combo pricing",
+    bogo.discountAmount === 500 && bogo.amountDue === 2100 && combo.discountAmount === 700 && rejectedBasket);
+  const cashbackVoucher = await call("POST", `${rewardAdmin}/rewards`, { tok: T.admin, body: {
+    title: "Counter cashback", active: true, brands: [String(ids.A)], claimMode: "free", costPoints: 0,
+    benefit: { kind: "cashback", value: 75 }, voucher: { version: 2, totalStock: 2 },
+  } });
+  const cashbackClaim = await call("POST", `/api/engagement/rewards/${cashbackVoucher.json._id}/redeem`, { tok: T.S2 });
+  const cashbackId = cashbackClaim.json?.redemption?._id;
+  if (cashbackId) {
+    const scan = await walletScan(cashbackId, T.S2, T.A);
+    const redeemed = await useWallet(cashbackId, scan, T.A);
+    const triedAgain = await useWallet(cashbackId, scan, T.A);
+    const credits = rows("PointsLedger", row => row.idemKey === `voucher-cashback:${cashbackId}`);
+    check("QR cashback awards the configured points exactly once on redemption",
+      redeemed.status === 200 && triedAgain.status === 400 && credits.length === 1 && credits[0].delta === 75,
+      statuses([cashbackVoucher, cashbackClaim, redeemed, triedAgain]));
+  } else check("cashback voucher can be claimed", false, cashbackClaim.text);
+
+  const [lowerVoucher, higherVoucher] = await Promise.all([makePoolVoucher(ids.A), makePoolVoucher(ids.B)]);
+  const exclusive = (reward, priority) => call("POST", `${rewardAdmin}/voucher-campaigns`, { tok: T.admin, body: {
+    title: "Campus welcome choice", description: "", active: true, strategy: "fixed", exclusiveGroup: "campus-welcome", priority,
+    pool: [{ reward, weight: 1 }],
+  } });
+  const lowCampaign = await exclusive(lowerVoucher.json._id, 1);
+  const highCampaign = await exclusive(higherVoucher.json._id, 2);
+  const lowerBlocked = await takePool(lowCampaign.json._id, T.S3);
+  const higherClaimed = await takePool(highCampaign.json._id, T.S3);
+  await call("PATCH", `${rewardAdmin}/voucher-campaigns/${highCampaign.json._id}`, { tok: T.admin, body: { active: false } });
+  const lowerStillBlocked = await takePool(lowCampaign.json._id, T.S3);
+  check("higher eligible campaigns take priority and an exclusive group cannot be claimed again after a pause",
+    lowerBlocked.status === 409 && higherClaimed.status === 201 && lowerStillBlocked.status === 409,
+    statuses([lowCampaign, highCampaign, lowerBlocked, higherClaimed, lowerStillBlocked]));
+  check("order type restrictions allow eligible takeaway orders and reject other order types",
+    canRedeemVoucher({ orderModes: ["takeaway"] }, true, { orderMode: "takeaway" }) === null &&
+    !!canRedeemVoucher({ orderModes: ["takeaway"] }, true, { orderMode: "delivery" }));
+
+  const secondBranch = oid();
+  fake.seed("branches", [{ _id: secondBranch, brand: ids.A, name: "Second counter" }]);
+  await reqS("./models/User").updateOne({ _id: ids.S3 }, { $set: { gender: "Female" } });
+  const quotaVoucher = async settings => call("POST", `${rewardAdmin}/rewards`, { tok: T.admin, body: {
+    ...voucherPayload, voucher: { version: 2, totalStock: 2, ...settings },
+  } });
+  const takeQuota = (result, tok) => call("POST", `/api/engagement/rewards/${result.json._id}/redeem`, { tok });
+  const genderQuota = await quotaVoucher({ genderStock: [{ gender: "Female", stock: 1 }, { gender: "Male", stock: 1 }] });
+  const women = await Promise.all([takeQuota(genderQuota, T.S1), takeQuota(genderQuota, T.S3)]);
+  const maleClaim = await takeQuota(genderQuota, T.S2);
+  const weeklyQuota = await quotaVoucher({ weeklyCap: 1 });
+  const weekClaims = await Promise.all([takeQuota(weeklyQuota, T.S1), takeQuota(weeklyQuota, T.S2)]);
+  check("gender split and PKT weekly cap hold under concurrent claims",
+    women.filter(row => row.status === 201).length === 1 && maleClaim.status === 201 &&
+    weekClaims.filter(row => row.status === 201).length === 1, statuses([...women, maleClaim, ...weekClaims]));
+  const branchQuota = await quotaVoucher({ branchIds: [String(branch), String(secondBranch)],
+    branchStock: [{ branch: String(branch), stock: 1 }, { branch: String(secondBranch), stock: 1 }] });
+  const branchClaims = await Promise.all([takeQuota(branchQuota, T.S1), takeQuota(branchQuota, T.S2)]);
+  const confirmations = await Promise.all(branchClaims.map((row, index) =>
+    walletScan(row.json.redemption?._id, index ? T.S2 : T.S1, T.A)));
+  const useAt = (index, branchId) => call("POST", `/api/engagement/brand/redemptions/${branchClaims[index].json.redemption?._id}/use`, {
+    tok: T.A, body: { billAmount: 4000, confirmation: confirmations[index].json.confirmation, branchId: String(branchId) },
+  });
+  const branchRace = await Promise.all([useAt(0, branch), useAt(1, branch)]);
+  const retryAtOtherBranch = await useAt(branchRace[0].status === 200 ? 1 : 0, secondBranch);
+  check("branch stock is consumed at confirmation and a sold-out branch leaves the code usable at another branch",
+    branchRace.filter(row => row.status === 200).length === 1 && retryAtOtherBranch.status === 200,
+    statuses([...branchRace, retryAtOtherBranch]));
+
+  const [tierVoucher, generalVoucher] = await Promise.all([makePoolVoucher(ids.A), makePoolVoucher(ids.B)]);
+  const tiered = await call("POST", `${rewardAdmin}/voucher-campaigns`, { tok: T.admin, body: {
+    title: "Tiered pool", description: "", active: true, strategy: "choose",
+    pool: [{ reward: tierVoucher.json._id, weight: 1, group: emailGroup.json._id },
+      { reward: generalVoucher.json._id, weight: 1 }],
+  } });
+  const deniedTier = await takePool(tiered.json._id, T.S2, tierVoucher.json._id);
+  const acceptedTier = await takePool(tiered.json._id, T.S1, tierVoucher.json._id);
+  const exclusionCampaign = await call("POST", `${rewardAdmin}/voucher-campaigns`, { tok: T.admin, body: {
+    title: "Group exclusion", description: "", active: true, strategy: "fixed",
+    excludedGroups: [emailGroup.json._id], pool: [{ reward: generalVoucher.json._id, weight: 1 }],
+  } });
+  const blockedMember = await takePool(exclusionCampaign.json._id, T.S1);
+  const eligibleNonmember = await takePool(exclusionCampaign.json._id, T.S2);
+  check("voucher pool tiers restrict individual options, and excluded groups override campaign eligibility",
+    deniedTier.status === 409 && acceptedTier.status === 201 &&
+    blockedMember.status === 409 && eligibleNonmember.status === 201,
+    statuses([deniedTier, acceptedTier, blockedMember, eligibleNonmember]));
+
+  const paidEventId = oid();
+  const nowForTicket = new Date();
+  const eventModels = reqS("./models/Event");
+  fake.seed(eventModels.Event.collection.name, [{ _id: paidEventId, status: "approved" }]);
+  fake.seed(eventModels.Registration.collection.name, [
+    { _id: oid(), eventId: paidEventId, userId: ids.S1, payment: { status: "verified", reviewedAt: nowForTicket }, tickets: [{ status: "valid" }] },
+    { _id: oid(), eventId: paidEventId, userId: ids.S2, payment: { status: "verified", reviewedAt: nowForTicket }, refund: { status: "refunded" }, tickets: [{ status: "valid" }] },
+    { _id: oid(), eventId: paidEventId, userId: ids.S3, payment: { status: "pending", reviewedAt: nowForTicket }, tickets: [{ status: "valid" }] },
+  ]);
+  const { validateTrigger, triggered } = reqS("./services/engagement/voucherTriggers");
+  const paidTrigger = { startsAt: new Date(+nowForTicket - 1000), trigger: validateTrigger({ kind: "event_ticket", value: String(paidEventId) }) };
+  const ticketEligibility = await Promise.all([ids.S1, ids.S2, ids.S3].map(_id => triggered(paidTrigger, { _id }, nowForTicket)));
+  check("event ticket trigger accepts verified paid tickets and rejects pending payments and refunds",
+    JSON.stringify(ticketEligibility) === "[true,false,false]", JSON.stringify(ticketEligibility));
+  const attribution = await call("GET", `${rewardAdmin}/voucher-campaigns/${controlledId}/report`, { tok: T.admin });
+  check("campaign reporting records first QR presentation and issuance source",
+    attribution.status === 200 && attribution.json.shown === 1 &&
+    attribution.json.issueSources?.some(row => row.label === "open" && row.count === 1), attribution.text);
+
+  const reportIssuedAt = Date.now() - 40 * 86400000;
+  const reportClaim = rows("RewardRedemption", row => same(row.voucherCampaign, controlledId))[0];
+  await reqS("./models/RewardRedemption").updateOne({ _id: reportClaim._id }, { $set: { createdAt: new Date(reportIssuedAt) } }, { timestamps: false, strict: false });
+  fake.seed(coll("EngagementEvent"), [
+    { _id: oid(), user: ids.S1, name: "app_open", createdAt: new Date(reportIssuedAt - 86400000) },
+    { _id: oid(), user: ids.S1, name: "app_open", createdAt: new Date(reportIssuedAt + 86400000) },
+  ]);
+  fake.seed(coll("UserBadge"), [{ _id: oid(), user: ids.S1, badgeId: "report-badge", earnedAt: new Date(reportIssuedAt + 86400000) }]);
+  const reportFrom = new Date(reportIssuedAt - 86400000).toISOString().slice(0, 10);
+  const followup = await call("GET", `${rewardAdmin}/voucher-campaigns/${controlledId}/report?from=${reportFrom}`, { tok: T.admin });
+  check("campaign comparisons use complete 30-day recipient windows and return aggregate activity",
+    followup.status === 200 && followup.json.context?.cohortSize === 1 &&
+    followup.json.context?.before.appOpens === 1 && followup.json.context?.after.badgesEarned === 1,
+    JSON.stringify(followup.json.context));
+
+  const birthdayPath = "/api/engagement/rewards/birthday";
+  const setBirthday = birthday => call("PUT", birthdayPath, { tok: T.S1, body: { birthday } });
+  const badBirthday = await setBirthday("02-30");
+  const savedBirthday = await setBirthday("02-29");
+  const leapTrigger = { trigger: { kind: "birthday" } };
+  const localBirthday = await triggered(leapTrigger, { _id: ids.S1 }, new Date("2027-02-27T19:00:00Z"));
+  const dayBefore = await triggered(leapTrigger, { _id: ids.S1 }, new Date("2027-02-27T18:59:00Z"));
+  const otherBirthday = await call("GET", birthdayPath, { tok: T.S2 });
+  const removedBirthday = await setBirthday(null);
+  const optedOut = await triggered(leapTrigger, { _id: ids.S1 }, new Date("2027-02-27T19:00:00Z"));
+  check("birthday rewards use a private opt-in month/day, Pakistan time and removal",
+    badBirthday.status === 400 && savedBirthday.status === 200 && localBirthday && !dayBefore &&
+    otherBirthday.json.birthday === null && removedBirthday.status === 200 && !optedOut);
+
+  const stacked = calculateVoucherOffer({ kind: "percent", value: 20, maxDiscountAmount: 500 },
+    { version: 2, regularDiscountPercent: 10 }, { billAmount: 4000, applyRegularDiscount: true });
+  let rejectedStack = false;
+  try { calculateVoucherOffer({ kind: "amount", value: 50 }, { version: 2 }, { billAmount: 100, applyRegularDiscount: true }); }
+  catch { rejectedStack = true; }
+  check("counter stacking respects voucher cap, uses the configured rate and rejects unconfigured stacking",
+    stacked.discountAmount === 900 && stacked.regularDiscountAmount === 400 && stacked.voucherDiscountAmount === 500 &&
+    stacked.amountDue === 3100 && rejectedStack);
+
   // ---------- leak scan ----------
   const leaky = responses.filter((x) => x.leaks.length);
   check(`leak scan: ${responses.length} responses, none expose hidden user fields`, leaky.length === 0, leaky.map((x) => `${x.url} ${x.leaks.join(",")}`).join(" | "));

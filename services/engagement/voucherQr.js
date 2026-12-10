@@ -7,8 +7,8 @@ function key() {
   return createHmac('sha256', process.env.JWT_SECRET).update('tdc:voucher-qr:v2').digest();
 }
 
-function sign(claimId, audience, brand) {
-  return PREFIX + jwt.sign(brand ? { brand } : {}, key(), {
+function sign(claimId, audience, brand, version = 0) {
+  return PREFIX + jwt.sign({ ...(brand ? { brand } : {}), version }, key(), {
     subject: String(claimId), audience, algorithm: 'HS256', expiresIn: audience === 'voucher-scan' ? 90 : 180,
   });
 }
