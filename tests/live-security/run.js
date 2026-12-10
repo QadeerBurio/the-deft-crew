@@ -589,6 +589,45 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
       reused.status === 201 && applied.json.redemption?.bill?.discountAmount === 350, statuses([reused, applied]));
   }
 
+  const branch = oid();
+  fake.seed("branches", [{ _id: branch, brand: ids.A, name: "Main counter" }]);
+  await reqS("./models/User").updateMany({ _id: { $in: [ids.S1, ids.S3] } }, { $set: { university: approvedUni } });
+  const voucherPayload = { title: "Single-brand voucher", active: true, brands: [String(ids.A)], claimMode: "free", costPoints: 0,
+    benefit: { kind: "percent", value: 50, minBillAmount: 1000 }, validDays: 7,
+    voucher: { totalStock: 2, dailyCap: 1, universityStock: [{ university: String(approvedUni), stock: 2 }], branchIds: [String(branch)], dineInOnly: true } };
+  const voucher = await call("POST", `${rewardAdmin}/rewards`, { tok: T.admin, body: voucherPayload });
+  const voucherId = voucher.json?._id;
+  const voucherClaim = tok => call("POST", `/api/engagement/rewards/${voucherId}/redeem`, { tok });
+  const noAllocation = await voucherClaim(T.S2);
+  const winner = await voucherClaim(T.S1);
+  const daily = await voucherClaim(T.S3);
+  check("brand voucher uses the default cap and enforces university allocation and daily claims",
+    voucher.status === 201 && voucher.json.benefit.maxDiscountAmount === 1000 &&
+    noAllocation.status === 403 && winner.status === 201 && daily.json.code === "BRAND_STOCK_UNAVAILABLE",
+    statuses([voucher, noAllocation, winner, daily]));
+  if (winner.json.redemption) {
+    const { _id, code } = winner.json.redemption;
+    const voucherLookup = await call("POST", "/api/engagement/brand/redemptions/lookup", { tok: T.A, body: { code } });
+    const useVoucher = body => call("POST", `/api/engagement/brand/redemptions/${_id}/use`, { tok: T.A, body });
+    const bill = { billAmount: 4000, branchId: String(branch), dineIn: true };
+    const badBranch = await useVoucher({ ...bill, branchId: String(oid()) });
+    const takeout = await useVoucher({ ...bill, dineIn: false });
+    await call("PUT", `${rewardAdmin}/rewards/${voucherId}`, { tok: T.admin, body: { active: false } });
+    const paused = await useVoucher(bill);
+    await call("PUT", `${rewardAdmin}/rewards/${voucherId}`, { tok: T.admin, body: { active: true } });
+    const applied = await useVoucher(bill);
+    check("voucher verification checks branch, dine-in and live pause before applying its capped discount",
+      voucherLookup.json.redemption?.reward?.voucher?.branches?.[0]?.name === "Main counter" &&
+      badBranch.status === 400 && takeout.status === 400 && /paused/.test(paused.json.message) &&
+      applied.json.redemption?.bill?.discountAmount === 1000, statuses([voucherLookup, badBranch, takeout, paused, applied]));
+  }
+  const { canRedeemVoucher } = reqS("./services/engagement/brandVoucher");
+  const hours = { weekdays: [4], startTime: "12:00", endTime: "15:00" };
+  check("redemption days and hours use Pakistan time and exclude the closing minute",
+    canRedeemVoucher(hours, true, {}, new Date("2026-12-10T07:00:00Z")) === null &&
+    !!canRedeemVoucher(hours, true, {}, new Date("2026-12-10T10:00:00Z")) &&
+    !!canRedeemVoucher(hours, true, {}, new Date("2026-12-11T07:30:00Z")));
+
   // ---------- leak scan ----------
   const leaky = responses.filter((x) => x.leaks.length);
   check(`leak scan: ${responses.length} responses, none expose hidden user fields`, leaky.length === 0, leaky.map((x) => `${x.url} ${x.leaks.join(",")}`).join(" | "));

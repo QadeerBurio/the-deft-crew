@@ -966,11 +966,14 @@ router.get('/reward-students', async (req, res) => {
 
 router.get('/reward-audience', async (req, res) => {
   try {
-    const [universities, cities] = await Promise.all([
+    const brandId = req.query.brandId;
+    if (brandId && !isObjectIdOrHexString(brandId)) return res.status(400).json({ message: 'Choose a valid brand.' });
+    const [universities, cities, branches] = await Promise.all([
       University.find({ status: 'approved' }).select('_id name city').sort({ name: 1 }).lean(),
       User.distinct('city', { role: 'student' }),
+      brandId ? require('../models/Branch').find({ brand: brandId }).select('name').sort({ name: 1 }).lean() : [],
     ]);
-    res.json({ universities, cities: [...new Set(cities.map(rewardRules.cityKey).filter(Boolean))].sort() });
+    res.json({ universities, branches, cities: [...new Set(cities.map(rewardRules.cityKey).filter(Boolean))].sort() });
   } catch (err) {
     res.status(500).json({ message: 'Could not load reward audiences.' });
   }
@@ -985,8 +988,10 @@ router.post('/reward-audience/preview', async (req, res) => {
   }
 });
 
+const { validateVoucher } = require('../services/engagement/brandVoucher');
+
 async function validateReward(req, res, next) {
-  const fields = ['title', 'description', 'image', 'costPoints', 'stock', 'perUserLimit', 'validDays', 'kind', 'active', 'brand', 'brands', 'recipientStudent', 'audience', 'claimMode', 'benefit', 'redemptionMode', 'brandTerms'];
+  const fields = ['title', 'description', 'image', 'costPoints', 'stock', 'perUserLimit', 'validDays', 'kind', 'active', 'brand', 'brands', 'recipientStudent', 'audience', 'claimMode', 'benefit', 'redemptionMode', 'brandTerms', 'voucher'];
   req.body = Object.fromEntries(fields.filter(field => Object.hasOwn(req.body || {}, field)).map(field => [field, req.body[field]]));
   const body = req.body;
   if (req.method === 'POST' || Object.hasOwn(body, 'costPoints') || Object.hasOwn(body, 'claimMode')) {
@@ -1029,9 +1034,27 @@ async function validateReward(req, res, next) {
     if (Object.hasOwn(body, 'redemptionMode') && !['shared', 'per_brand'].includes(body.redemptionMode)) {
       return res.status(400).json({ message: 'Choose a reward redemption mode.' });
     }
-    const existing = req.params.id ? await Reward.findById(req.params.id).select('redemptionMode brands brandTerms').lean() : null;
+    const existing = req.params.id ? await Reward.findById(req.params.id).select('redemptionMode brands brandTerms voucher benefit validDays').lean() : null;
     if (existing && Object.hasOwn(body, 'redemptionMode') && body.redemptionMode !== (existing.redemptionMode || 'shared')) {
       return res.status(400).json({ message: 'The redemption mode is set when the reward is created.' });
+    }
+    if (existing && Object.hasOwn(body, 'voucher') && Boolean(body.voucher) !== Boolean(existing.voucher)) {
+      return res.status(400).json({ message: 'The voucher type is set when the reward is created.' });
+    }
+    if (body.voucher != null || existing?.voucher) {
+      const brands = body.brands ?? existing?.brands;
+      if (existing?.voucher && brands?.map(String).join() !== existing.brands?.map(String).join()) {
+        return res.status(400).json({ message: 'The brand cannot be changed on an existing voucher.' });
+      }
+      if ((body.redemptionMode || existing?.redemptionMode || 'shared') !== 'shared' || body.brandTerms?.length) {
+        return res.status(400).json({ message: 'Create one entry per brand voucher.' });
+      }
+      if (Object.hasOwn(body, 'voucher')) body.voucher = await validateVoucher(body.voucher, brands);
+      const benefit = Object.hasOwn(body, 'benefit') ? body.benefit : existing?.benefit;
+      if (!benefit) throw new TypeError('Choose a voucher benefit.');
+      body.benefit = benefit.kind === 'percent' ? { ...benefit, maxDiscountAmount: benefit.maxDiscountAmount ?? 1000 } : benefit;
+      body.stock = null;
+      if (!(body.validDays ?? existing?.validDays)) body.validDays = 7;
     }
     if (Object.hasOwn(body, 'brandTerms') || (Object.hasOwn(body, 'brands') && existing?.brandTerms?.length)) {
       body.brandTerms = rewardRules.validateBrandTerms(Object.hasOwn(body, 'brandTerms') ? body.brandTerms : existing.brandTerms, body.brands ?? existing?.brands ?? []);
@@ -1065,8 +1088,9 @@ router.get('/rewards', async (req, res) => {
           RewardRedemption.countDocuments({ reward: r._id, status: 'used' }),
           RewardRedemption.countDocuments({ reward: r._id, status: 'expired' }),
         ]);
-        const stockLeft =
-          typeof r.stock === 'number' ? r.stock : null;
+        const stockLeft = r.voucher
+          ? await require('../services/engagement/rewardStock').brandStockLeft(r._id, r.brands[0]?._id || r.brands[0], r.voucher.totalStock)
+          : r.stock ?? null;
         return { ...r, redeemedCount: redeemed, stats: { redeemed, active, used, expired, stockLeft } };
       })
     );
@@ -1151,7 +1175,7 @@ router.post('/redemptions/:id/cancel', async (req, res) => {
     }
 
     const cancelled = await RewardRedemption.updateOne({ _id: redemption._id, status: 'active' }, {
-      $set: { status: 'cancelled', cancelledAt: new Date() }, $unset: { brandStockSlot: '' },
+      $set: { status: 'cancelled', cancelledAt: new Date() }, $unset: { brandStockSlot: '', universityStockSlot: '' },
     });
     if (!cancelled.modifiedCount) return res.status(409).json({ message: 'This code is no longer active.' });
 

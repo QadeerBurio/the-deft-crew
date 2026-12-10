@@ -10,6 +10,7 @@ const moneyKinds = ['percent', 'amount'];
 function eligibleRewardFilter(brandId, studentId) {
   return {
     user: studentId, status: 'active', expiresAt: { $gt: new Date() },
+    'snapshot.voucher': { $exists: false },
     'snapshot.benefit.kind': { $in: moneyKinds },
     ...acceptedAtBrand(brandId),
   };

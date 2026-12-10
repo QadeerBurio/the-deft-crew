@@ -6,6 +6,7 @@ const auth = require('../middleware/auth.middleware');
 const Reward = require('../models/Reward');
 const RewardRedemption = require('../models/RewardRedemption');
 const User = require('../models/User');
+const { voucherAllocation, localTime } = require('../services/engagement/brandVoucher');
 const { createRewardCode } = require('../services/engagement/rewardStock');
 const rewardRules = require('../services/engagement/rewardRules');
 const PointsLedger = require('../models/PointsLedger');
@@ -28,7 +29,7 @@ router.get('/', async (req, res) => {
       .sort({ costPoints: 1 })
       .lean();
 
-    res.json(rewards.filter(reward => rewardRules.validCost(reward) && rewardRules.eligible(reward, student))
+    res.json(rewards.filter(reward => rewardRules.validCost(reward) && rewardRules.eligible(reward, student) && voucherAllocation(reward.voucher, student) !== null)
       .map(({ recipientStudent, audience, announcement, ...reward }) => ({
       ...reward, personal: rewardRules.audienceOf({ recipientStudent, audience }).students.length === 1, stockLeft: reward.stock ?? null,
     })));
@@ -97,6 +98,8 @@ router.post('/:id/redeem', async (req, res) => {
     }
 
     const scope = rewardRules.claimScope(reward, req.body?.brandId);
+    const allocation = voucherAllocation(reward.voucher, student);
+    if (allocation === null) return res.status(403).json({ message: 'No vouchers are allocated to your university.' });
     if (!scope) return res.status(400).json({ message: 'Choose an eligible brand to claim this reward.', code: 'REWARD_BRAND_REQUIRED' });
 
     let profile = await EngagementProfile.findOne({ user: userId }).lean();
@@ -159,6 +162,7 @@ router.post('/:id/redeem', async (req, res) => {
         user: userId,
         reward: reward._id,
         rewardBrand: scope.brand,
+        ...(reward.voucher ? { voucherUniversity: student.university || undefined, voucherClaimDay: localTime().date } : {}),
         code,
         costPoints: reward.costPoints,
         expiresAt,
@@ -172,8 +176,12 @@ router.post('/:id/redeem', async (req, res) => {
           brands: scope.brands,
           benefit: scope.benefit || undefined,
           terms: scope.terms,
+          voucher: reward.voucher ? {
+            minimumOrder: reward.voucher.minimumOrder, branchIds: reward.voucher.branchIds, weekdays: reward.voucher.weekdays,
+            startTime: reward.voucher.startTime, endTime: reward.voucher.endTime, dineInOnly: reward.voucher.dineInOnly,
+          } : undefined,
         },
-      }, scope.stock);
+      }, scope.stock, { universityStock: allocation?.stock, dailyCap: reward.voucher?.dailyCap });
     } catch (e) {
       if (reward.costPoints > 0) await refund(userId, reward.costPoints, 'reward_redeem_failed', 'reward', String(reward._id));
       await release();

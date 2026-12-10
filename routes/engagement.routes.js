@@ -7,6 +7,7 @@ const UserBadge = require('../models/UserBadge');
 const Reward = require('../models/Reward');
 const RewardRedemption = require('../models/RewardRedemption');
 const Notification = require('../models/Notification');
+const { voucherAllocation, localTime, canRedeemVoucher } = require('../services/engagement/brandVoucher');
 const { createRewardCode, brandStockLeft } = require('../services/engagement/rewardStock');
 const rewardRules = require('../services/engagement/rewardRules');
 const PointsLedger = require('../models/PointsLedger');
@@ -84,7 +85,7 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, async (req, res) =>
       .populate('user', 'name email rollNo profileImage university')
       .populate({
         path: 'reward',
-        select: 'title description costPoints kind brand brands validDays',
+        select: 'title description costPoints kind brand brands validDays active',
         populate: { path: 'brand', select: 'name brandName logo' },
       })
       .lean();
@@ -102,8 +103,12 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, async (req, res) =>
       });
     }
 
+    const voucher = redemption.snapshot?.voucher;
+    const voucherBranches = voucher?.branchIds?.length ? await require('../models/Branch')
+      .find({ _id: { $in: voucher.branchIds }, brand: req.userId }).select('name').lean() : [];
     const expired = new Date(redemption.expiresAt) < new Date();
-    const usable = redemption.status === 'active' && !expired;
+    const paused = voucher && !redemption.reward?.active;
+    const usable = redemption.status === 'active' && !expired && !paused;
 
     // Figure out the brand display name
     const issuedBrands = rewardRules.brandIdsForRedemption(redemption);
@@ -114,7 +119,7 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, async (req, res) =>
 
     res.json({
       valid: usable,
-      reason: !usable ? (expired ? 'expired' : redemption.status) : null,
+      reason: !usable ? (expired ? 'expired' : paused ? 'voucher paused' : redemption.status) : null,
       redemption: {
         _id: redemption._id,
         code: redemption.code,
@@ -134,9 +139,10 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, async (req, res) =>
         reward: {
           title: redemption.reward?.title || redemption.snapshot?.title,
           description:
-            redemption.reward?.description || redemption.snapshot?.description,
+            redemption.snapshot?.description || redemption.reward?.description,
           kind: redemption.snapshot?.kind || redemption.reward?.kind,
           terms: redemption.snapshot?.terms,
+          voucher: voucher ? { ...voucher, branches: voucherBranches } : undefined,
           benefit: redemption.snapshot?.benefit?.kind ? redemption.snapshot.benefit : null,
           brand: issuedBrands.length ? issuedBrands.map(id => brandNames.get(String(id)) || 'Brand').join(', ') : null,
         },
@@ -156,7 +162,7 @@ router.post('/brand/redemptions/:id/use', auth, requireBrand, async (req, res) =
   try {
     const redemption = await RewardRedemption.findById(req.params.id).populate(
       'reward',
-      'brand brands title kind'
+      'brand brands title kind active'
     ).lean();
 
     if (!redemption) {
@@ -177,10 +183,17 @@ router.post('/brand/redemptions/:id/use', auth, requireBrand, async (req, res) =
     }
 
     if (new Date(redemption.expiresAt) < new Date()) {
-      await RewardRedemption.updateOne({ _id: redemption._id, status: 'active' }, { $set: { status: 'expired' }, $unset: { brandStockSlot: '' } });
+      await RewardRedemption.updateOne({ _id: redemption._id, status: 'active' }, { $set: { status: 'expired' }, $unset: { brandStockSlot: '', universityStockSlot: '' } });
       return res
         .status(400)
         .json({ message: 'code expired', status: 'expired' });
+    }
+
+    const voucher = redemption.snapshot?.voucher;
+    const voucherError = canRedeemVoucher(voucher, redemption.reward?.active, req.body || {});
+    if (voucherError) return res.status(400).json({ message: voucherError });
+    if (voucher?.branchIds?.length && !await require('../models/Branch').exists({ _id: req.body.branchId, brand: req.userId })) {
+      return res.status(400).json({ message: 'This branch is no longer available.' });
     }
 
     let bill;
@@ -198,7 +211,7 @@ router.post('/brand/redemptions/:id/use', auth, requireBrand, async (req, res) =
     // one conditional update: only one of two simultaneous "use" taps succeeds
     const used = await RewardRedemption.findOneAndUpdate(
       { _id: redemption._id, status: 'active', expiresAt: { $gt: new Date() } },
-      { $set: { status: 'used', usedAt: new Date(), usedBy: req.userId, ...(bill ? { bill } : {}) } }, // usedBy: audit trail
+      { $set: { status: 'used', usedAt: new Date(), usedBy: req.userId, ...(voucher?.branchIds?.length ? { usedBranch: req.body.branchId } : {}), ...(bill ? { bill } : {}) } }, // usedBy: audit trail
       { returnDocument: 'after' }
     );
     if (!used) {
@@ -262,7 +275,7 @@ router.post('/brand/redemptions/auto-expire', auth, requireBrand, async (req, re
         status: 'active',
         expiresAt: { $lt: new Date() },
       },
-      { $set: { status: 'expired' }, $unset: { brandStockSlot: '' } }
+      { $set: { status: 'expired' }, $unset: { brandStockSlot: '', universityStockSlot: '' } }
     );
     res.json({ ok: true, expired: result.modifiedCount });
   } catch (err) {
@@ -854,8 +867,25 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
 
     // compute stockLeft + userRedemptionCount in parallel
     const withMeta = await Promise.all(
-      rewards.filter(r => rewardRules.validCost(r) && rewardRules.eligible(r, student)).map(async (r) => {
-        const stockLeft = r.stock ?? null;
+      rewards.filter(r => rewardRules.validCost(r) && rewardRules.eligible(r, student) && voucherAllocation(r.voucher, student) !== null).map(async (r) => {
+        const voucherBrand = r.brands?.[0]?._id || r.brands?.[0];
+        const voucher = r.voucher;
+        const allocation = voucherAllocation(voucher, student);
+        let stockLeft = r.stock ?? null;
+        let voucherDetails;
+        if (voucher) {
+          const [total, allocated, daily, branches] = await Promise.all([
+            brandStockLeft(r._id, voucherBrand, voucher.totalStock),
+            allocation ? RewardRedemption.countDocuments({ reward: r._id, voucherUniversity: allocation.university,
+              $or: [{ status: 'used' }, { status: 'active', expiresAt: { $gt: new Date() } }],
+            }) : 0,
+            voucher.dailyCap != null ? RewardRedemption.countDocuments({ reward: r._id, voucherClaimDay: localTime().date }) : 0,
+            voucher.branchIds?.length ? require('../models/Branch').find({ _id: { $in: voucher.branchIds } }).select('name').lean() : [],
+          ]);
+          stockLeft = Math.max(0, Math.min(total, allocation ? allocation.stock - allocated : Infinity,
+            voucher.dailyCap != null ? voucher.dailyCap - daily : Infinity));
+          voucherDetails = { branches, branchIds: voucher.branchIds, minimumOrder: voucher.minimumOrder, weekdays: voucher.weekdays, startTime: voucher.startTime, endTime: voucher.endTime, dineInOnly: voucher.dineInOnly };
+        }
         const perUserLimit = r.perUserLimit ?? 1;
 
         const perBrand = r.redemptionMode === 'per_brand';
@@ -892,6 +922,7 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
           image: r.image,
           costPoints: r.costPoints,
           benefit: r.benefit || null,
+          voucher: voucherDetails,
           claimMode: r.claimMode || 'points',
           kind: r.kind,
           validDays: r.validDays,
@@ -954,6 +985,8 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
     }
 
     const scope = rewardRules.claimScope(reward, req.body?.brandId);
+    const allocation = voucherAllocation(reward.voucher, student);
+    if (allocation === null) return res.status(403).json({ message: 'No vouchers are allocated to your university.' });
     if (!scope) return res.status(400).json({ message: 'Choose an eligible brand to claim this reward.', code: 'REWARD_BRAND_REQUIRED' });
 
     // 2. load profile & check balance
@@ -1016,6 +1049,7 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
         user: userId,
         reward: reward._id,
         rewardBrand: scope.brand,
+        ...(reward.voucher ? { voucherUniversity: student.university || undefined, voucherClaimDay: localTime().date } : {}),
         code,
         costPoints: reward.costPoints,
         expiresAt,
@@ -1029,8 +1063,12 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
           brands: scope.brands,
           benefit: scope.benefit || undefined,
           terms: scope.terms,
+          voucher: reward.voucher ? {
+            minimumOrder: reward.voucher.minimumOrder, branchIds: reward.voucher.branchIds, weekdays: reward.voucher.weekdays,
+            startTime: reward.voucher.startTime, endTime: reward.voucher.endTime, dineInOnly: reward.voucher.dineInOnly,
+          } : undefined,
         },
-      }, scope.stock);
+      }, scope.stock, { universityStock: allocation?.stock, dailyCap: reward.voucher?.dailyCap });
 
       // 6. deduct points (spend wrapper) — idempotent per redemption
       const { spend } = require('../services/engagement/points');

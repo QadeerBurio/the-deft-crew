@@ -70,7 +70,7 @@ function claimScope(reward, brandId) {
   const perBrand = reward.redemptionMode === 'per_brand';
   const needsBrand = perBrand || !!reward.brandTerms?.length;
   if (!needsBrand) {
-    return { brands, brand: reward.brand || null, benefit: reward.benefit, limit: reward.perUserLimit ?? 1, filter: { status: { $in: ['active', 'used'] } }, keySuffix: '' };
+    return { brands, brand: reward.voucher ? brands[0] : reward.brand || null, stock: reward.voucher?.totalStock, benefit: reward.benefit, limit: reward.perUserLimit ?? 1, filter: { status: { $in: ['active', 'used'] } }, keySuffix: '' };
   }
   const brand = isObjectIdOrHexString(brandId) && brands.find(id => String(id) === String(brandId).toLowerCase());
   if (!brand) return null;

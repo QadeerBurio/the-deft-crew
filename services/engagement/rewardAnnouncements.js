@@ -64,7 +64,13 @@ async function processBatch() {
     return true;
   }
 
-  const students = await User.find(audienceQuery(job, job.afterStudent)).select('_id').sort({ _id: 1 }).limit(BATCH_SIZE).lean();
+  const query = audienceQuery(job, job.afterStudent);
+  const allocations = reward.voucher?.universityStock || [];
+  if (allocations.length) {
+    const universities = new Set(allocations.map(row => String(row.university)));
+    query.university = { $in: (query.university?.$in ?? [...universities]).filter(id => universities.has(String(id))) };
+  }
+  const students = await User.find(query).select('_id').sort({ _id: 1 }).limit(BATCH_SIZE).lean();
   const targets = students.map(student => ({ student, id: notificationId(reward._id, student._id) }));
   const saved = targets.length
     ? await Notification.find({ _id: { $in: targets.map(target => target.id) } }).select('_id').lean()

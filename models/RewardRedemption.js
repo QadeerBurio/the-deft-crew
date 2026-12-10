@@ -11,6 +11,11 @@ const redemptionSchema = new mongoose.Schema(
     rewardBrand: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null, index: true },
 
     brandStockSlot: Number,
+    voucherUniversity: mongoose.Schema.Types.ObjectId,
+    universityStockSlot: Number,
+    voucherClaimDay: String,
+    dailyStockSlot: Number,
+    usedBranch: mongoose.Schema.Types.ObjectId,
     code: { type: String, required: true, unique: true, index: true },
     costPoints: { type: Number, required: true, min: 0 },
 
@@ -37,6 +42,11 @@ const redemptionSchema = new mongoose.Schema(
       benefit: { kind: String, value: Number, item: String, minBillAmount: Number, maxDiscountAmount: Number, maxBillAmount: Number },
       description: String,
       terms: String,
+      voucher: {
+        type: new mongoose.Schema({
+          minimumOrder: Number, branchIds: [mongoose.Schema.Types.ObjectId], weekdays: [Number], startTime: String, endTime: String, dineInOnly: Boolean,
+        }, { _id: false }), default: undefined,
+      },
       kind: String,
       brand: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
       brands: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], default: undefined },
@@ -53,6 +63,13 @@ redemptionSchema.index({ user: 1, reward: 1, status: 1 });
 
 redemptionSchema.index({ reward: 1, rewardBrand: 1, brandStockSlot: 1 }, {
   unique: true, partialFilterExpression: { brandStockSlot: { $exists: true } },
+});
+
+redemptionSchema.index({ reward: 1, voucherUniversity: 1, universityStockSlot: 1 }, {
+  unique: true, partialFilterExpression: { universityStockSlot: { $exists: true } },
+});
+redemptionSchema.index({ reward: 1, voucherClaimDay: 1, dailyStockSlot: 1 }, {
+  unique: true, partialFilterExpression: { dailyStockSlot: { $exists: true } },
 });
 
 module.exports = mongoose.model('RewardRedemption', redemptionSchema);

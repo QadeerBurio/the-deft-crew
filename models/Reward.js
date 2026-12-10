@@ -31,6 +31,11 @@ const rewardSchema = new mongoose.Schema(
     description: { type: String, default: '' },
     brand: { type: mongoose.Schema.Types.ObjectId, ref: 'User', default: null },
     brands: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], default: undefined },
+    voucher: { type: new mongoose.Schema({
+      totalStock: Number, dailyCap: Number, minimumOrder: Number,
+      universityStock: [{ _id: false, university: mongoose.Schema.Types.ObjectId, stock: Number }],
+      branchIds: [mongoose.Schema.Types.ObjectId], weekdays: [Number], startTime: String, endTime: String, dineInOnly: Boolean,
+    }, { _id: false }), default: undefined },
     brandTerms: {
       type: [new mongoose.Schema({
         brand: { type: mongoose.Schema.Types.ObjectId, ref: 'User', required: true },
