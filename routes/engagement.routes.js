@@ -8,6 +8,7 @@ const Reward = require('../models/Reward');
 const RewardRedemption = require('../models/RewardRedemption');
 const Notification = require('../models/Notification');
 const { voucherClaimOpen, voucherExpiry, hasVoucherEligibility, voucherAllocation, localTime, canRedeemVoucher } = require('../services/engagement/brandVoucher');
+const voucherCampaigns = require('../services/engagement/voucherCampaigns');
 const voucherQr = require('../services/engagement/voucherQr');
 const { createRewardCode, brandStockLeft } = require('../services/engagement/rewardStock');
 const rewardRules = require('../services/engagement/rewardRules');
@@ -870,8 +871,8 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
       .lean();
     const balance = profile?.points?.balance || 0;
 
-    const student = await User.findById(userId).select('_id city university gender status').lean();
-    const rewards = await Reward.find({ active: true, ...rewardRules.catalogCost })
+    const student = await User.findById(userId).select('_id city university gender status email emailVerified').lean();
+    const rewards = await Reward.find({ active: true, 'voucher.poolOnly': { $ne: true }, ...rewardRules.catalogCost })
       .populate('brand', 'name brandName logo')
       .populate({ path: 'brands', select: 'name brandName logo', transform: (doc, id) => doc || id })
       .sort({ costPoints: 1 })
@@ -952,7 +953,7 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
       })
     );
 
-    res.json(withMeta);
+    res.json([...withMeta, ...await voucherCampaigns.catalog(student)]);
   } catch (err) {
     console.error('[rewards GET]', err);
     res.status(500).json({ message: err.message });
@@ -991,6 +992,18 @@ router.get('/rewards/my-redemptions', auth, requireAuth, async (req, res) => {
 // ============================================================
 // POST /api/engagement/rewards/:id/redeem
 // ============================================================
+router.post('/voucher-campaigns/:id/claim', auth, requireAuth, async (req, res, next) => {
+  try {
+    if (req.userRole !== 'student') return res.sendStatus(403);
+    const student = await User.findById(req.userId).select('_id city university gender status email emailVerified').lean();
+    const claim = await voucherCampaigns.claim(req.params.id, student, req.body?.voucherId);
+    if (!claim) return res.status(409).json({ message: 'No vouchers are available for you in this campaign.' });
+    res.status(201).json({ ok: true, redemption: {
+      _id: claim._id, status: claim.status, expiresAt: claim.expiresAt, snapshot: claim.snapshot,
+    } });
+  } catch (error) { next(error); }
+});
+
 router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
   try {
     if (req.userRole !== 'student') return res.status(403).json({ message: 'Student access required' });
@@ -1002,7 +1015,7 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
       Reward.findById(rewardId),
       User.findById(userId).select('_id city university gender status').lean(),
     ]);
-    if (!reward || !reward.active || !rewardRules.validCost(reward) || !rewardRules.eligible(reward, student)) {
+    if (!reward || !reward.active || reward.voucher?.poolOnly || !rewardRules.validCost(reward) || !rewardRules.eligible(reward, student)) {
       return res.status(404).json({ message: 'reward not found' });
     }
 

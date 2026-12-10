@@ -23,7 +23,7 @@ router.get('/', async (req, res) => {
   try {
     if (req.userRole !== 'student') return res.status(403).json({ message: 'Student access required' });
     const student = await User.findById(req.userId).select('_id city university gender status').lean();
-    const rewards = await Reward.find({ active: true, ...rewardRules.catalogCost })
+    const rewards = await Reward.find({ active: true, 'voucher.poolOnly': { $ne: true }, ...rewardRules.catalogCost })
       .populate('brand', 'name brandName logo')
       .populate('brands', 'name brandName logo')
       .sort({ costPoints: 1 })
@@ -93,7 +93,7 @@ router.post('/:id/redeem', async (req, res) => {
       Reward.findById(rewardId),
       User.findById(userId).select('_id city university gender status').lean(),
     ]);
-    if (!reward || !reward.active || !rewardRules.validCost(reward) || !rewardRules.eligible(reward, student)) {
+    if (!reward || !reward.active || reward.voucher?.poolOnly || !rewardRules.validCost(reward) || !rewardRules.eligible(reward, student)) {
       return res.status(404).json({ message: 'reward not available' });
     }
 

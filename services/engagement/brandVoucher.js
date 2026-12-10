@@ -65,7 +65,7 @@ async function validateVoucher(raw, brands) {
     Number.isNaN(Date.parse(value + 'T00:00:00+05:00')) || new Date(value + 'T00:00:00Z').toISOString().slice(0, 10) !== value)) {
     throw new TypeError('Enter valid blackout dates as YYYY-MM-DD.');
   }
-  return { version: raw.version, claimStartsAt, claimEndsAt, hardEndsAt, blackoutDates: [...new Set(blackoutDates)], totalStock, dailyCap: dailyCap ?? undefined, minimumOrder: minimumOrder ?? undefined, universityStock, branchIds: branches,
+  return { version: raw.version, poolOnly: raw.version === 2 && raw.poolOnly === true, claimStartsAt, claimEndsAt, hardEndsAt, blackoutDates: [...new Set(blackoutDates)], totalStock, dailyCap: dailyCap ?? undefined, minimumOrder: minimumOrder ?? undefined, universityStock, branchIds: branches,
     weekdays: [...new Set(days)].sort(), startTime: startTime || undefined, endTime: endTime || undefined, dineInOnly: raw.dineInOnly === true };
 }
 

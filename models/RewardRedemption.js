@@ -17,6 +17,9 @@ const redemptionSchema = new mongoose.Schema(
     voucherClaimDay: String,
     dailyStockSlot: Number,
     voucherUserSlot: Number,
+    voucherCampaign: { type: mongoose.Schema.Types.ObjectId, ref: 'VoucherCampaign' },
+    campaignUserSlot: Number,
+    campaignIssueSlot: Number,
     usedBranch: mongoose.Schema.Types.ObjectId,
     code: { type: String, required: true, unique: true, index: true },
     costPoints: { type: Number, required: true, min: 0 },
@@ -76,6 +79,13 @@ redemptionSchema.index({ reward: 1, voucherClaimDay: 1, dailyStockSlot: 1 }, {
 
 redemptionSchema.index({ reward: 1, user: 1, voucherUserSlot: 1 }, {
   unique: true, partialFilterExpression: { voucherUserSlot: { $exists: true } },
+});
+
+redemptionSchema.index({ voucherCampaign: 1, user: 1, campaignUserSlot: 1 }, {
+  unique: true, partialFilterExpression: { campaignUserSlot: { $exists: true } },
+});
+redemptionSchema.index({ voucherCampaign: 1, campaignIssueSlot: 1 }, {
+  unique: true, partialFilterExpression: { campaignIssueSlot: { $exists: true } },
 });
 
 module.exports = mongoose.model('RewardRedemption', redemptionSchema);

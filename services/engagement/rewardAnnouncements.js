@@ -48,7 +48,7 @@ async function processBatch() {
   const now = new Date();
   const leaseUntil = new Date(now.getTime() + LEASE_MS);
   const reward = await Reward.findOneAndUpdate(
-    { 'announcement.status': 'queued', 'voucher.claimStartsAt': { $not: { $gt: now } }, $or: [
+    { 'announcement.status': 'queued', 'voucher.poolOnly': { $ne: true }, 'voucher.claimStartsAt': { $not: { $gt: now } }, $or: [
       { 'announcement.leaseUntil': null },
       { 'announcement.leaseUntil': { $lt: now } },
     ] },

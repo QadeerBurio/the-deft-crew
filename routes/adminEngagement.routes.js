@@ -16,6 +16,10 @@ const PointsLedger = require('../models/PointsLedger');
 const PushLog = require('../models/PushLog');
 const User = require('../models/User');
 
+const VoucherGroup = require('../models/VoucherGroup');
+const { validateGroup } = require('../services/engagement/voucherGroups');
+const VoucherCampaign = require('../models/VoucherCampaign');
+const voucherCampaigns = require('../services/engagement/voucherCampaigns');
 const rewardRules = require('../services/engagement/rewardRules');
 const University = require('../models/University');
 const rewardAnnouncements = require('../services/engagement/rewardAnnouncements');
@@ -992,6 +996,57 @@ router.post('/reward-audience/preview', async (req, res) => {
 
 const { validateVoucher } = require('../services/engagement/brandVoucher');
 
+router.get('/voucher-groups', async (req, res, next) => {
+  try {
+    res.json(await VoucherGroup.find().sort({ name: 1 }).select('name kind').lean());
+  } catch (error) { next(error); }
+});
+
+router.post('/voucher-groups', async (req, res, next) => {
+  try {
+    const group = await VoucherGroup.create(await validateGroup(req.body || {}));
+    await recordSafe('voucher.group.created', String(group._id), { actor: req.userId, subject: { kind: 'VoucherGroup', id: group._id } });
+    res.status(201).json({ _id: group._id, name: group.name, kind: group.kind });
+  } catch (error) {
+    if (error instanceof TypeError) return res.status(400).json({ message: error.message });
+    next(error);
+  }
+});
+
+router.get('/voucher-campaigns', async (req, res, next) => {
+  try {
+    const campaigns = await VoucherCampaign.find().sort({ createdAt: -1 }).lean();
+    res.json(await Promise.all(campaigns.map(async campaign => {
+      const filter = { voucherCampaign: campaign._id };
+      const [issued, redeemed] = await Promise.all([
+        RewardRedemption.countDocuments(filter), RewardRedemption.countDocuments({ ...filter, status: 'used' }),
+      ]);
+      return { ...campaign, issued, redeemed };
+    })));
+  } catch (error) { next(error); }
+});
+
+router.post('/voucher-campaigns', async (req, res, next) => {
+  try {
+    const campaign = await VoucherCampaign.create(await voucherCampaigns.validate(req.body || {}));
+    await recordSafe('voucher.campaign.created', String(campaign._id), { actor: req.userId, subject: { kind: 'VoucherCampaign', id: campaign._id } });
+    res.status(201).json(campaign);
+  } catch (error) {
+    if (error instanceof TypeError) return res.status(400).json({ message: error.message });
+    next(error);
+  }
+});
+
+router.patch('/voucher-campaigns/:id', async (req, res, next) => {
+  try {
+    if (!isObjectIdOrHexString(req.params.id) || typeof req.body?.active !== 'boolean') return res.sendStatus(400);
+    const campaign = await VoucherCampaign.findByIdAndUpdate(req.params.id, { $set: { active: req.body.active } }, { returnDocument: 'after' });
+    if (!campaign) return res.sendStatus(404);
+    await recordSafe('voucher.campaign.status', randomUUID(), { actor: req.userId, subject: { kind: 'VoucherCampaign', id: campaign._id }, data: { active: campaign.active } });
+    res.json(campaign);
+  } catch (error) { next(error); }
+});
+
 async function validateReward(req, res, next) {
   const fields = ['title', 'description', 'image', 'costPoints', 'stock', 'perUserLimit', 'validDays', 'kind', 'active', 'brand', 'brands', 'recipientStudent', 'audience', 'claimMode', 'benefit', 'redemptionMode', 'brandTerms', 'voucher'];
   req.body = Object.fromEntries(fields.filter(field => Object.hasOwn(req.body || {}, field)).map(field => [field, req.body[field]]));
@@ -1235,6 +1290,11 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "POST /drops/:dayKey/publish-now": "drops.manage",
   "DELETE /drops/:dayKey": "drops.manage",
   "GET /drops/:dayKey/results": "drops.manage",
+  "GET /voucher-groups": "rewards.manage",
+  "POST /voucher-groups": "rewards.manage",
+  "GET /voucher-campaigns": "rewards.manage",
+  "POST /voucher-campaigns": "rewards.manage",
+  "PATCH /voucher-campaigns/:id": "rewards.manage",
   "GET /reward-audience": "rewards.manage",
   "POST /reward-audience/preview": "rewards.manage",
   "GET /reward-students": "rewards.manage",

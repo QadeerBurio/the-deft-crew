@@ -673,6 +673,51 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
     !voucherClaimOpen(schedule, closes) && +voucherExpiry({ validDays: 7, voucher: schedule }, +opens) === +hardEnd &&
     !!canRedeemVoucher({ blackoutDates: ["2026-12-10"] }, true, {}, opens));
 
+  const makePoolVoucher = brand => call("POST", `${rewardAdmin}/rewards`, { tok: T.admin, body: {
+    ...voucherPayload, title: "Pooled QR voucher", brands: [String(brand)],
+    voucher: { version: 2, poolOnly: true, totalStock: 3 },
+  } });
+  const [poolA, poolB] = await Promise.all([makePoolVoucher(ids.A), makePoolVoucher(ids.B)]);
+  const pool = [poolA.json._id, poolB.json._id].map(reward => ({ reward, weight: 1 }));
+  const openPool = strategy => call("POST", `${rewardAdmin}/voucher-campaigns`, { tok: T.admin, body: {
+    title: "University voucher pool", description: "", active: true, pool, strategy, issueLimit: 1,
+    audience: { universities: [String(approvedUni)] },
+  } });
+  const choiceCampaign = await openPool("choose");
+  const takePool = (id, tok, voucherId) => call("POST", `/api/engagement/voucher-campaigns/${id}/claim`, { tok, body: { voucherId } });
+  const directPool = await call("POST", `/api/engagement/rewards/${poolA.json._id}/redeem`, { tok: T.S1 });
+  const blockedPool = await takePool(choiceCampaign.json._id, T.S3, poolA.json._id);
+  const listedPool = await call("GET", "/api/engagement/rewards", { tok: T.S1 });
+  const entry = listedPool.json.find(item => same(item._id, choiceCampaign.json._id));
+  const chosenPool = await takePool(choiceCampaign.json._id, T.S1, poolB.json._id);
+  check("verified students see eligible campaign choices; pool vouchers cannot be claimed directly",
+    choiceCampaign.status === 201 && directPool.status === 404 && blockedPool.status === 409 && entry?.brands.length === 2 &&
+    chosenPool.status === 201 && same(chosenPool.json.redemption.snapshot.brands[0], ids.B) &&
+    !chosenPool.json.redemption.code, statuses([choiceCampaign, directPool, blockedPool, chosenPool]));
+  const randomPool = await openPool("stock");
+  await reqS("./models/User").updateOne({ _id: ids.S3 }, { $set: { status: "Verified" } });
+  const poolRace = await Promise.all([takePool(randomPool.json._id, T.S1), takePool(randomPool.json._id, T.S3)]);
+  check("stock-weighted campaign enforces its issue limit across brands and simultaneous claims",
+    randomPool.status === 201 && poolRace.filter(item => item.status === 201).length === 1 &&
+    poolRace.some(item => item.status === 409), statuses(poolRace));
+
+  const emailGroup = await call("POST", `${rewardAdmin}/voucher-groups`, { tok: T.admin, body: {
+    name: "Campus invite list", kind: "upload", csv: "email\nsana@test.local",
+  } });
+  const inviteVoucher = await makePoolVoucher(ids.A);
+  const grouped = await call("POST", `${rewardAdmin}/voucher-campaigns`, { tok: T.admin, body: {
+    title: "Invite list campaign", description: "", active: true, pool: [{ reward: inviteVoucher.json._id, weight: 1 }], strategy: "fixed",
+    groups: [emailGroup.json._id],
+  } });
+  await reqS("./models/User").updateOne({ _id: ids.S1 }, { $set: { emailVerified: false } });
+  const pending = await takePool(grouped.json._id, T.S1);
+  await reqS("./models/User").updateOne({ _id: ids.S1 }, { $set: { emailVerified: true } });
+  const allowedGroup = await takePool(grouped.json._id, T.S1);
+  const wrongGroup = await takePool(grouped.json._id, T.S3);
+  check("CSV email groups allow claims only after that email is verified without returning the address list",
+    emailGroup.status === 201 && grouped.status === 201 && pending.status === 409 && allowedGroup.status === 201 &&
+    wrongGroup.status === 409 && !emailGroup.json.emails, statuses([emailGroup, grouped, pending, allowedGroup, wrongGroup]));
+
   // ---------- leak scan ----------
   const leaky = responses.filter((x) => x.leaks.length);
   check(`leak scan: ${responses.length} responses, none expose hidden user fields`, leaky.length === 0, leaky.map((x) => `${x.url} ${x.leaks.join(",")}`).join(" | "));
