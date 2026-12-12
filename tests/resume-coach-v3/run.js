@@ -16,8 +16,11 @@
 process.env.OPENAI_API_KEY = process.env.OPENAI_API_KEY || "test-only-not-a-key";
 delete process.env.OPENAI_MODEL_COACH;
 delete process.env.OPENAI_MODEL;
-const h = require("../hiring-fixes/harness")(process.argv[2], { extraRoutes: [["/api/resume/ai", "./routes/resumeCoach.routes"]], models: ["Resume", "ResumeCoachSession"] });
-const { call, check, oid, user, token, fake, coll, reqS } = h;
+const h = require("../hiring-fixes/harness")(process.argv[2], { extraRoutes: [["/api/resume/ai", "./routes/resumeCoach.routes"]], models: ["Resume", "ResumeCoachSession", "AiDayUsage", "ResumeSpellCache"] });
+const { check, oid, user, token, fake, coll, reqS } = h;
+// round 2: the new app sends X-Resume-Client: coach-v3 (without it the chat is V2 even with the flag on; see
+// tests/resume-coach-v3-header)
+const call = (method, url, o = {}) => h.call(method, url, { ...o, headers: { "x-resume-client": "coach-v3", ...(o.headers || {}) } });
 const fixture = require("./fixture");
 
 const S = oid(); const O = oid(); const N = oid();
@@ -255,8 +258,8 @@ const NUM = /\b\d+\b/g;
   console.log("-- the kits and the skill list");
   const { KITS, GENERIC_JOGGERS, kitFor } = reqS("./utils/roleKits");
   const tax = reqS("./utils/skillTaxonomy");
-  check("6 kits, each with 3 joggers, ≥ 6 expected skills from the skill list and 2 example bullets", KITS.length === 6 && KITS.every((k) => k.joggers.length === 3 && k.core.length >= 6 && k.core.every((n) => tax.skillByName(n)) && k.examples.length === 2));
-  check("the target roles map to their kits", kitFor("social media marketing intern").key === "smm" && kitFor("software engineer").key === "swe" && kitFor("HR intern").key === "hr" && kitFor("graphic designer").key === "design" && kitFor("finance analyst").key === "biz" && kitFor("sales executive").key === "sales");
+  check("11 kits (round 2: + accounting / finance, data, content writing, teaching, customer support), each with 3 joggers, ≥ 6 expected skills from the skill list and 2 example bullets", KITS.length === 11 && KITS.every((k) => k.joggers.length === 3 && k.core.length >= 6 && k.core.every((n) => tax.skillByName(n)) && k.examples.length === 2));
+  check("the target roles map to their kits", kitFor("social media marketing intern").key === "smm" && kitFor("software engineer").key === "swe" && kitFor("HR intern").key === "hr" && kitFor("graphic designer").key === "design" && kitFor("finance analyst").key === "acct" && kitFor("business analyst").key === "biz" && kitFor("sales executive").key === "sales");
   check("5 generic fresher joggers (certificate, volunteering, society, family business, freelance)", GENERIC_JOGGERS.length === 5);
   const keys = new Map();
   let dup = null;

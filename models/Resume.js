@@ -291,6 +291,17 @@ const resumeSchema = new mongoose.Schema({
   // resume full fix: "resume strength" v2 (content depth + page fill, utils/resumeRules resumeStrengthV2). The app shows it
   // with resumeV2 on; completionPercentage stays the old score for older apps.
   strength: { type: Number, default: 0 },
+  // coach v3 round 2 (owner, 13 Dec): the latest V3 "resume quality" (utils/resumeQualityV3), written whenever v3 is
+  // active for the student (the chat with the new app, GET /api/resume/ai/quality). Nothing reads it yet; strength
+  // above stays V2.
+  quality: {
+    score: { type: Number, min: 0, max: 100 },
+    label: { type: String },
+    parts: { fit: Number, lines: Number, language: Number, completeness: Number, page: Number },
+    caps: [{ _id: false, code: String, max: Number }],
+    recruiterFlags: [{ _id: false, code: String, section: String, entryId: String, text: String, fix: String }],
+    computedAt: { type: Date },
+  },
   // P3d public resume page (owner #1): off until the student turns it on; its own switch (never settings.visibility).
   // slug: the unguessable link (22 random characters, a new one on "new link"); selfKey: added to the student's own
   // "open my page" so their visits aren't counted. Both are never sent with the resume (select: false).

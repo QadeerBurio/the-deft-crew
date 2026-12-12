@@ -1,4 +1,5 @@
 // utils/plausibility.js — resume coach v3 (flag resumeCoachV3): claims a recruiter wouldn't believe, found without AI.
+// Shared by the server and the app byte for byte (app: app/src/utils/<same name>; tests check they are identical).
 //   nonsenseMetric(text)          → the phrase ("grew user base by 1"), or null: a growth "by 0–2" with no unit,
 //                                   growth over 300%, a "user base of 1"
 //   unverifiedClaim(text)         → the phrase ("within 15 minutes"), or null: a speed or growth claim with no word saying

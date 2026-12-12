@@ -43,6 +43,14 @@ function qualityOf(plain, spelling) {
   const { allFlags, ...q } = resumeQualityV3(plain, { pageGot: pageGot(plain), spelling });
   return q;
 }
+// round 2: what is stored on resume.quality (nothing reads it yet)
+function storedQuality(q) {
+  return {
+    score: q.score, label: q.label, parts: q.parts, caps: list(q.caps).map((c) => ({ code: c.code, max: c.max })),
+    recruiterFlags: list(q.recruiterFlags).map((f) => ({ code: f.code, section: f.section || '', entryId: f.entryId || '', text: f.text || '', fix: f.fix || '' })),
+    computedAt: new Date(),
+  };
+}
 
 // ---------- discovery ----------
 function nextJogger(st, resume) {
@@ -423,6 +431,22 @@ function startJob(st, resume, out, job) {
   if (job.code === 'no_target') { Object.assign(st, base, { topic: 'target', phase: 'ask', facts: {} }); out.messages.push(chat().QUESTIONS.target); out.waiting = true; return true; }
   return false;
 }
+// round 2: a V3 missing item picked in the app ("help me with this") opens the same job the review would
+const FOCUS_V3 = new Set(['target', 'empty_entry', 'nonsense_metric', 'spelling', 'weak_lines', 'first_person', 'vague', 'unverified_claim', 'no_contribution', 'no_summary', 'low_fit']);
+function focusV3(st, resume, g, out) {
+  st.flagsDone = list(st.flagsDone);
+  if (g.key === 'low_fit') {
+    Object.assign(st, { topic: 'projects', phase: 'entry', facts: {}, originals: [], tries: 0, asked: 1, entryId: null, field: null, focus: true, askedTools: false, askedResult: false, challenged: [] });
+    out.messages.push(projectAsk(resume, list(resume.projects).length));
+    out.waiting = true;
+    return true;
+  }
+  const code = g.key === 'target' ? 'no_target' : g.key;
+  const fl = { code, section: code === 'no_target' ? 'target' : g.section, entryId: g.entryId || null };
+  for (const job of jobsFor(fl, resume)) if (startJob(st, resume, out, job)) return true;
+  return false;
+}
+
 // a rewrite the review asked for: an entry's lines, or an education line, with before/after cards
 async function reviewRewrite(st, doc, out, job, h) {
   const plain = plainOf(doc);
@@ -453,6 +477,6 @@ async function reviewRewrite(st, doc, out, job, h) {
 }
 
 module.exports = {
-  qualityOf, nextJogger, joggerAnswer, projectFactsV3, toolsQuestion, projectAsk, ownQuestion, challengeAnswer, challengeOrRewrite,
+  qualityOf, storedQuality, focusV3, FOCUS_V3, nextJogger, joggerAnswer, projectFactsV3, toolsQuestion, projectAsk, ownQuestion, challengeAnswer, challengeOrRewrite,
   askSkills, skillsAnswer, writeSummaryV3, reviewFlag, reviewRewrite, challengeQuestion, evidenced, tokensOf,
 };
