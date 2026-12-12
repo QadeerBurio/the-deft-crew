@@ -159,7 +159,7 @@ fake.seed(coll("User"), [
 ]);
 const offer = (id, brand, title, extra = {}) => ({ _id: id, brand, title, discountPercentage: 20, category: "Cafe & Coffee", isOnline: true, isInStore: true, claimedBy: [ids.S1, ids.S2, ids.S3, ids.S4], redemptions: [], promoCodesGenerated: [], createdAt: new Date(), updatedAt: new Date(), ...extra });
 const oldRedemption = { _id: oid(), student: ids.S2, billAmount: 1000, savedAmount: 200, redeemedAt: new Date(Date.now() - 40 * 864e5) };
-fake.seed(coll("Offer"), [offer(ids.oA, ids.A, "Alpha 20%", { redemptions: [oldRedemption] }), offer(ids.oB, ids.B, "Beta deal")]);
+fake.seed(coll("Offer"), [offer(ids.oA, ids.A, "Alpha 20%", { redemptions: [oldRedemption], image: "uploads/retired-alpha.jpg" }), offer(ids.oB, ids.B, "Beta deal", { image: "uploads/beta-offer.jpg" })]);
 const promo = (code, extra = {}) => ({ _id: oid(), code, offer: ids.oA, student: ids.S1, brand: ids.A, discountPercentage: 20, offerTitle: "Alpha 20%", brandName: "Alpha Cafe", status: "active", externalProvider: "none", expiresAt: new Date(Date.now() + 864e5), maxUses: 1, usedCount: 0, createdAt: new Date(), ...extra });
 fake.seed(coll("PromoCode"), [promo("ALPVERIFY1"), promo("ALPCONFIRM", { student: ids.S2 })]);
 fake.seed(coll("Reward"), [
@@ -555,6 +555,9 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
   const nextBrand = await claimAt(T.S1, ids.B);
   const listing = await call("GET", "/api/engagement/rewards", { tok: T.S1 });
   const remaining = listing.json?.find?.(item => same(item._id, perBrandId));
+  check("the brand picker receives active offer images and ignores archived artwork",
+    remaining?.brands.find((brand) => same(brand._id, ids.B))?.offerImage === "uploads/beta-offer.jpg"
+    && !remaining?.brands.find((brand) => same(brand._id, ids.A))?.offerImage);
   check("using the first code leaves the other selected brands available and returns their claim status",
     crossBrand.status === 403 && firstUse.status === 200 && nextBrand.status === 201 && nextBrand.json.redemption.code !== firstCode.code &&
     remaining?.canRedeem && remaining.brands.filter(brand => brand.claimed).length === 2,

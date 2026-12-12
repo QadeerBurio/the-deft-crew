@@ -5,6 +5,7 @@ const auth = require('../middleware/auth.middleware');
 const EngagementProfile = require('../models/EngagementProfile');
 const UserBadge = require('../models/UserBadge');
 const Reward = require('../models/Reward');
+const Offer = require('../models/Offer');
 const RewardRedemption = require('../models/RewardRedemption');
 const Notification = require('../models/Notification');
 const { voucherClaimOpen, voucherExpiry, hasVoucherEligibility, genderAllocation, voucherAllocation, localTime, canRedeemVoucher } = require('../services/engagement/brandVoucher');
@@ -960,9 +961,24 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
       .sort({ costPoints: 1 })
       .lean();
 
+    const eligibleRewards = rewards.filter((reward) => rewardRules.validCost(reward) && rewardRules.eligible(reward, student)
+      && voucherClaimOpen(reward.voucher) && hasVoucherEligibility(reward, student));
+    const pickerBrandIds = [...new Set(eligibleRewards
+      .filter((reward) => reward.redemptionMode === 'per_brand' || reward.brandTerms?.length)
+      .flatMap((reward) => (reward.brands || []).map((brand) => String(brand._id || brand))))];
+    const offers = pickerBrandIds.length ? await Offer.find({
+      brand: { $in: pickerBrandIds }, status: { $ne: 'archived' }, image: { $type: 'string', $ne: '' },
+      $or: [{ university: null }, { university: { $exists: false } }],
+    }).select('brand image').sort({ createdAt: -1, _id: -1 }).lean() : [];
+    const offerImages = new Map();
+    for (const offer of offers) {
+      const brandId = String(offer.brand);
+      if (offer.image?.trim() && !offerImages.has(brandId)) offerImages.set(brandId, offer.image.trim());
+    }
+
     // compute stockLeft + userRedemptionCount in parallel
     const withMeta = await Promise.all(
-      rewards.filter(r => rewardRules.validCost(r) && rewardRules.eligible(r, student) && voucherClaimOpen(r.voucher) && hasVoucherEligibility(r, student)).map(async (r) => {
+      eligibleRewards.map(async (r) => {
         const voucherBrand = r.brands?.[0]?._id || r.brands?.[0];
         const voucher = r.voucher;
         const allocation = voucherAllocation(voucher, student);
@@ -998,7 +1014,7 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
           const scope = requiresBrand ? rewardRules.claimScope({ ...r, brands: [id] }, String(id)) : null;
           const used = claimed?.filter(item => String(item.rewardBrand) === String(id)).length ?? 0;
           return {
-            _id: id, name: brand.brandName || brand.name || 'Brand', logo: brand.logo,
+            _id: id, name: brand.brandName || brand.name || 'Brand', logo: brand.logo, offerImage: offerImages.get(String(id)),
             claimed: perBrand && used >= scope.limit,
             benefit: scope?.benefit || null, terms: scope?.terms, perUserLimit: perBrand ? scope.limit : undefined,
             stockLeft: scope?.stock == null ? null : await brandStockLeft(r._id, id, scope.stock),
