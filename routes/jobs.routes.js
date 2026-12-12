@@ -1570,6 +1570,8 @@ router.get("/recommendations/:resumeId", authMiddleware, async (req, res) => {
   try {
     const { resumeId } = req.params;
     const { limit = 10, page = 1 } = req.query;
+    const cityInput = typeof req.query.city === "string" ? req.query.city.trim().slice(0, 80) : "";
+    const city = citySlugOf(cityInput);
 
     const Resume = require('../models/Resume');
     const resume = await Resume.findOne({ _id: resumeId, user: req.userId }).select('_id careerProfile');
@@ -1577,14 +1579,17 @@ router.get("/recommendations/:resumeId", authMiddleware, async (req, res) => {
       return res.status(404).json({ recommendations: [], message: 'Resume not found' });
     }
 
+    if (cityInput && !city) return res.json({ recommendations: [], total: 0, page: 1, totalPages: 0 });
+
     const startIndex = (parseInt(page) - 1) * parseInt(limit);
     // students with FLAG_CAREER_MATCHING: the skill-evidence matcher, same reply
     if (await require("../services/career/recommendations").isPilotStudent(req.userId)) {
-      const r = await require("../services/career/recommendations").recommend(req.userId, { resumeId, limit: 0 });
+      const r = await require("../services/career/recommendations").recommend(req.userId, { resumeId, limit: 0, city });
       return res.json({ recommendations: r.recommendations.slice(startIndex, startIndex + parseInt(limit)), total: r.recommendations.length, page: parseInt(page), totalPages: Math.ceil(r.recommendations.length / parseInt(limit)), engine: "skill-evidence-1", isEnriched: false });
     }
     const allRecs = await getHybridRecommendations(resumeId, req.userId, {
-      limit: startIndex + parseInt(limit) + 10
+      limit: startIndex + parseInt(limit) + 10,
+      city
     });
 
     res.json({

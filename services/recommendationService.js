@@ -1,3 +1,4 @@
+const { CITIES, cityFilter } = require("./jobs/jobCities");
 // services/recommendationService.js
 // TODO(after the career matching pilot): remove this engine. It reads the whole resume through embeddings and
 // filters by location, which docs/MATCHING_FAIRNESS.md rules out; students with FLAG_CAREER_MATCHING already get the
@@ -121,7 +122,7 @@ async function fetchUserInteractionProfile(userId) {
  * @returns {Array}  Sorted, diverse, explainable recommendation objects
  */
 async function getHybridRecommendations(resumeId, userId, options = {}) {
-  const { limit = 10, excludeJobId = null, isExternal = null } = options;
+  const { limit = 10, excludeJobId = null, isExternal = null, city = "" } = options;
 
   try {
     // 1. Fetch Resume
@@ -198,6 +199,8 @@ async function getHybridRecommendations(resumeId, userId, options = {}) {
     if (openToRemote && preferredJobTypes.length === 1 && preferredJobTypes[0] === 'Remote') {
       hardQuery.locationType = 'Remote';
     }
+
+    if (CITIES.includes(city)) hardQuery.$and = [...(hardQuery.$and || []), cityFilter(city)];
 
     // Fetch candidate jobs (fetch up to 300 to support high ranking accuracy and diversity processing, preventing event loop blocking)
     const candidateJobs = await Job.find(hardQuery)

@@ -21,6 +21,7 @@ const mongoose = require("mongoose");
 const Job = require("../../models/Job");
 const Resume = require("../../models/Resume");
 const JobApplication = require("../../models/JobApplication");
+const { CITIES, cityFilter } = require("../jobs/jobCities");
 const matching = require("./matchingService");
 const { isEnabled } = require("../../config/featureFlags");
 
@@ -62,7 +63,7 @@ async function resumeOf(userId, resumeId = null) {
   return (await Resume.findOne({ user: userId, isPrimary: true }).lean()) || Resume.findOne({ user: userId }).sort({ updatedAt: -1 }).lean();
 }
 
-async function recommend(userId, { resumeId = null, limit = 10, minScore = DEFAULT_MIN_SCORE, all = false, isExternal = null, now = new Date() } = {}) {
+async function recommend(userId, { resumeId = null, limit = 10, minScore = DEFAULT_MIN_SCORE, all = false, isExternal = null, city = "", now = new Date() } = {}) {
   const resume = await resumeOf(userId, resumeId);
   if (!resume) return { hasResume: false, recommendations: [] };
   const profile = matching.profileOf({ resume });
@@ -70,6 +71,7 @@ async function recommend(userId, { resumeId = null, limit = 10, minScore = DEFAU
   const applied = new Set((await JobApplication.find({ userId }).select("jobId").lean()).map((a) => String(a.jobId)));
   const jobs = await Job.find({
     active: true,
+    ...(CITIES.includes(city) ? { $and: [cityFilter(city)] } : {}),
     ...(isExternal === null ? {} : { isExternal }),
     $or: [{ applicationDeadline: null }, { applicationDeadline: { $exists: false } }, { applicationDeadline: { $gt: now } }],
   }).select("-email").sort({ createdAt: -1 }).limit(MAX_JOBS).lean();

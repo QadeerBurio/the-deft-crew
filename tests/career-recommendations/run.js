@@ -96,7 +96,7 @@ fake.seed(coll("Job"), [
   job(ids.J4, { title: "Senior React dev", skills: ["React", "JavaScript"], minExperience: 5 }), // S1: 100 but "not met"
   job(ids.J5, { title: "Closed React job", skills: ["React"], active: false }),
   job(ids.J6, { title: "Past deadline React job", skills: ["React"], applicationDeadline: new Date(now - 864e5) }),
-  job(ids.J7, { title: "External React job", skills: ["React", "JavaScript"], isExternal: true, createdAt: new Date(now - 2000) }), // external
+  job(ids.J7, { title: "External React job", citySlug: "lahore", location: "Model Town", skills: ["React", "JavaScript"], isExternal: true, createdAt: new Date(now - 2000) }), // external
 ]);
 fake.seed(coll("Resume"), [
   { _id: ids.R1, user: ids.S1, isPrimary: true, ...person({ skills: ["JavaScript", "React", "Node.js"] }), updatedAt: new Date(now - 7200e3) },
@@ -160,6 +160,14 @@ const titles = (list) => (list || []).map((j) => j.title);
   check("/api/jobs/recommendations (external jobs only, as before): the skill-evidence matcher, same fields", r.status === 200 && r.json.engine === "skill-evidence-1" && titles(r.json.recommendations).join("|") === "External React job" && r.json.recommendations[0].matchPercentage === 100 && Array.isArray(r.json.recommendations[0].matchReasons) && r.json.hasResume === true && r.json.total === 1, JSON.stringify(r.json).slice(0, 300));
   r = await call("GET", `/api/jobs/recommendations/${ids.R2}`, T.S2);
   check("/api/jobs/recommendations/:resumeId: the new matcher (internal and external jobs)", r.status === 200 && r.json.engine === "skill-evidence-1" && titles(r.json.recommendations).join("|") === "React intern|External React job", titles(r.json.recommendations).join("|"));
+  r = await call("GET", "/api/jobs/recommendations/" + ids.R2 + "?city=Karachi%20City&limit=1", T.S2);
+  check("detected Karachi filters the legacy location before pagination", r.status === 200 && r.json.total === 1 &&
+    titles(r.json.recommendations).join("|") === "React intern" && r.json.recommendations[0].matchPercentage === 100);
+  r = await call("GET", "/api/jobs/recommendations/" + ids.R2 + "?city=lahore", T.S2);
+  check("structured city works when the public location is a neighbourhood", r.status === 200 && r.json.total === 1 &&
+    titles(r.json.recommendations).join("|") === "External React job");
+  r = await call("GET", "/api/jobs/recommendations/" + ids.R2 + "?city=unknown", T.S2);
+  check("an unsupported detected city does not silently show nationwide results", r.status === 200 && r.json.total === 0);
   r = await call("GET", "/api/jobs/feed", T.S2);
   check("/api/jobs/feed: every open job in skill-evidence order, nothing hidden (40% and 0% included, last)", r.status === 200 && r.json.engine === "skill-evidence-1" && r.json.jobs.length === 5 && r.json.jobs[0].matchPercentage >= r.json.jobs[r.json.jobs.length - 1].matchPercentage && titles(r.json.jobs).includes("Data intern"), titles(r.json.jobs).join("|"));
   r = await call("GET", "/api/jobs/feed?search=data", T.S2);
