@@ -9,9 +9,12 @@
 //   POST /chat/:resumeId        { text }               → the new messages (cards for what was added), suggestions, gaps
 //   POST /chat/:resumeId/keep   { entryId, lines, kind } → lines written to that entry (by id), the next question
 //   POST /chat/:resumeId/next                          → done with the suggestions: the next question
-//   coach v3 (also needs resumeCoachV3): the chat answers carry quality (resumeQualityV3) and suggestions.cards
-//   (before / after); GET /quality/:resumeId → { score, label, parts, caps, recruiterFlags } (cached AI spelling too)
-// All share the per-user limit resume_ai with the builder's other AI helpers. English only.
+//   coach v3 (resumeCoachV3 on AND the app sends X-Resume-Client: coach-v3, round 2): the chat answers carry quality
+//   (resumeQualityV3), V3 gaps and suggestions.cards (before / after). Without the header (older apps) the chat is
+//   exactly V2, even with the flag on: old phones stay on V2 until they get the update.
+//   GET /quality/:resumeId → { score, label, parts, caps, recruiterFlags, spelling } (same gate; its own limit,
+//   resume_quality 240 / hour; spelling: the cached AI spelling of the resume text, the builder scores with it too)
+// The other routes share the per-user limit resume_ai with the builder's other AI helpers. English only.
 const express = require("express");
 const multer = require("multer");
 const auth = require("../middleware/auth.middleware");
@@ -37,13 +40,17 @@ const handle = (fn) => async (req, res) => {
 };
 const limit = perUser("resume_ai");
 const COACH = [auth, gate("resumeV2", "resumeCoach")];
-const ctxOf = (req) => ({ v3: on("resumeCoachV3", req) });
+// the new app says it can show the v3 chat (before / after cards, the V3 score): X-Resume-Client: coach-v3
+const V3_CLIENT = "coach-v3";
+const v3Client = (req) => String(req.get("x-resume-client") || "").toLowerCase().split(/[\s,]+/).includes(V3_CLIENT);
+const v3For = (req) => v3Client(req) && on("resumeCoachV3", req);
+const ctxOf = (req) => ({ v3: v3For(req) });
 
 router.post("/coach", ...COACH, limit, handle(async (req, res) => res.json({ success: true, data: await coach.coach(req.body || {}) })));
 router.post("/check", ...COACH, limit, handle(async (req, res) => {
   const { field, text, current } = req.body || {};
   if (!["bullet", "summary", "title", "email", "phone", "linkedin"].includes(field)) return fail(res, 400, "BAD_FIELD", "field: bullet | summary | title | email | phone | linkedin");
-  res.json({ success: true, data: await coach.check({ field, text, current: !!current }) });
+  res.json({ success: true, data: await coach.check({ field, text, current: !!current, userId: String(req.userId) }) });
 }));
 router.post("/autofix", ...COACH, limit, handle(async (req, res) => {
   const id = req.body?.resumeId;
@@ -75,20 +82,22 @@ router.post("/chat/:resumeId/next", ...COACH, handle(async (req, res) => {
   res.json({ success: true, data: await chat.next(req.userId, req.params.resumeId, ctxOf(req)) });
 }));
 
-// coach v3: the recruiter-style score of one resume (resumeQualityV3; V2 stays resume.strength for older apps)
-router.get("/quality/:resumeId", auth, gate("resumeV2", "resumeCoach", "resumeCoachV3"), limit, handle(async (req, res) => {
+// coach v3: the recruiter-style score of one resume (resumeQualityV3; V2 stays resume.strength for older apps). The
+// spelling is the cached AI check of the resume text (one call per new text, capped per user per day; offline list
+// only over the cap or when the AI is down); the result is also stored on resume.quality.
+const v3Gate = (req, res, next) => (v3Client(req) ? next() : fail(res, 404, "NOT_FOUND", "not found"));
+router.get("/quality/:resumeId", auth, gate("resumeV2", "resumeCoach", "resumeCoachV3"), v3Gate, perUser("resume_quality"), handle(async (req, res) => {
   if (!isId(req.params.resumeId)) return fail(res, 400, "BAD_ID", "resumeId required");
   const Resume = require("../models/Resume");
   const doc = await Resume.findOne({ _id: req.params.resumeId, user: req.userId });
   if (!doc) return fail(res, 404, "NOT_FOUND", "resume not found");
   const plain = JSON.parse(JSON.stringify(doc.toObject()));
-  const { entriesOf, resumeQualityV3 } = require("../utils/resumeQualityV3");
-  const texts = [String(plain.professionalSummary?.summary || ""), ...entriesOf(plain).flatMap((e) => e.lines)].filter((x) => x.length >= 15).slice(0, 20);
-  const spelling = [];
-  for (const text of texts) for (const m of await coach.spelling(text)) spelling.push(m);
+  const { resumeQualityV3, spellingText } = require("../utils/resumeQualityV3");
+  const spelling = await coach.spelling(spellingText(plain), { userId: String(req.userId) });
   const page = (Resume.strengthNow(doc).sections || []).find((s) => s.key === "page");
   const { allFlags, ...q } = resumeQualityV3(plain, { pageGot: page ? page.got : 0, spelling });
-  res.json({ success: true, data: q });
+  await Resume.updateOne({ _id: doc._id, user: req.userId }, { $set: { quality: require("../services/resumeChatV3").storedQuality(q) } });
+  res.json({ success: true, data: { ...q, spelling } });
 }));
 
 const audio = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } }).single("audio");

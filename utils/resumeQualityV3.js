@@ -1,6 +1,7 @@
 // utils/resumeQualityV3.js — resume coach v3 (flag resumeCoachV3): "resume quality" as a recruiter reads it.
-// Server only. resumeStrengthV2 (utils/resumeRules.js, shared with the app byte for byte) stays exactly as it is for
-// older clients and for resume.strength.
+// Shared by the server and the app byte for byte (server: utils/resumeQualityV3.js, app: app/src/utils/resumeQualityV3.js,
+// with its helpers utils/roleKits.js, utils/skillTaxonomy.js and utils/plausibility.js; tests check they are identical).
+// resumeStrengthV2 (utils/resumeRules.js) stays exactly as it is for the flag off, older clients and resume.strength.
 //   resumeQualityV3(resume, { pageGot, spelling }) → { score, label, parts, caps, recruiterFlags, counts }
 //     pageGot: the page part from resumeStrengthV2's measured page (0..10), or 0 when not measured
 //     spelling: extra misspellings found by the cached AI check [{ word, suggestion }] (optional; the offline list and
@@ -10,8 +11,18 @@
 //         personally did → at most 50
 //   recruiterFlags: the top 3 issues, most serious first: { code, section, entryId, text, fix } (allFlags: every one, for
 //   the chat's review; not sent to the app)
+//   resumeStrengthV3(resume, page?, { spelling }) → the V3 score in resumeStrengthV2's shape, so the builder ring, the
+//     missing list and the gate use it unchanged: { version: 3, score, label, sections (the 5 parts), gaps (required:
+//     the minimums), suggestions (advice: the other recruiter flags), page, parts, caps, recruiterFlags, counts }.
+//     Minimums (owner, 13 Dec): contact details; education (degree + institute); a target role; fresher: 2 solid
+//     entries (a line saying what the student did), at least 1 a project unless "I don't have a project" was chosen
+//     (then a role or activity counts); experienced: 1 role with 2 lines (or the fresher alternative when waived); no
+//     empty entry (it carries remove: { field, entryId } for the one-tap "remove this empty entry"); no nonsense number;
+//     the page as in V2 (measured, one page, full enough).
+//   gapsForV3(resume, stepKey, page?, opts?) → the required V3 gaps of one builder step
+//   spellingText(resume) → the text the AI spelling check reads (the same text everywhere, so one cached result)
 'use strict';
-const { linesOf, strongLine, projectContributionIn, trackOf, fullName, VERBS } = require('./resumeRules');
+const { linesOf, strongLine, projectContributionIn, trackOf, fullName, VERBS, resumeStrengthV2, STEP, ALTERNATIVES } = require('./resumeRules');
 const { kitFor } = require('./roleKits');
 const { matchSkill, misspellingsIn, toolsIn, skillByName } = require('./skillTaxonomy');
 const { nonsenseMetric, unverifiedClaim, teamOnly } = require('./plausibility');
@@ -28,9 +39,9 @@ function targetRoleOf(r) { return str((r.targetJob && r.targetJob.jobTitle) || (
 // every entry with its lines: projects, roles, activities (volunteering counts as an activity)
 function entriesOf(r) {
   const out = [];
-  list(r.projects).forEach((p) => out.push({ section: 'projects', id: p && p._id ? String(p._id) : null, title: str(p && p.name), lines: linesOf(p, 'bullets'), tools: list(p && p.technologies).map(str), entry: p || {} }));
-  list(r.workExperience).forEach((w) => out.push({ section: 'experience', id: w && w._id ? String(w._id) : null, title: [str(w && w.position), str(w && w.company)].filter(Boolean).join(' at '), lines: linesOf(w, 'achievements'), tools: [], current: !!(w && w.current), entry: w || {} }));
-  list(r.activities).concat(list(r.volunteering)).forEach((a) => out.push({ section: 'activities', id: a && a._id ? String(a._id) : null, title: [str(a && a.role), str(a && a.organisation)].filter(Boolean).join(', '), lines: linesOf(a, 'bullets'), tools: [], current: !!(a && a.current), entry: a || {} }));
+  list(r.projects).forEach((p) => out.push({ section: 'projects', field: 'projects', id: p && p._id ? String(p._id) : null, title: str(p && p.name), lines: linesOf(p, 'bullets'), tools: list(p && p.technologies).map(str), entry: p || {} }));
+  list(r.workExperience).forEach((w) => out.push({ section: 'experience', field: 'workExperience', id: w && w._id ? String(w._id) : null, title: [str(w && w.position), str(w && w.company)].filter(Boolean).join(' at '), lines: linesOf(w, 'achievements'), tools: [], current: !!(w && w.current), entry: w || {} }));
+  [['activities', list(r.activities)], ['volunteering', list(r.volunteering)]].forEach(([field, xs]) => xs.forEach((a) => out.push({ section: 'activities', field, id: a && a._id ? String(a._id) : null, title: [str(a && a.role), str(a && a.organisation)].filter(Boolean).join(', '), lines: linesOf(a, 'bullets'), tools: [], current: !!(a && a.current), entry: a || {} })));
   return out;
 }
 const isEmptyEntry = (e) => e.lines.length === 0;
@@ -150,4 +161,106 @@ function resumeQualityV3(resume, opts) {
 }
 const round = (n) => Math.round(n * 10) / 10;
 
-module.exports = { resumeQualityV3, entriesOf, solidCount, contributionLine, targetRoleOf };
+// ---------- shared by the chat, /quality and the builder ----------
+// the text the AI spelling check reads: the summary, every entry's title and lines, the education lines (one line each)
+function spellingText(resume) {
+  const r = resume || {};
+  const parts = [str(r.professionalSummary && r.professionalSummary.summary)];
+  entriesOf(r).forEach((e) => { parts.push(e.title); e.lines.forEach((l) => parts.push(l)); });
+  list(r.education).forEach((e) => { parts.push(str(e && e.degree)); parts.push(str(e && e.description)); });
+  return parts.map((x) => str(x).replace(/\s+/g, ' ')).filter(Boolean).join('\n').slice(0, 6000);
+}
+
+// ---------- the V3 score in V2's shape (the builder ring, the missing list, the gate) ----------
+const waivedKey = (r, key) => list(r && r.settings && r.settings.waived).indexOf(key) >= 0;
+const plural = (n, one, many) => n + ' ' + (n === 1 ? one : many);
+const GAP_TEXT_V3 = {
+  target: { why: 'a recruiter reads every line against the job you want; without one nothing reads as relevant.', fresher: 'Social media marketing intern', experienced: 'Backend engineer' },
+  projects: { why: 'a solid entry says what you made, wrote or organised yourself; that is what a recruiter shortlists on.', fresher: 'Designed 12 Instagram posts in Canva for the Business Society\'s orientation week', experienced: 'Built the refunds screen of the payments app in React' },
+  project_detail: { why: 'a project only counts when one line says what you personally did.', fresher: 'Wrote the survey and analysed 40 responses in Excel', experienced: 'Wrote the API for order tracking' },
+  experience: { why: 'experienced resumes are read for what you did at work.', fresher: 'Tutor (part-time): taught O level maths to 3 students', experienced: 'Backend Engineer, Sample Payments, Jul 2024 – Present' },
+  experience_bullets: { why: '2–4 lines per role show what you did; one line looks thin.', fresher: 'Taught O level maths to 3 students and prepared weekly tests', experienced: 'Built the refunds service used by 40 merchants' },
+  empty_entry: { why: 'an empty entry looks unfinished to a recruiter: fill it or remove it.', fresher: 'Made posters in Canva for the society\'s charity drive', experienced: 'Maintained the billing service' },
+  nonsense_metric: { why: 'a number that can\'t be true (or "by 1") makes a recruiter doubt the rest.', fresher: 'Posted 3 times a week on the society page', experienced: 'Cut page load time from 3 s to 1 s' },
+};
+function resumeStrengthV3(resume, page, opts) {
+  const r = resume || {};
+  const o = opts || {};
+  const v2 = resumeStrengthV2(r, page);
+  const pageSec = v2.sections.find((s) => s.key === 'page') || { got: 0, points: 10, ok: false };
+  const q = resumeQualityV3(r, { pageGot: pageSec.got, spelling: o.spelling });
+  const fresher = trackOf(r) === 'fresher';
+  const gaps = [];
+  const suggestions = [];
+  function gap(key, section, required, text, extra) {
+    const tx = GAP_TEXT_V3[key] || {};
+    const g = { key: key, section: section, step: STEP[section] || null, stepKey: section, required: !!required, text: text, why: tx.why || '', example: { fresher: tx.fresher || '', experienced: tx.experienced || '' }, waivable: !!ALTERNATIVES[key], v3: true };
+    if (g.waivable) g.alternative = ALTERNATIVES[key];
+    if (extra) for (const k in extra) g[k] = extra[k];
+    (required ? gaps : suggestions).push(g);
+    return g;
+  }
+  // contact details, education and the page: V2's own items (same keys, texts and examples)
+  const KEEP = ['name', 'email', 'phone', 'city', 'education', 'education_degree', 'page_unmeasured', 'page_over', 'page_fill'];
+  v2.gaps.filter((g) => KEEP.indexOf(g.key) >= 0).forEach((g) => gaps.push(g));
+  v2.suggestions.filter((g) => ['linkedin', 'education_grade', 'extras', 'activities'].indexOf(g.key) >= 0).forEach((g) => suggestions.push(g));
+  if (!targetRoleOf(r)) gap('target', 'summary', true, 'pick the job you want (e.g. "marketing intern")');
+
+  const es = entriesOf(r);
+  const solid = es.filter((e) => e.lines.some(contributionLine));
+  if (fresher) {
+    const waivedP = waivedKey(r, 'projects');
+    const needCount = Math.max(0, 2 - solid.length);
+    const needProject = !waivedP && !solid.some((e) => e.section === 'projects');
+    const need = Math.max(needCount, needProject ? 1 : 0);
+    if (need) {
+      gap('projects', 'projects', true, needProject && need === 1 ? 'add a project with a line on what you made or did'
+        : 'add ' + plural(need, 'more entry', 'more entries') + ' with a line on what you did (' + (needProject ? 'one of them a project' : waivedP ? 'a project, role or activity' : 'a project, role or activity') + ')', { need: need });
+      // a project that is there but doesn't say what they did can count once it does: offer that too
+      es.filter((e) => e.section === 'projects' && e.lines.length && !e.lines.some(contributionLine)).forEach((e) => {
+        gap('project_detail', 'projects', true, 'explain what you personally made, researched or tested for "' + (e.title || 'your project') + '"', { entry: e.title, entryId: e.id || undefined, short: 'explain what you personally made, researched or tested' });
+      });
+    }
+  } else {
+    const roles = es.filter((e) => e.section === 'experience');
+    const met = roles.some((e) => e.lines.length >= 2) || (waivedKey(r, 'experience') && solid.length >= 1);
+    if (!met) {
+      const w = roles.filter((e) => e.lines.length > 0)[0];
+      if (w) gap('experience_bullets', 'experience', true, 'add ' + plural(2 - w.lines.length, 'more line', 'more lines') + ' to ' + (w.title || 'your role'), { need: 2 - w.lines.length, entry: w.title, entryId: w.id || undefined, short: 'add ' + plural(2 - w.lines.length, 'more line', 'more lines') });
+      else gap('experience', 'experience', true, waivedKey(r, 'experience') ? 'add ' + ALTERNATIVES.experience : roles.length ? 'add 2 lines on what you did to one of your roles' : 'add an internship, job or volunteer role');
+    }
+  }
+  // never blocks for long: each empty entry offers "remove this empty entry" (remove: the entry to delete)
+  es.filter(isEmptyEntry).forEach((e) => {
+    const name = e.title ? '"' + e.title + '"' : 'an empty ' + (e.section === 'projects' ? 'project' : e.section === 'experience' ? 'role' : 'activity');
+    gap('empty_entry', e.section, true, name + ' has nothing in it: add 1–2 lines on what you did, or remove it', { entry: e.title, entryId: e.id || undefined, short: 'add 1–2 lines, or remove it', removable: !!e.id, remove: e.id ? { field: e.field, entryId: e.id } : undefined });
+  });
+  es.forEach((e) => {
+    const hit = e.lines.map(nonsenseMetric).filter(Boolean)[0];
+    if (hit) gap('nonsense_metric', e.section, true, '"' + hit + '" in ' + (e.title || 'an entry') + ' reads as a typo or a joke: remove the number, or give the real figure', { entry: e.title, entryId: e.id || undefined, phrase: hit, short: 'remove "' + hit + '" or give the real figure' });
+  });
+  // the other recruiter flags: advice, most serious first (the minimums above already cover these codes)
+  const COVERED = ['empty_entry', 'nonsense_metric', 'no_target'];
+  q.allFlags.filter((f) => COVERED.indexOf(f.code) < 0).forEach((f) => {
+    const section = f.section === 'target' ? 'summary' : f.section || 'language';
+    gap(f.code, section, false, f.text, { why: f.fix || '', entryId: f.entryId || undefined, recruiter: true });
+  });
+
+  const parts = q.parts;
+  const sections = [
+    { key: 'fit', label: 'fit to the job', points: 25, got: parts.fit, ok: parts.fit >= 20, optional: false },
+    { key: 'lines', label: 'line quality', points: 30, got: parts.lines, ok: parts.lines >= 24, optional: false },
+    { key: 'language', label: 'language', points: 15, got: parts.language, ok: parts.language >= 15, optional: false },
+    { key: 'completeness', label: 'completeness', points: 20, got: parts.completeness, ok: parts.completeness >= 16, optional: false },
+    { key: 'page', label: 'page fill', points: 10, got: parts.page, ok: !!pageSec.ok, optional: false },
+  ];
+  return { version: 3, score: q.score, label: q.label, sections: sections, gaps: gaps, suggestions: suggestions, page: v2.page, parts: parts, caps: q.caps, recruiterFlags: q.recruiterFlags, counts: q.counts };
+}
+// the required V3 gaps of one builder step (page gaps belong to the final check), like resumeRules gapsFor
+function gapsForV3(resume, stepKey, page, opts) {
+  const map = { personal: ['personal'], summary: ['summary'], education: ['education'], experience: ['experience'], projects: ['projects'], skills: ['skills'], activities: ['activities'] };
+  const keys = map[stepKey] || [];
+  return resumeStrengthV3(resume, page, opts).gaps.filter((x) => keys.indexOf(x.section) >= 0);
+}
+
+module.exports = { resumeQualityV3, resumeStrengthV3, gapsForV3, spellingText, entriesOf, solidCount, contributionLine, targetRoleOf };

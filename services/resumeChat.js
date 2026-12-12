@@ -3,7 +3,7 @@
 //   - one question at a time, section by section in the track's order (fresher: contact, target, education, projects,
 //     skills, activities, then experience as optional; experienced: contact, target, experience first), covering every
 //     section (contact, summary, skills, certifications, awards, languages too), "another project / role?" until the
-//     minimums (utils/resumeRules resumeStrengthV2) are met, then the gap check, asking again until it passes
+//     minimums (utils/resumeRules resumeStrengthV2; V3's with coach v3) are met, then the gap check, asking again until it passes
 //   - follow-ups when an answer is thin: what did you do, which tools, any result or number (the coach's own questions
 //     from services/resumeCoach bullets are used, never ignored)
 //   - English, Urdu and Roman Urdu: each answer is first translated to English (triage), the fields are pulled from the
@@ -191,17 +191,44 @@ const firstMissingContact = (r) => {
   if (!str(pi.city) && !str(pi.location)) return "city";
   return null;
 };
-const minimumMet = (resume, topic) => {
+// coach v3 round 2: with v3 active (flag + the new app's X-Resume-Client header) the chat's gaps and minimums are the
+// V3 score's (utils/resumeQualityV3 resumeStrengthV3, the same as the app's builder); otherwise V2, exactly as before.
+// st.spell: the AI spelling result of the resume's current text (by hash), refreshed in finish(); the minimums never
+// depend on it (spelling is advice), so a stale one only changes the score until the next answer.
+const spellKey = (resume) => require("crypto").createHash("sha256").update(require("../utils/resumeQualityV3").spellingText(resume)).digest("hex").slice(0, 32);
+const spellOf = (st, resume) => (st && st.spell && st.spell.key && st.spell.key === spellKey(resume) ? list(st.spell.words) : []);
+function strengthOf(st, resume) {
+  if (!(st && st.v3)) return resumeStrengthV2(resume, null);
+  return require("../utils/resumeQualityV3").resumeStrengthV3(resume, null, { spelling: spellOf(st, resume) });
+}
+async function refreshSpell(st, resume, userId) {
+  const key = spellKey(resume);
+  if (st.spell && st.spell.key === key) return;
+  const words = await require("./resumeCoach").spelling(require("../utils/resumeQualityV3").spellingText(resume), { userId });
+  st.spell = { key, words: list(words).slice(0, 12) };
+}
+const minimumMet = (resume, topic, st) => {
+  if (st && st.v3) {
+    const Q = require("../utils/resumeQualityV3");
+    // V3 (fresher): a project that says what the student did, and 2 such entries in all (a society or work role
+    // counts as the second; "I don't have a project" waives the project); experience: V3's experience minimum
+    if (topic === "projects") {
+      if (trackOf(resume) !== "fresher") return true;
+      const solid = Q.entriesOf(resume).filter((e) => e.lines.some(Q.contributionLine));
+      return solid.length >= 2 && (list(resume.settings && resume.settings.waived).includes("projects") || solid.some((e) => e.section === "projects"));
+    }
+    return !strengthOf(st, resume).gaps.some((g) => g.key === "experience" || g.key === "experience_bullets");
+  }
   const gaps = resumeStrengthV2(resume, null).gaps.filter((g) => g.section === ({ projects: "projects", experience: "experience" })[topic]);
   return gaps.filter((g) => g.key === "projects" || g.key === "experience").length === 0;
 };
 
 const gapIdentity = (gap) => [gap.key, gap.entryId || gap.entry || ""].join(":");
-const contentGaps = (resume) => resumeStrengthV2(resume, null).gaps.filter((gap) => gap.section !== "page");
+const contentGaps = (resume, st) => strengthOf(st, resume).gaps.filter((gap) => gap.section !== "page");
 
 function advanceReview(st, resume, out) {
   if (st.v3 && v3().reviewFlag(st, resume, out)) return;
-  const gaps = contentGaps(resume);
+  const gaps = contentGaps(resume, st);
   const priority = ["personal", "education", ...(st.track === "fresher" ? ["projects", "experience"] : ["experience", "projects"]), "skills", "summary"];
   const ordered = [...gaps].sort((a, b) => priority.indexOf(a.section) - priority.indexOf(b.section));
   for (const gap of ordered) {
@@ -227,7 +254,7 @@ function advance(st, resume, out) {
   for (let guard = 0; guard < 40; guard += 1) {
     if (st.topic === "gaps") {
       if (st.v3 && v3().reviewFlag(st, resume, out)) return;
-      const gaps = resumeStrengthV2(resume, null).gaps.filter((g) => g.section !== "page");
+      const gaps = strengthOf(st, resume).gaps.filter((g) => g.section !== "page");
       if (!gaps.length) { st.topic = "done"; st.phase = null; out.done = true; out.messages.push("your resume has what it needs. open the builder to check how full the page is, then pick a template."); return; }
       // still missing after many rounds (the student keeps skipping): say so honestly, never "done"
       if (st.gapRound > 3 * gaps.length + 2) { st.topic = "done"; st.phase = null; out.done = true; out.messages.push(`${gaps.length} ${gaps.length === 1 ? "thing is" : "things are"} still missing. open the builder: the checklist there shows each one with an example.`); return; }
@@ -272,7 +299,7 @@ function advance(st, resume, out) {
       if (!st.phase) {
         // experience on the experienced track, projects always: the minimum decides whether to ask "another?"
         const have = list(resume[ENTRY[t].field]).length;
-        if (have && !st.entryId && st.asked === 0 && minimumMet(resume, t)) { st.phase = "more"; out.messages.push(`you have ${have} ${have === 1 ? ENTRY[t].noun : `${ENTRY[t].noun === "activity" ? "activities" : `${ENTRY[t].noun}s`}`} already. another one? (or say no)`); return; }
+        if (have && !st.entryId && st.asked === 0 && minimumMet(resume, t, st)) { st.phase = "more"; out.messages.push(`you have ${have} ${have === 1 ? ENTRY[t].noun : `${ENTRY[t].noun === "activity" ? "activities" : `${ENTRY[t].noun}s`}`} already. another one? (or say no)`); return; }
         st.phase = "entry"; out.messages.push(st.v3 && t === "projects" ? v3().projectAsk(resume, have) : have ? `let's add another ${ENTRY[t].noun}. ${ENTRY[t].ask.replace(/^tell me about a project: /, "")}` : ENTRY[t].ask); return;
       }
       return; // a phase is waiting for an answer
@@ -310,6 +337,7 @@ function focusGap(st, resume, g, out) {
   const findEntry = (field) => list(resume[field]).find((e) => g.entryId
     ? String(e._id) === g.entryId
     : [e.name, e.company, e.position, e.organisation, e.role].some((x) => str(x) && g.entry && g.entry.includes(str(x))));
+  if (st.v3 && v3().FOCUS_V3.has(g.key)) return v3().focusV3(st, resume, g, out); // round 2: V3 missing items
   switch (g.key) {
     case "name": case "email": case "phone": case "city": case "linkedin": return back("contact", g.key, QUESTIONS[`contact_${g.key}`]);
     case "summary": case "summary_role": return back("summary", "write", null, { rewrite: true }) && ((out.needSummary = true));
@@ -519,7 +547,7 @@ async function entryAnswer(st, doc, text, original, out, skip, named) {
   }
   if (st.phase === "entry") {
     if (skip) {
-      if (t === "projects" && !minimumMet(plainOf(doc), "projects")) { out.messages.push("projects matter most on a student resume, so we'll come back to this. a class assignment counts too."); }
+      if (t === "projects" && !minimumMet(plainOf(doc), "projects", st)) { out.messages.push("projects matter most on a student resume, so we'll come back to this. a class assignment counts too."); }
       nextTopic(st); return;
     }
     const f = t === "projects"
@@ -656,9 +684,9 @@ async function followUp(st, doc, out, afterResult = false) {
 function afterEntry(st, doc, out) {
   if (st.review || st.focus || st.fromDiscovery) { nextTopic(st); return; }
   const t = st.topic;
-  const met = t === "projects" ? minimumMet(plainOf(doc), "projects") : t === "experience" ? minimumMet(plainOf(doc), "experience") || trackOf(plainOf(doc)) === "fresher" : true;
+  const met = t === "projects" ? minimumMet(plainOf(doc), "projects", st) : t === "experience" ? minimumMet(plainOf(doc), "experience", st) || trackOf(plainOf(doc)) === "fresher" : true;
   Object.assign(st, { phase: met ? "more" : "entry", entryId: null, field: null, facts: {}, originals: [], tries: 0, askedTools: false, askedResult: false });
-  out.messages.push(met ? `another ${ENTRY[t].noun}? (or say no)` : `let's add one more ${ENTRY[t].noun}: freshers need at least 2. ${ENTRY[t].again}`);
+  out.messages.push(met ? `another ${ENTRY[t].noun}? (or say no)` : st.v3 ? `let's add one more ${ENTRY[t].noun}: freshers need 2 entries that say what they did (a society or work role counts too). ${ENTRY[t].again}` : `let's add one more ${ENTRY[t].noun}: freshers need at least 2. ${ENTRY[t].again}`);
   out.waiting = true;
 }
 
@@ -701,6 +729,12 @@ async function finish(doc, session, st, out) {
   if (!out.waiting && !out.done && !out.suggestions) advance(st, plainOf(doc), out);
   if (out.needSummary) { delete out.needSummary; await writeSummary(st, doc, out); }
   for (let n = 0; out.needRewrite && st.v3 && n < 12; n += 1) { const job = out.needRewrite; delete out.needRewrite; await v3().reviewRewrite(st, doc, out, job, { entryOf, nextTopic, advance }); }
+  delete st.modeSwitched;
+  if (st.v3) { // round 2: the same cached AI spelling as /quality, and the result stored on the resume (nothing reads it yet)
+    const before = plainOf(doc);
+    await refreshSpell(st, before, out.ctx && out.ctx.userId);
+    doc.set("quality", v3().storedQuality(v3().qualityOf(before, spellOf(st, before))));
+  }
   doc.set("settings.gate", true); // made / edited with the gap check
   await doc.save();
   const now = new Date();
@@ -711,15 +745,24 @@ async function finish(doc, session, st, out) {
   session.markModified("messages"); session.markModified("state");
   await session.save();
   const plain = plainOf(doc);
-  const res = { messages: fresh, suggestions: out.suggestions || null, state: publicState(st), done: session.done, gaps: resumeStrengthV2(plain, null).gaps.filter((g) => g.section !== "page"), resume: plain };
-  if (st.v3) res.quality = v3().qualityOf(plain);
+  const res = { messages: fresh, suggestions: out.suggestions || null, state: publicState(st), done: session.done, gaps: strengthOf(st, plain).gaps.filter((g) => g.section !== "page"), resume: plain };
+  if (st.v3) res.quality = v3().qualityOf(plain, spellOf(st, plain));
   return res;
 }
 
 /** open the chat (first question, or where it left off); topic: a gap key from the gap check ("help me write this"),
  *  alt: the student said "I really don't have this" for that gap (the coach offers the fresher alternative) */
 function withCtx(st, ctx) {
+  const was = !!st.v3;
   st.v3 = !!(ctx && ctx.v3);
+  // round 2: the student moved between the new app (v3) and an older one (v2) mid-chat. The other mode's open question
+  // (discovery, a challenge, a skills question, a rewrite waiting to be kept) is dropped; the next question comes from
+  // this mode's plan. The conversation so far stays.
+  if (was !== st.v3 && st.topic && st.topic !== "done") {
+    Object.assign(st, { topic: null, phase: null, entryId: null, field: null, facts: {}, originals: [], tries: 0, asked: 0, askedTools: false, askedResult: false, challenged: [] });
+    for (const k of ["jogger", "challenge", "skillQ", "skillChanges", "skillSuggest", "fromDiscovery", "focus", "activeGap", "pending"]) delete st[k];
+    st.modeSwitched = true;
+  }
   if (st.v3 && !st.planV3) { const cur = st.plan && st.plan[st.i]; st.plan = PLAN_V3[st.track] || st.plan; st.planV3 = true; const j = cur ? st.plan.indexOf(cur) : -1; st.i = j >= 0 ? j : Math.min(st.i, st.plan.length); }
   else if (!st.v3 && st.planV3) { const cur = st.plan && st.plan[st.i]; st.plan = PLAN[st.track] || st.plan; st.planV3 = false; const j = cur ? st.plan.indexOf(cur) : -1; st.i = j >= 0 ? j : Math.min(st.i, st.plan.length); }
   return st;
@@ -732,7 +775,7 @@ async function start(userId, resumeId, { topic, entryId, alt, review } = {}, ctx
   const openingReview = !st.review && (review || !!plainResume.uploadedResume?.uploadDate);
   if (openingReview) st.review = true;
   if (topic) {
-    const report = resumeStrengthV2(plainOf(doc), null);
+    const report = strengthOf(st, plainOf(doc));
     const gap = [...report.gaps, ...report.suggestions].find((x) => x.key === topic && (!entryId || x.entryId === entryId));
     if ((entryId || (review && !alt)) && !gap) throw new ChatError(404, "GAP_NOT_FOUND", "this missing item has changed. go back and choose an item from the updated list.");
     const g = gap || { key: topic };
@@ -762,22 +805,29 @@ async function start(userId, resumeId, { topic, entryId, alt, review } = {}, ctx
       }
     }
   }
-  const report = st.review ? resumeStrengthV2(plainResume, null) : null;
+  const report = st.review ? strengthOf(st, plainResume) : null;
   const outdated = report && st.activeGap && !st.pending
     && ![...report.gaps, ...report.suggestions].some((gap) => gapIdentity(gap) === st.activeGap);
-  const resumeReview = !topic && !st.pending && (openingReview || outdated || (st.review && session.done && contentGaps(plainResume).some((gap) => !list(st.deferredGaps).includes(gapIdentity(gap)))));
+  const resumeReview = !topic && !st.pending && (openingReview || outdated || (st.review && session.done && contentGaps(plainResume, st).some((gap) => !list(st.deferredGaps).includes(gapIdentity(gap)))));
   if (resumeReview) {
     nextTopic(st);
     delete st.activeGap;
   }
-  if (!list(session.messages).length || topic || resumeReview) {
+  if (!list(session.messages).length || topic || resumeReview || st.modeSwitched) {
     const res = await finish(doc, session, st, out);
     return { ...res, all: session.messages };
   }
   const pending = (session.state || {}).pending || null;
   const plain = plainOf(doc);
-  const res = { messages: [], all: session.messages, suggestions: pending, state: publicState(st), done: !!session.done, gaps: resumeStrengthV2(plain, null).gaps.filter((g) => g.section !== "page"), resume: plain };
-  if (st.v3) res.quality = v3().qualityOf(plain);
+  const res = { messages: [], all: session.messages, suggestions: pending, state: publicState(st), done: !!session.done, gaps: strengthOf(st, plain).gaps.filter((g) => g.section !== "page"), resume: plain };
+  if (st.v3) {
+    const before = st.spell && st.spell.key;
+    await refreshSpell(st, plain, userId);
+    res.quality = v3().qualityOf(plain, spellOf(st, plain));
+    res.gaps = strengthOf(st, plain).gaps.filter((g) => g.section !== "page");
+    await Resume().updateOne({ _id: doc._id, user: userId }, { $set: { quality: v3().storedQuality(res.quality) } });
+    if (before !== st.spell.key) { session.state = { ...(session.state || {}), spell: st.spell }; session.markModified("state"); await session.save(); }
+  }
   return res;
 }
 
@@ -898,4 +948,5 @@ async function next(userId, resumeId, ctx = {}) {
   return finish(doc, session, st, out);
 }
 
-module.exports = { start, say, keep, next, ChatError, SKIP_RE, YES_RE, ABUSE_RE, triage, datesIn, keepOriginal, nameIn, numbersOk, PLAN, PLAN_V3, str, list, plainOf, cardOf, entryOf, QUESTIONS, ENTRY };
+module.exports = {
+  strengthOf, minimumMet, spellKey, start, say, keep, next, ChatError, SKIP_RE, YES_RE, ABUSE_RE, triage, datesIn, keepOriginal, nameIn, numbersOk, PLAN, PLAN_V3, str, list, plainOf, cardOf, entryOf, QUESTIONS, ENTRY };

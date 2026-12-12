@@ -1,5 +1,10 @@
 // utils/roleKits.js — resume coach v3 (flag resumeCoachV3): one kit per target role we list.
-//   kitFor(targetRole) → the kit, or null when the role isn't one of ours (the coach then asks generic questions)
+// Shared by the server and the app byte for byte (app: app/src/utils/<same name>; tests check they are identical).
+//   kitFor(targetRole) → the kit, or null when the role isn't one of ours (the coach then asks generic questions).
+//   The first kit whose match fits wins, so the specific kits come first: content writing before social media
+//   ("content writer" vs "content creator"), accounting / finance and data before business, customer support before
+//   sales, teaching before HR ("trainer" vs "training"). 11 kits (round 2, owner 13 Dec: finance roles moved from
+//   business to accounting / finance).
 //   kit: { key, label, match, joggers: [{ q, section }] (3, asked in discovery), core: [skill names] (what a
 //          recruiter expects; used for fit and skill suggestions), keywords (relevance of an entry), examples (2
 //          bullets, shown as examples only, never written onto a resume), projectHint (the project question) }
@@ -9,8 +14,73 @@
 
 const KITS = [
   {
+    key: 'writing', label: 'content writing',
+    match: /\b(content writ\w*|writer|writing|copywrit\w*|blog\w*|editor|editorial|proofread\w*|journalis\w*|technical writ\w*|ghostwrit\w*)\b/i,
+    joggers: [
+      { q: 'What have you written that someone else read: articles, blog posts, a society newsletter, captions? Where was it published?', section: 'projects' },
+      { q: 'Have you written or edited for anyone: a client, a society, a magazine, a website? What did you write?', section: 'experience' },
+      { q: 'Any class report, research paper or essay you are proud of? What was it about?', section: 'projects' },
+    ],
+    core: ['Content Writing', 'Copywriting', 'SEO', 'WordPress', 'Proofreading', 'Blogging', 'Research Writing', 'Communication'],
+    keywords: /\b(wrote|written|writing|write|article|articles|blog|post|posts|newsletter|caption|captions|copy|content|seo|edited|editing|proofread|wordpress|magazine|essay|research|report)\b/i,
+    examples: ['Wrote 6 blog posts on study tips for the university society\'s website', 'Edited and proofread the monthly newsletter of the Literary Society'],
+    projectHint: 'articles, blog posts or reports you wrote',
+  },
+  {
+    key: 'acct', label: 'accounting / finance',
+    match: /\b(account\w*|audit\w*|financ\w*|tax\w*|bookkeep\w*|bank\w*|investment|treasury|credit analyst|acca|ca trainee|chartered|payroll officer)\b/i,
+    joggers: [
+      { q: 'Have you kept accounts or records for anyone: a family business, a shop, a society\'s funds? What did you record?', section: 'experience' },
+      { q: 'Any accounting, audit or finance assignment: financial statements, ratio analysis, a valuation? Which company was it about?', section: 'projects' },
+      { q: 'Have you used Excel, QuickBooks or Tally for a budget, a ledger or a report? What was it for?', section: 'projects' },
+    ],
+    core: ['Accounting', 'Bookkeeping', 'Financial Reporting', 'Microsoft Excel', 'QuickBooks', 'Tally', 'Taxation', 'Attention to Detail'],
+    keywords: /\b(accounts?|accounting|ledger|journal|bookkeeping|invoice|invoices|audit|tax|budget|finance|financial|statements?|balance sheet|ratio|valuation|reconcil\w*|excel|quickbooks|tally|cash|expenses?)\b/i,
+    examples: ['Recorded daily sales and expenses in Excel for the family shop and reconciled them each week', 'Prepared a ratio analysis of a listed cement company\'s financial statements for a class assignment'],
+    projectHint: 'financial statements, a ratio analysis, a budget or ledger you kept',
+  },
+  {
+    key: 'data', label: 'data / analytics',
+    match: /\b(data analy\w*|data entry|analytics|business intelligence|bi analyst|bi developer|reporting analyst|insights analyst|mis officer|data officer)\b/i,
+    joggers: [
+      { q: 'Have you collected or cleaned data for anything: a survey, a class project, a society sign-up sheet? What was it about?', section: 'projects' },
+      { q: 'Have you made charts, a dashboard or a report from data, in Excel, Power BI or Python? What did it show?', section: 'projects' },
+      { q: 'Have you kept records or sheets for anyone: a shop, an office, a society? What did you track?', section: 'experience' },
+    ],
+    core: ['Microsoft Excel', 'SQL', 'Power BI', 'Tableau', 'Python', 'Data Cleaning', 'Data Visualization', 'Statistics'],
+    keywords: /\b(data|dataset|survey|excel|sheet|sheets|sql|python|power bi|tableau|dashboard|chart|charts|analysis|analysed|analyzed|statistics|records?|cleaned|report|trend|insights?)\b/i,
+    examples: ['Cleaned 300 survey responses in Excel and charted the main findings for a marketing class', 'Built a Power BI dashboard of the society\'s event attendance by semester'],
+    projectHint: 'a survey you analysed, a dashboard, a data report',
+  },
+  {
+    key: 'support', label: 'customer support',
+    match: /\b(customer (?:support|service|care|success|experience)|call cent\w*|contact cent\w*|support (?:agent|associate|executive|representative|specialist|officer)|help ?desk|csr|chat support|client support)\b/i,
+    joggers: [
+      { q: 'Have you helped customers or members with questions or problems: at a shop, a desk, online or on the phone? Where?', section: 'experience' },
+      { q: 'Have you handled complaints or requests for anyone: a society, an event, a family business? What did you do?', section: 'experience' },
+      { q: 'Have you answered messages or emails for a page, a society or a small business? What did people ask?', section: 'activities' },
+    ],
+    core: ['Customer Service', 'Complaint Handling', 'Ticket Handling', 'Live Chat Support', 'Zendesk', 'CRM Management', 'Communication', 'Active Listening'],
+    keywords: /\b(customers?|clients?|members?|queries|questions|complaints?|requests?|tickets?|calls?|phone|chat|messages|emails?|help ?desk|support|resolved|answered|orders?)\b/i,
+    examples: ['Answered customer questions and took phone orders at the family pharmacy after classes', 'Replied to members\' messages on the society\'s Instagram page during admissions week'],
+    projectHint: 'helping customers, handling questions or complaints',
+  },
+  {
+    key: 'teach', label: 'teaching / tutoring',
+    match: /\b(teach\w*|tutor\w*|tuition|lecturer|instructor|trainer|educator|teaching assistant|ta\b|coach(?:ing)? (?:for|of) students)\b/i,
+    joggers: [
+      { q: 'Have you taught or tutored anyone: tuition, younger siblings, an NGO class, a study group? Which subject and level?', section: 'experience' },
+      { q: 'Have you explained something to a group: a workshop, a class presentation, a society session? What was it on?', section: 'activities' },
+      { q: 'Have you made learning material: notes, worksheets, slides or a quiz? Who used it?', section: 'projects' },
+    ],
+    core: ['Tutoring', 'Lesson Planning', 'Classroom Management', 'Curriculum Development', 'Google Classroom', 'Presentation Skills', 'Communication', 'Patience'],
+    keywords: /\b(taught|teach|teaching|tutor|tutored|tutoring|tuition|students?|class|lesson|lessons|worksheets?|quiz|subject|o level|a level|matric|workshop|session|explained|notes)\b/i,
+    examples: ['Tutored 3 O level students in maths and prepared weekly practice tests', 'Ran a 2-session Excel workshop for first-year students in the Business Society'],
+    projectHint: 'tuition you gave, a workshop you ran, learning material you made',
+  },
+  {
     key: 'smm', label: 'social media / marketing',
-    match: /\b(social media|smm|marketing|content|brand|digital|community|influencer|copywrit|seo|advertis|media)\b/i,
+    match: /\b(social media|smm|marketing|content|brand|digital|community|influencer|seo|advertis|media)\b/i,
     joggers: [
       { q: 'Have you ever run or posted for a page: a society, a small business, a friend\'s shop or your own? Which page, and what did you post?', section: 'activities' },
       { q: 'Did you make posts, reels, videos or designs for anyone, for a class or a client? What were they for?', section: 'projects' },
@@ -22,15 +92,15 @@ const KITS = [
     projectHint: 'a class campaign, a brand analysis, posts you made for a page',
   },
   {
-    key: 'biz', label: 'business / finance',
-    match: /\b(business|finance|financial|account|audit|bank|analyst|operations|consult|management trainee|investment|tax|supply chain|procurement)\b/i,
+    key: 'biz', label: 'business',
+    match: /\b(business|analyst|operations|consult|management trainee|supply chain|procurement|strategy|entrepreneur|admin(?:istration)? officer|project coordinator)\b/i,
     joggers: [
       { q: 'Any case study, business plan or financial analysis for a class? Which company or idea was it about?', section: 'projects' },
       { q: 'Have you helped with a family business, a shop or anyone\'s accounts or stock? What did you handle?', section: 'experience' },
       { q: 'Did you work with data or numbers for a project: Excel sheets, a survey, a budget? What was it for?', section: 'projects' },
     ],
-    core: ['Microsoft Excel', 'Financial Analysis', 'Data Analysis', 'Market Research', 'Business Planning', 'Report Writing', 'Microsoft PowerPoint', 'Communication'],
-    keywords: /\b(business|finance|financial|budget|accounts?|excel|analysis|case study|market|sales|revenue|cost|plan|survey|data|report|stock|inventory|ratio|valuation)\b/i,
+    core: ['Microsoft Excel', 'Market Research', 'Business Planning', 'Competitor Analysis', 'Data Analysis', 'Report Writing', 'Microsoft PowerPoint', 'Communication'],
+    keywords: /\b(business|budget|excel|analysis|case study|market|sales|revenue|cost|plan|survey|data|report|stock|inventory|operations|strategy|competitor|process)\b/i,
     examples: ['Built an Excel budget for the society\'s welcome event and tracked spending against it', 'Analysed a local bakery\'s pricing for a class case study and presented 3 recommendations'],
     projectHint: 'a case study, a business plan, an Excel analysis',
   },

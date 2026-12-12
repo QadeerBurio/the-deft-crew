@@ -38,7 +38,7 @@ const RULES = [
 async function askJson(system, user, maxTokens = 500, opts = {}) {
   let use = model();
   if (opts.tier === "coach") {
-    if (require("../utils/userRateLimit").coachModelBudget.take(opts.userId)) use = coachModel();
+    if (await require("../utils/userRateLimit").coachModelBudget.take(opts.userId)) use = coachModel();
     else opts.capped = true;
   }
   const completion = await ai().chat.completions.create({
@@ -230,7 +230,8 @@ async function summaryV3(f = {}, ctx = {}) {
 // probeV3: the AI's wording for one follow-up (null when capped or unusable: the caller has a fixed question)
 async function probeV3(f = {}, ctx = {}) {
   const opts = { tier: "coach", userId: ctx.userId, temperature: 0.5 };
-  if (require("../utils/userRateLimit").coachModelBudget.used(ctx.userId) >= require("../utils/userRateLimit").coachModelBudget.max()) return null;
+  const budget = require("../utils/userRateLimit").coachModelBudget;
+  if ((await budget.used(ctx.userId)) >= budget.max()) return null;
   let out = {};
   try { out = await askJson(PROBE_PROMPT, { issue: str(f.issue, 40), entry: str(f.entry, 600), targetRole: str(f.targetRole, 100), format: { question: "...", example: "..." } }, 300, opts); } catch (e) { return null; }
   if (opts.capped) return null;
@@ -254,25 +255,39 @@ const VAGUE = ["hardworking", "hard working", "hard-working", "team player", "pa
 const firstWord = (t) => (str(t).match(/^[A-Za-z-]+/) || [""])[0].toLowerCase();
 const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1);
 
+// The AI spelling check of a text (coach v3 round 2): cached by the text's sha256 in this process and in Mongo
+// (models/ResumeSpellCache, 30 days), so the chat's score, /quality, the live checks and the builder all get the same
+// result for the same text. A new text costs one small-model call, counted against the user's daily spelling cap
+// (spellBudget, RATE_LIMIT_RESUME_SPELL_DAY_MAX); over the cap, without a user, or when the AI is down: [] (the offline
+// list in utils/skillTaxonomy still applies). A failure is never cached. Logged by error name only.
 const spellCache = new Map(); // sha256(text) → [{ word, suggestion }]
-async function spelling(text) {
-  const key = crypto.createHash("sha256").update(text).digest("hex");
+const remember = (key, words) => { if (spellCache.size > 2000) spellCache.delete(spellCache.keys().next().value); spellCache.set(key, words); };
+async function spelling(text, opts = {}) {
+  const t = String(text == null ? "" : text).slice(0, 6000);
+  if (!t.trim()) return [];
+  const key = crypto.createHash("sha256").update(t).digest("hex");
   if (spellCache.has(key)) return spellCache.get(key);
+  const Cache = require("../models/ResumeSpellCache");
+  try {
+    const row = await Cache.findOne({ key }).lean();
+    if (row) { const words = (Array.isArray(row.words) ? row.words : []).map((m) => ({ word: str(m && m.word, 40), suggestion: str(m && m.suggestion, 40) })).filter((m) => m.word && m.suggestion); remember(key, words); return words; }
+  } catch (e) { /* no cache: ask */ }
+  if (!(await require("../utils/userRateLimit").spellBudget.take(opts.userId))) return [];
   let found = [];
   try {
-    const out = await askJson("Find spelling mistakes in this English resume text. Ignore names, places, brands and technical terms. Return {\"mistakes\":[{\"word\":\"...\",\"suggestion\":\"...\"}]} (empty if none).", { text }, 200);
-    const words = new Set(text.toLowerCase().match(/[a-z']+/g) || []);
-    found = (Array.isArray(out.mistakes) ? out.mistakes : []).map((m) => ({ word: str(m?.word, 40), suggestion: str(m?.suggestion, 40) })).filter((m) => m.word && m.suggestion && words.has(m.word.toLowerCase()) && m.word.toLowerCase() !== m.suggestion.toLowerCase()).slice(0, 5);
+    const out = await askJson("Find spelling mistakes in this English resume text. Ignore names, places, brands and technical terms. Return {\"mistakes\":[{\"word\":\"...\",\"suggestion\":\"...\"}]} (empty if none).", { text: t }, 400);
+    const words = new Set(t.toLowerCase().match(/[a-z']+/g) || []);
+    found = (Array.isArray(out.mistakes) ? out.mistakes : []).map((m) => ({ word: str(m?.word, 40), suggestion: str(m?.suggestion, 40) })).filter((m) => m.word && m.suggestion && words.has(m.word.toLowerCase()) && m.word.toLowerCase() !== m.suggestion.toLowerCase()).slice(0, 12);
   } catch (e) {
-    console.warn("[resume-coach] spelling check unavailable:", e.message);
+    console.warn("[resume-coach] spelling check unavailable:", (e && e.name) || "Error");
     return [];
   }
-  if (spellCache.size > 2000) spellCache.delete(spellCache.keys().next().value);
-  spellCache.set(key, found);
+  remember(key, found);
+  try { await Cache.updateOne({ key }, { $set: { words: found, at: new Date() } }, { upsert: true }); } catch (e) { /* kept in this process */ }
   return found;
 }
 
-async function check({ field, text, current, spell = true } = {}) {
+async function check({ field, text, current, spell = true, userId = null } = {}) {
   const t = str(text, 1000);
   const issues = [];
   const add = (code, message, fix) => issues.push(fix != null ? { code, message, fix } : { code, message });
@@ -303,7 +318,7 @@ async function check({ field, text, current, spell = true } = {}) {
   if (vague.length) add("vague", `"${vague[0]}" says little on its own: show it with an example instead.`);
   if (spell && t.length >= 15 && (field === "bullet" || field === "summary")) {
     // the fix keeps the word's capital letter ("Recieved" → "Received")
-    for (const m of await spelling(t)) add("spelling", `"${m.word}" → "${m.suggestion}"`, t.replace(new RegExp(`\\b${m.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i"), (hit) => (/^[A-Z]/.test(hit) ? cap(m.suggestion) : m.suggestion)));
+    for (const m of await spelling(t, { userId })) add("spelling", `"${m.word}" → "${m.suggestion}"`, t.replace(new RegExp(`\\b${m.word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b`, "i"), (hit) => (/^[A-Z]/.test(hit) ? cap(m.suggestion) : m.suggestion)));
   }
   return { issues };
 }

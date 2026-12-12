@@ -1,11 +1,13 @@
 // utils/skillTaxonomy.js — resume coach v3 (flag resumeCoachV3): the curated skill list the coach matches against.
+// Shared by the server and the app byte for byte (app: app/src/utils/<same name>; tests check they are identical).
 //   matchSkill(text) → { kind: "exact", skill } | { kind: "close", skill } (a likely spelling: ask "did you mean …?")
 //                      | { kind: "none" } (ask what it is; never added as typed)
 //   skill: { name, group: "tools" | "hard" | "soft", stored: "tools" | "technical" | "soft", roles: [...] }
 //   Hard skills are stored in the resume's existing "technical" group (owner, 13 Dec: no schema change).
 //   toolsIn(text) → the taxonomy tools / technical skills named in a text (the fact guard: never add one)
 //   KNOWN_MISSPELLINGS: common resume misspellings, for the offline language check (no AI needed)
-// Roles: smm (social media / marketing), biz (business / finance), swe (software), design, hr, sales.
+// Roles: smm (social media / marketing), biz (business), swe (software), design, hr, sales, acct (accounting / finance),
+// data (data / analytics), writing (content writing), teach (teaching / tutoring), support (customer support).
 'use strict';
 
 // name | group | aliases (comma) | roles (comma)
@@ -21,11 +23,11 @@ Adobe InDesign|tools|indesign|design
 Adobe Lightroom|tools|lightroom|design,smm
 CapCut|tools|cap cut|smm,design
 Final Cut Pro|tools|final cut|smm,design
-Microsoft Excel|tools|excel,ms excel,msexcel|biz,hr,sales,smm
+Microsoft Excel|tools|excel,ms excel,msexcel|biz,hr,sales,smm,acct,data
 Microsoft Word|tools|ms word,msword|biz,hr,sales
 Microsoft PowerPoint|tools|powerpoint,ms powerpoint,ppt|biz,hr,sales,smm
 Microsoft Office|tools|ms office,office|biz,hr,sales
-Google Sheets|tools|sheets|biz,hr,sales,smm
+Google Sheets|tools|sheets|biz,hr,sales,smm,acct,data
 Google Docs|tools||biz,hr,smm
 Google Slides|tools||biz,smm
 Google Analytics|tools|ga4,google analytics 4|smm,biz
@@ -43,12 +45,12 @@ Trello|tools||biz,hr,smm
 Asana|tools||biz,hr
 Jira|tools||swe
 Slack|tools||swe
-Tableau|tools||biz
-Power BI|tools|powerbi|biz
+Tableau|tools||biz,data
+Power BI|tools|powerbi|biz,data
 SPSS|tools||biz,hr
-QuickBooks|tools|quick books|biz
+QuickBooks|tools|quick books|biz,acct
 SAP|tools||biz
-WordPress|tools|word press|smm,swe
+WordPress|tools|word press|smm,swe,writing
 Shopify|tools||smm,sales,biz
 Wix|tools||smm,design
 Git|tools||swe
@@ -70,7 +72,7 @@ YouTube|tools|you tube|smm
 LinkedIn|tools|linked in|smm,hr,sales
 JavaScript|hard|js,java script|swe
 TypeScript|hard|ts|swe
-Python|hard||swe,biz
+Python|hard||swe,biz,data
 Java|hard||swe
 C++|hard|cpp|swe
 C#|hard|csharp|swe
@@ -78,7 +80,7 @@ Kotlin|hard||swe
 Swift|hard||swe
 Dart|hard||swe
 PHP|hard||swe
-SQL|hard||swe,biz
+SQL|hard||swe,biz,data
 HTML|hard|html5|swe,design
 CSS|hard|css3|swe,design
 React|hard|react.js,reactjs,react js|swe
@@ -94,22 +96,22 @@ MySQL|hard|my sql|swe
 PostgreSQL|hard|postgres|swe
 REST APIs|hard|rest api,rest apis,api,apis|swe
 Machine Learning|hard|ml|swe
-Data Analysis|hard|data analytics,analysing data,analyzing data|biz,swe
-Data Visualization|hard|data visualisation|biz
-Statistics|hard|stats|biz
-Financial Analysis|hard||biz
-Financial Modelling|hard|financial modeling|biz
-Accounting|hard||biz
-Bookkeeping|hard|book keeping|biz
+Data Analysis|hard|data analytics,analysing data,analyzing data|biz,swe,data
+Data Visualization|hard|data visualisation|biz,data
+Statistics|hard|stats|biz,data
+Financial Analysis|hard||biz,acct
+Financial Modelling|hard|financial modeling|biz,acct
+Accounting|hard||biz,acct
+Bookkeeping|hard|book keeping|biz,acct
 Budgeting|hard||biz
 Market Research|hard|marketing research|smm,biz,sales
 Digital Marketing|hard||smm,sales
 Social Media Marketing|hard|smm|smm
 Social Media Management|hard|social media|smm
 Content Creation|hard|content creating|smm
-Content Writing|hard|content writer|smm
-Copywriting|hard|copy writing|smm,sales
-SEO|hard|search engine optimization,search engine optimisation|smm,swe
+Content Writing|hard|content writer|smm,writing
+Copywriting|hard|copy writing|smm,sales,writing
+SEO|hard|search engine optimization,search engine optimisation|smm,swe,writing
 Email Marketing|hard||smm,sales
 Community Management|hard||smm
 Influencer Marketing|hard||smm
@@ -136,32 +138,59 @@ Payroll|hard||hr,biz
 Lead Generation|hard|lead gen|sales,smm
 Cold Calling|hard||sales
 CRM Management|hard|crm|sales
-Customer Service|hard|customer support,customer care|sales,hr
+Customer Service|hard|customer support,customer care|sales,hr,support
 Business Development|hard|bd|sales,biz
 Business Planning|hard|business plan|biz
-Report Writing|hard||biz,hr
+Report Writing|hard||biz,hr,acct,data
 Project Management|hard||biz,swe
 Event Management|hard|event planning,events|smm,hr,biz
 Inventory Management|hard||biz
-Data Entry|hard||biz,hr
+Data Entry|hard||biz,hr,data,support
 Public Relations|hard|pr|smm
-Communication|soft|communication skills,communicating|smm,biz,swe,design,hr,sales
+Tally|tools|tally erp,tally prime|acct
+Xero|tools||acct
+Looker Studio|tools|google data studio,data studio|data,smm
+Zendesk|tools|zen desk|support
+Freshdesk|tools|fresh desk|support
+Intercom|tools||support
+Google Classroom|tools||teach
+Zoom|tools||teach,support,hr
+Microsoft Teams|tools|ms teams|teach,hr,biz
+Financial Reporting|hard|financial statements|acct
+Taxation|hard|tax filing,tax returns|acct
+Auditing|hard|internal audit|acct
+Data Cleaning|hard|data cleansing|data
+Dashboard Reporting|hard|dashboards|data,biz
+Proofreading|hard|proof reading|writing
+Copy Editing|hard|copyediting|writing
+Blogging|hard|blog writing|writing,smm
+Technical Writing|hard||writing,swe
+Research Writing|hard|academic writing|writing
+Lesson Planning|hard|lesson plans|teach
+Classroom Management|hard||teach
+Tutoring|hard|private tutoring|teach
+Curriculum Development|hard|curriculum design|teach
+Complaint Handling|hard|handling complaints,complaints handling|support,sales
+Ticket Handling|hard|support tickets,ticketing|support
+Live Chat Support|hard|chat support,live chat|support
+Communication|soft|communication skills,communicating|smm,biz,swe,design,hr,sales,writing,teach,support
 Teamwork|soft|team work,team player,collaboration,team collaboration|smm,biz,swe,design,hr,sales
 Leadership|soft|leading|smm,biz,swe,design,hr,sales
 Time Management|soft||smm,biz,swe,design,hr,sales
-Problem Solving|soft|problem-solving|smm,biz,swe,design,hr,sales
-Critical Thinking|soft||biz,swe
+Problem Solving|soft|problem-solving|smm,biz,swe,design,hr,sales,data,support
+Critical Thinking|soft||biz,swe,data
 Adaptability|soft|flexibility|smm,biz,swe,design,hr,sales
 Public Speaking|soft||smm,hr,sales
-Presentation Skills|soft|presenting,presentations,presentation|smm,biz,hr,sales
+Presentation Skills|soft|presenting,presentations,presentation|smm,biz,hr,sales,teach
 Creativity|soft|creative|smm,design
-Attention to Detail|soft|detail oriented|biz,design,hr
+Attention to Detail|soft|detail oriented|biz,design,hr,acct,data,writing
 Organisation|soft|organization,organisational skills,organizational skills,organising|smm,biz,hr
 Negotiation|soft|negotiating|sales,hr,biz
 Interpersonal Skills|soft|people skills|hr,sales
-Active Listening|soft|listening|hr,sales
+Active Listening|soft|listening|hr,sales,support
 Conflict Resolution|soft||hr
 Empathy|soft||hr,design
+Patience|soft||support,teach
 `;
 
 const norm = (s) => String(s == null ? '' : s).toLowerCase().replace(/[^a-z0-9+#.\s-]/g, ' ').replace(/[.-](?![a-z0-9])/g, ' ').replace(/\s+/g, ' ').trim();
