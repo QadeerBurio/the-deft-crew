@@ -22,6 +22,8 @@ const ai = () => {
   return client;
 };
 const model = () => process.env.OPENAI_MODEL || "gpt-4o-mini";
+// coach v3: rewrites, probes and the summary use the bigger coach model, capped per user per day (owner, 13 Dec)
+const coachModel = () => process.env.OPENAI_MODEL_COACH || "gpt-4o";
 class CoachError extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }
 
 const str = (v, max = 400) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, max);
@@ -32,13 +34,19 @@ const RULES = [
   "No first person (no I, me, my). English only. Plain words a recruiter reads in seconds.",
 ].join(" ");
 
-async function askJson(system, user, maxTokens = 500) {
+// opts.tier "coach": the coach model while this user's daily budget lasts (opts.capped is set to true when it doesn't)
+async function askJson(system, user, maxTokens = 500, opts = {}) {
+  let use = model();
+  if (opts.tier === "coach") {
+    if (require("../utils/userRateLimit").coachModelBudget.take(opts.userId)) use = coachModel();
+    else opts.capped = true;
+  }
   const completion = await ai().chat.completions.create({
-    model: model(),
+    model: use,
     messages: [{ role: "system", content: `${system} ${RULES} Reply with JSON only.` }, { role: "user", content: JSON.stringify(user) }],
     response_format: { type: "json_object" },
     max_tokens: maxTokens,
-    temperature: 0.4,
+    temperature: typeof opts.temperature === "number" ? opts.temperature : 0.4,
   });
   try { return JSON.parse(completion.choices?.[0]?.message?.content || "{}"); } catch { return {}; }
 }
@@ -167,6 +175,71 @@ function fit(f) {
 }
 
 const ACTIONS = { bullets, summary, stronger, skills, extract, fit };
+
+// ---------- coach v3 (flag resumeCoachV3): facts, not words ----------
+// rewriteV3: 2–3 bullets for one entry; any wording may change (spelling, verbs, professional phrasing), no fact may be
+// added (services/resumeFactGuard). Returns before/after cards; nothing is saved here.
+const REWRITE_PROMPT = "You are a resume coach for university students in Pakistan. Rewrite one resume entry as 2 or 3 bullets from the student's facts. Each bullet starts with an action verb (past tense; present if current), says what the student personally did, names tools only from facts.tools, and states an outcome only if facts.outcome gives one. Fix spelling and grammar and make the wording professional: you may change any wording. You may NOT add any number, percentage, duration, person, tool, organisation, result, award or claim (led, managed, won, increased...) that is not in the facts. Leave out anything listed in facts.dropClaims. A student who wrote topper or first position may be called \"Top of class\". Under 22 words each. No first person. English only. List each word you corrected.";
+const SUMMARY_V3_PROMPT = "Write 2 resume summaries, 2 or 3 sentences, 250 to 420 characters each, aimed at the target role, using only the kept bullets, education and skills given. Lead with the degree and the strongest relevant evidence. No traits without evidence (passionate, hard-working), no years of experience, no number, name or tool that is not in the facts.";
+const PROBE_PROMPT = "Ask the student one short, kind follow-up about this resume entry so a recruiter would believe it. The issue to ask about is given. Give one example answer. Never suggest a number, tool or employer.";
+const wordsOf = (s) => new Set(String(s || "").toLowerCase().match(/[a-z]{3,}/g) || []);
+const closest = (after, befores) => {
+  const a = wordsOf(after);
+  let best = befores[0] || "";
+  let n = -1;
+  for (const b of befores) { const k = [...wordsOf(b)].filter((w) => a.has(w)).length; if (k > n) { n = k; best = b; } }
+  return best;
+};
+async function rewriteV3(f = {}, ctx = {}) {
+  const { factsOk } = require("./resumeFactGuard");
+  const { nonsenseMetric } = require("../utils/plausibility");
+  const { contributionLine } = require("../utils/resumeQualityV3");
+  const facts = { section: str(f.section, 30), role: str(f.role, 120), organisation: str(f.organisation, 120), name: str(f.name, 120), did: list(f.did, 8, 200), tools: list(f.tools, 8, 60), outcome: str(f.outcome, 240), current: !!f.current, targetRole: str(f.targetRole, 100), dropClaims: list(f.dropClaims, 6, 120) };
+  const befores = list(f.before, 8, 300);
+  if (!facts.did.length && !facts.outcome && !befores.length) return { suggestions: [], cards: [], dropped: 0, capped: false };
+  const opts = { tier: "coach", userId: ctx.userId, temperature: 0.3 };
+  let out = {};
+  try { out = await askJson(REWRITE_PROMPT, { facts: { ...facts, did: facts.did.length ? facts.did : befores }, format: { bullets: ["..."], fixed: [{ from: "...", to: "..." }] } }, 900, opts); } catch (e) { out = {}; }
+  const evidence = { originals: list(f.originals, 40, 1500), facts: [facts.did, facts.tools, facts.outcome, facts.name, facts.organisation, facts.role, list(f.context, 8, 300)], dropClaims: facts.dropClaims };
+  const fixed = (Array.isArray(out.fixed) ? out.fixed : []).map((x) => ({ from: str(x && x.from, 40), to: str(x && x.to, 40) })).filter((x) => x.from && x.to && x.from.toLowerCase() !== x.to.toLowerCase()).slice(0, 8);
+  let dropped = 0;
+  const kept = [];
+  for (const b of list(out.bullets, 6, 300)) {
+    const ok = factsOk(b, evidence).ok && !nonsenseMetric(b) && (facts.section !== "projects" || contributionLine(b));
+    if (ok && !kept.includes(b)) kept.push(b); else dropped += 1;
+  }
+  const items = kept.slice(0, 3);
+  const inBefore = (word, before) => String(before || "").toLowerCase().split(/[^a-z0-9']+/).includes(word.toLowerCase());
+  const cards = items.map((after) => { const before = closest(after, befores.length ? befores : facts.did); return { before, after, fixed: fixed.filter((x) => inBefore(x.from, before)) }; });
+  return { suggestions: items, cards, dropped, capped: !!opts.capped };
+}
+
+// summaryV3: written last, from the lines the student kept, the education, the skills and the target role
+async function summaryV3(f = {}, ctx = {}) {
+  const { factsOk } = require("./resumeFactGuard");
+  const facts = { programme: str(f.programme, 120), university: str(f.university, 120), targetRole: str(f.targetRole, 100), kept: list(f.kept, 10, 300), skills: list(f.skills, 16, 60), education: str(f.education, 300) };
+  if (!facts.targetRole || (!facts.kept.length && !facts.programme)) return { suggestions: [], capped: false };
+  const opts = { tier: "coach", userId: ctx.userId, temperature: 0.4 };
+  let out = {};
+  try { out = await askJson(SUMMARY_V3_PROMPT, { ...facts, format: { summaries: ["...", "..."] } }, 900, opts); } catch (e) { out = {}; }
+  const evidence = { originals: [facts.kept, facts.programme, facts.university, facts.education, facts.skills, list(f.originals, 40, 1500)], facts: [facts.targetRole] };
+  const items = list(out.summaries, 4, 700).filter((s) => s.length >= 180 && s.length <= 520 && factsOk(s, evidence).ok);
+  return { suggestions: items.slice(0, 2), capped: !!opts.capped };
+}
+
+// probeV3: the AI's wording for one follow-up (null when capped or unusable: the caller has a fixed question)
+async function probeV3(f = {}, ctx = {}) {
+  const opts = { tier: "coach", userId: ctx.userId, temperature: 0.5 };
+  if (require("../utils/userRateLimit").coachModelBudget.used(ctx.userId) >= require("../utils/userRateLimit").coachModelBudget.max()) return null;
+  let out = {};
+  try { out = await askJson(PROBE_PROMPT, { issue: str(f.issue, 40), entry: str(f.entry, 600), targetRole: str(f.targetRole, 100), format: { question: "...", example: "..." } }, 300, opts); } catch (e) { return null; }
+  if (opts.capped) return null;
+  const q = str(out.question, 300);
+  const ex = str(out.example, 200);
+  const known = numbersIn(str(f.entry, 600));
+  if (!q || [...numbersIn(`${q} ${ex}`)].some((n) => !known.has(n))) return null;
+  return { question: q, example: ex };
+}
 async function coach({ action, facts } = {}) {
   const fn = ACTIONS[action];
   if (!fn) throw new CoachError(400, "BAD_ACTION", "action: bullets | summary | stronger | skills | extract | fit");
@@ -310,4 +383,4 @@ async function transcribe(buffer, mime = "audio/m4a") {
   return { text: str(r?.text, 2000) };
 }
 
-module.exports = { coach, check, autofix, transcribe, softSkills, CoachError, VERBS, askJson, guard, corpusOf, _setClient: (c) => { client = c; }, _spellCache: spellCache };
+module.exports = { coach, check, autofix, transcribe, softSkills, CoachError, VERBS, askJson, guard, corpusOf, rewriteV3, summaryV3, probeV3, spelling, coachModel, REWRITE_PROMPT, SUMMARY_V3_PROMPT, PROBE_PROMPT, _setClient: (c) => { client = c; }, _spellCache: spellCache };

@@ -9,6 +9,8 @@
 //   POST /chat/:resumeId        { text }               → the new messages (cards for what was added), suggestions, gaps
 //   POST /chat/:resumeId/keep   { entryId, lines, kind } → lines written to that entry (by id), the next question
 //   POST /chat/:resumeId/next                          → done with the suggestions: the next question
+//   coach v3 (also needs resumeCoachV3): the chat answers carry quality (resumeQualityV3) and suggestions.cards
+//   (before / after); GET /quality/:resumeId → { score, label, parts, caps, recruiterFlags } (cached AI spelling too)
 // All share the per-user limit resume_ai with the builder's other AI helpers. English only.
 const express = require("express");
 const multer = require("multer");
@@ -35,6 +37,7 @@ const handle = (fn) => async (req, res) => {
 };
 const limit = perUser("resume_ai");
 const COACH = [auth, gate("resumeV2", "resumeCoach")];
+const ctxOf = (req) => ({ v3: on("resumeCoachV3", req) });
 
 router.post("/coach", ...COACH, limit, handle(async (req, res) => res.json({ success: true, data: await coach.coach(req.body || {}) })));
 router.post("/check", ...COACH, limit, handle(async (req, res) => {
@@ -55,21 +58,37 @@ const TOPIC = /^[a-z_]{1,40}$/;
 router.get("/chat/:resumeId", ...COACH, handle(async (req, res) => {
   if (!isId(req.params.resumeId)) return fail(res, 400, "BAD_ID", "resumeId required");
   const topic = TOPIC.test(String(req.query.topic || "")) ? String(req.query.topic) : null;
-  res.json({ success: true, data: await chat.start(req.userId, req.params.resumeId, { topic, entryId: isId(req.query.entryId) ? req.query.entryId : null, alt: req.query.alt === "1" || req.query.alt === "true", review: req.query.review === "1" }) });
+  res.json({ success: true, data: await chat.start(req.userId, req.params.resumeId, { topic, entryId: isId(req.query.entryId) ? req.query.entryId : null, alt: req.query.alt === "1" || req.query.alt === "true", review: req.query.review === "1" }, ctxOf(req)) });
 }));
 router.post("/chat/:resumeId", ...COACH, limit, handle(async (req, res) => {
   if (!isId(req.params.resumeId)) return fail(res, 400, "BAD_ID", "resumeId required");
-  res.json({ success: true, data: await chat.say(req.userId, req.params.resumeId, typeof req.body?.text === "string" ? req.body.text : "") });
+  res.json({ success: true, data: await chat.say(req.userId, req.params.resumeId, typeof req.body?.text === "string" ? req.body.text : "", ctxOf(req)) });
 }));
 router.post("/chat/:resumeId/keep", ...COACH, handle(async (req, res) => {
   if (!isId(req.params.resumeId)) return fail(res, 400, "BAD_ID", "resumeId required");
   const { entryId, lines, originals, kind } = req.body || {};
   if (entryId != null && !isId(entryId)) return fail(res, 400, "BAD_ID", "entryId");
-  res.json({ success: true, data: await chat.keep(req.userId, req.params.resumeId, { entryId, lines: Array.isArray(lines) ? lines : [], originals, kind: kind === "summary" ? "summary" : undefined }) });
+  res.json({ success: true, data: await chat.keep(req.userId, req.params.resumeId, { entryId, lines: Array.isArray(lines) ? lines : [], originals, kind: kind === "summary" ? "summary" : undefined }, ctxOf(req)) });
 }));
 router.post("/chat/:resumeId/next", ...COACH, handle(async (req, res) => {
   if (!isId(req.params.resumeId)) return fail(res, 400, "BAD_ID", "resumeId required");
-  res.json({ success: true, data: await chat.next(req.userId, req.params.resumeId) });
+  res.json({ success: true, data: await chat.next(req.userId, req.params.resumeId, ctxOf(req)) });
+}));
+
+// coach v3: the recruiter-style score of one resume (resumeQualityV3; V2 stays resume.strength for older apps)
+router.get("/quality/:resumeId", auth, gate("resumeV2", "resumeCoach", "resumeCoachV3"), limit, handle(async (req, res) => {
+  if (!isId(req.params.resumeId)) return fail(res, 400, "BAD_ID", "resumeId required");
+  const Resume = require("../models/Resume");
+  const doc = await Resume.findOne({ _id: req.params.resumeId, user: req.userId });
+  if (!doc) return fail(res, 404, "NOT_FOUND", "resume not found");
+  const plain = JSON.parse(JSON.stringify(doc.toObject()));
+  const { entriesOf, resumeQualityV3 } = require("../utils/resumeQualityV3");
+  const texts = [String(plain.professionalSummary?.summary || ""), ...entriesOf(plain).flatMap((e) => e.lines)].filter((x) => x.length >= 15).slice(0, 20);
+  const spelling = [];
+  for (const text of texts) for (const m of await coach.spelling(text)) spelling.push(m);
+  const page = (Resume.strengthNow(doc).sections || []).find((s) => s.key === "page");
+  const { allFlags, ...q } = resumeQualityV3(plain, { pageGot: page ? page.got : 0, spelling });
+  res.json({ success: true, data: q });
 }));
 
 const audio = multer({ storage: multer.memoryStorage(), limits: { fileSize: 2 * 1024 * 1024, files: 1 } }).single("audio");
