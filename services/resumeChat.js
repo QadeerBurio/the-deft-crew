@@ -19,6 +19,8 @@
 const { askJson, coach, corpusOf } = require("./resumeCoach");
 const { numbersIn } = require("./resumeStudio/validator");
 const { resumeStrengthV2, trackOf, linesOf, projectContributionIn } = require("../utils/resumeRules");
+// coach v3 (flag resumeCoachV3, passed in by the route as ctx.v3): see the v3 section below
+const v3 = () => require("./resumeChatV3");
 
 class ChatError extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }
 const str = (v, max = 600) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, max);
@@ -124,6 +126,12 @@ const PLAN = {
   fresher: ["contact", "target", "education", "projects", "skills", "activities", "experience", "certifications", "awards", "languages", "summary"],
   experienced: ["contact", "target", "experience", "education", "projects", "skills", "certifications", "awards", "languages", "summary"],
 };
+// coach v3: discovery (the role kit's memory joggers) after education; skills after every entry (evidence first);
+// the summary last
+const PLAN_V3 = {
+  fresher: ["contact", "target", "education", "discovery", "projects", "activities", "experience", "certifications", "awards", "languages", "skills", "summary"],
+  experienced: ["contact", "target", "experience", "education", "projects", "certifications", "awards", "languages", "skills", "summary"],
+};
 const ENTRY = {
   projects: { field: "projects", lines: "description", noun: "project", ask: "tell me about a project: a class assignment, presentation, final-year or personal project counts. What was the topic, and what did you make or investigate?", again: "what was the project called, or what did it do? (e.g. \"a weather app for my class\")" },
   experience: { field: "workExperience", lines: "achievements", noun: "role", ask: "where have you worked, interned, tutored or freelanced, and what was your role? (or say no)", again: "where was it, and what was your role? (e.g. \"intern at Daraz\" or \"tutor for O level maths\")" },
@@ -192,6 +200,7 @@ const gapIdentity = (gap) => [gap.key, gap.entryId || gap.entry || ""].join(":")
 const contentGaps = (resume) => resumeStrengthV2(resume, null).gaps.filter((gap) => gap.section !== "page");
 
 function advanceReview(st, resume, out) {
+  if (st.v3 && v3().reviewFlag(st, resume, out)) return;
   const gaps = contentGaps(resume);
   const priority = ["personal", "education", ...(st.track === "fresher" ? ["projects", "experience"] : ["experience", "projects"]), "skills", "summary"];
   const ordered = [...gaps].sort((a, b) => priority.indexOf(a.section) - priority.indexOf(b.section));
@@ -217,6 +226,7 @@ function advance(st, resume, out) {
   if (st.review) return advanceReview(st, resume, out);
   for (let guard = 0; guard < 40; guard += 1) {
     if (st.topic === "gaps") {
+      if (st.v3 && v3().reviewFlag(st, resume, out)) return;
       const gaps = resumeStrengthV2(resume, null).gaps.filter((g) => g.section !== "page");
       if (!gaps.length) { st.topic = "done"; st.phase = null; out.done = true; out.messages.push("your resume has what it needs. open the builder to check how full the page is, then pick a template."); return; }
       // still missing after many rounds (the student keeps skipping): say so honestly, never "done"
@@ -253,15 +263,21 @@ function advance(st, resume, out) {
       if (!extra && !st.askedExtra) { st.phase = "extra"; out.messages.push(QUESTIONS.education_extra); return; }
       nextTopic(st); continue;
     }
+    if (t === "discovery") {
+      const q = st.v3 ? v3().nextJogger(st, resume) : null;
+      if (!q) { nextTopic(st); continue; }
+      st.phase = "jogger"; st.jogger = q; out.messages.push(q.q); return;
+    }
     if (ENTRY[t]) {
       if (!st.phase) {
         // experience on the experienced track, projects always: the minimum decides whether to ask "another?"
         const have = list(resume[ENTRY[t].field]).length;
         if (have && !st.entryId && st.asked === 0 && minimumMet(resume, t)) { st.phase = "more"; out.messages.push(`you have ${have} ${have === 1 ? ENTRY[t].noun : `${ENTRY[t].noun === "activity" ? "activities" : `${ENTRY[t].noun}s`}`} already. another one? (or say no)`); return; }
-        st.phase = "entry"; out.messages.push(have ? `let's add another ${ENTRY[t].noun}. ${ENTRY[t].ask.replace(/^tell me about a project: /, "")}` : ENTRY[t].ask); return;
+        st.phase = "entry"; out.messages.push(st.v3 && t === "projects" ? v3().projectAsk(resume, have) : have ? `let's add another ${ENTRY[t].noun}. ${ENTRY[t].ask.replace(/^tell me about a project: /, "")}` : ENTRY[t].ask); return;
       }
       return; // a phase is waiting for an answer
     }
+    if (t === "skills" && st.v3) { if (v3().askSkills(st, resume, out)) return; nextTopic(st); continue; }
     if (t === "skills") {
       const n = list(resume.skills).length;
       if (n >= 6 && list(resume.skills).some((s) => s.group)) { nextTopic(st); continue; }
@@ -286,7 +302,7 @@ function advance(st, resume, out) {
     nextTopic(st);
   }
 }
-function nextTopic(st) { if (st.focus) st.focus = false; else if (st.topic !== "gaps" && st.topic !== "alt") st.i += 1; st.topic = null; st.phase = null; st.entryId = null; st.facts = {}; st.originals = []; st.tries = 0; st.asked = 0; }
+function nextTopic(st) { if (st.focus) st.focus = false; else if (st.fromDiscovery) st.fromDiscovery = false; else if (st.topic !== "gaps" && st.topic !== "alt") st.i += 1; st.topic = null; st.phase = null; st.entryId = null; st.facts = {}; st.originals = []; st.tries = 0; st.asked = 0; if (st.v3) { st.askedTools = false; st.askedResult = false; st.challenged = []; } }
 
 // the gap check sends the chat to one gap ("help me write this"): the right topic and phase
 function focusGap(st, resume, g, out) {
@@ -430,7 +446,9 @@ async function handleAnswer(st, doc, text, original, out) {
     }
     st.phase = null; return;
   }
+  if (t === "discovery") return v3().joggerAnswer(st, doc, text, original, out, skip, { entryAnswer, handleAnswer, nameIn, ALT_SECTION });
   if (ENTRY[t]) return entryAnswer(st, doc, text, original, out, skip, named);
+  if (t === "skills" && st.v3) return v3().skillsAnswer(st, doc, text, original, out, skip);
   if (t === "skills") {
     const confirmingTools = st.phase === "confirm_project_tools";
     if (confirmingTools && skip) { st.phase = list(doc.skills).length ? "more" : "list"; out.messages.push(QUESTIONS.skills); out.waiting = true; return; }
@@ -522,7 +540,7 @@ async function entryAnswer(st, doc, text, original, out, skip, named) {
     st.asked += 1;
     out.cards.push(cardOf(E.field, entryOf(doc, E.field, st.entryId)));
     st.phase = t !== "projects" && !(entry.startDate || entry.current) ? "dates" : "did";
-    if (st.phase === "did" && (t === "projects" ? !projectFacts(st).length : thin(st.facts.did))) { out.messages.push(t === "projects" ? projectQuestion(st.facts.name) : QUESTIONS.did); out.waiting = true; return; }
+    if (st.phase === "did" && (t === "projects" ? !factsFor(st).length : thin(st.facts.did))) { out.messages.push(st.v3 ? await v3().ownQuestion(st, plainOf(doc), out, t === "projects" ? projectQuestion(st.facts.name) : QUESTIONS.did) : t === "projects" ? projectQuestion(st.facts.name) : QUESTIONS.did); out.waiting = true; return; }
     if (st.phase === "dates") { out.messages.push(QUESTIONS.dates); out.waiting = true; return; }
     return followUp(st, doc, out);
   }
@@ -535,7 +553,7 @@ async function entryAnswer(st, doc, text, original, out, skip, named) {
     return followUp(st, doc, out);
   }
   if (st.phase === "did") {
-    if (skip && t === "projects" && !projectFacts(st).length) {
+    if (skip && t === "projects" && !factsFor(st).length) {
       out.messages.push("I will leave this project as a draft without adding a claim. You can come back to it from Missing.");
       return afterEntry(st, doc, out);
     }
@@ -559,7 +577,7 @@ async function entryAnswer(st, doc, text, original, out, skip, named) {
     st.askedResult = true;
     if (!skip) {
       const f = await pull(["result"], "extract what was actually observed, tested, submitted or graded, or a concrete deliverable. Preserve context such as in a prototype or test. Leave empty for guesses, targets or unclear numbers.", text, original);
-      if (f.result && t === "projects" && (unverifiedPerformance(f.result) || /\b(?:goal|target|hope|estimate|probably|maybe|planned)\b/i.test(f.result))) {
+      if (f.result && t === "projects" && !st.v3 && (unverifiedPerformance(f.result) || /\b(?:goal|target|hope|estimate|probably|maybe|planned)\b/i.test(f.result))) {
         st.askedResult = false;
         return askAgain(st, out, "What actually happened, and how did you verify it? A demo or test counts. You can say skip and I will leave the claim out.");
       }
@@ -567,6 +585,7 @@ async function entryAnswer(st, doc, text, original, out, skip, named) {
     }
     return followUp(st, doc, out, true);
   }
+  if (st.phase === "challenge" && st.v3) { await v3().challengeAnswer(st, doc, text, original, out, skip, { pull }); return followUp(st, doc, out, true); }
   if (st.phase === "keep") { out.messages.push("keep the lines you like above, then tap \"next\"."); out.waiting = true; return; }
   nextTopic(st);
 }
@@ -583,29 +602,31 @@ const unverifiedPerformance = (text) =>
   !/\b(?:tested|measured|timed|prototype|simulation|survey|demo|recorded)\b/i.test(text);
 
 const projectFacts = (st) => list(st.facts.did).filter((line) => projectContributionIn(line) && !unverifiedPerformance(line));
+const factsFor = (st) => (st.v3 ? v3().projectFactsV3(st) : projectFacts(st));
 
 const thin = (did) => list(did).join(" ").split(/\s+/).filter(Boolean).length < 3;
 
 // after the facts: tools (projects) → a result or number → the coach writes the lines (the student keeps them)
 async function followUp(st, doc, out, afterResult = false) {
   const t = st.topic;
-  const did = t === "projects" ? projectFacts(st) : list(st.facts.did);
+  const did = t === "projects" ? (st.v3 ? v3().projectFactsV3(st) : projectFacts(st)) : list(st.facts.did);
   if (t === "projects" && !did.length) {
     st.phase = "did";
     return askAgain(st, out, projectQuestion(st.facts.name));
   }
-  if (t === "projects" && !list(st.facts.tools).length && !st.askedTools) { st.phase = "tools"; out.messages.push(QUESTIONS.tools); out.waiting = true; return; }
+  if (t === "projects" && !list(st.facts.tools).length && !st.askedTools) { st.phase = "tools"; out.messages.push(st.v3 ? v3().toolsQuestion(plainOf(doc)) : QUESTIONS.tools); out.waiting = true; return; }
   const hasNumber = numbersIn(latinDigits([...list(st.facts.did), st.facts.result || ""].join(" "))).size > 0 || !!st.facts.result;
   if ((t === "projects" || !hasNumber) && !st.askedResult && !afterResult) {
     st.phase = "result";
     out.messages.push(t === "projects"
-      ? (list(st.facts.did).some(unverifiedPerformance)
+      ? (!st.v3 && list(st.facts.did).some(unverifiedPerformance)
         ? "Was that a goal, a prototype test, or something you measured with real users? Tell me how you know, or say skip and I will write the bullet without that claim."
         : "What came out of it? A submitted report, working demo, class presentation, test or grade all count. A result or number is optional. Say skip if unsure.")
       : QUESTIONS.result);
     out.waiting = true;
     return;
   }
+  if (st.v3) return v3().challengeOrRewrite(st, doc, out, did, { afterEntry, askAgain, projectQuestion, entryOf, ENTRY });
   const section = { projects: "projects", experience: "workExperience", activities: "activities" }[t];
   let r = {};
   try { r = await coach({ action: "bullets", facts: { section, role: st.facts.role, organisation: st.facts.organisation || st.facts.name, did, tools: list(st.facts.tools), size: t === "projects" ? "" : st.facts.result || "", proud: t === "projects" ? st.facts.result || "" : "" } }); } catch (e) { r = {}; }
@@ -633,7 +654,7 @@ async function followUp(st, doc, out, afterResult = false) {
 
 // after one entry: another one until the minimum is met, then "another? (or say no)" once
 function afterEntry(st, doc, out) {
-  if (st.review || st.focus) { nextTopic(st); return; }
+  if (st.review || st.focus || st.fromDiscovery) { nextTopic(st); return; }
   const t = st.topic;
   const met = t === "projects" ? minimumMet(plainOf(doc), "projects") : t === "experience" ? minimumMet(plainOf(doc), "experience") || trackOf(plainOf(doc)) === "fresher" : true;
   Object.assign(st, { phase: met ? "more" : "entry", entryId: null, field: null, facts: {}, originals: [], tries: 0, askedTools: false, askedResult: false });
@@ -654,6 +675,7 @@ async function writeSummary(st, doc, out) {
     out.waiting = true;
     return;
   }
+  if (st.v3) return v3().writeSummaryV3(st, doc, out, role);
   const strengths = [...list(st.facts.strengths), ...list(r.workExperience).flatMap((w) => list(w.achievements)), ...list(r.activities).flatMap((a) => list(a.bullets)), ...list(r.projects).map((p) => str(p.description))].filter(Boolean).slice(0, 6);
   let s = {};
   try { s = await coach({ action: "summary", facts: { programme: [str(e.degree), str(e.fieldOfStudy)].filter(Boolean).join(", "), university: str(e.institution), targetRole: role, strengths, skills: list(r.skills).map((x) => x.name) } }); } catch (err) { s = {}; }
@@ -678,6 +700,7 @@ async function finish(doc, session, st, out) {
   if (out.needSummary) { delete out.needSummary; await writeSummary(st, doc, out); }
   if (!out.waiting && !out.done && !out.suggestions) advance(st, plainOf(doc), out);
   if (out.needSummary) { delete out.needSummary; await writeSummary(st, doc, out); }
+  for (let n = 0; out.needRewrite && st.v3 && n < 12; n += 1) { const job = out.needRewrite; delete out.needRewrite; await v3().reviewRewrite(st, doc, out, job, { entryOf, nextTopic, advance }); }
   doc.set("settings.gate", true); // made / edited with the gap check
   await doc.save();
   const now = new Date();
@@ -688,15 +711,23 @@ async function finish(doc, session, st, out) {
   session.markModified("messages"); session.markModified("state");
   await session.save();
   const plain = plainOf(doc);
-  return { messages: fresh, suggestions: out.suggestions || null, state: publicState(st), done: session.done, gaps: resumeStrengthV2(plain, null).gaps.filter((g) => g.section !== "page"), resume: plain };
+  const res = { messages: fresh, suggestions: out.suggestions || null, state: publicState(st), done: session.done, gaps: resumeStrengthV2(plain, null).gaps.filter((g) => g.section !== "page"), resume: plain };
+  if (st.v3) res.quality = v3().qualityOf(plain);
+  return res;
 }
 
 /** open the chat (first question, or where it left off); topic: a gap key from the gap check ("help me write this"),
  *  alt: the student said "I really don't have this" for that gap (the coach offers the fresher alternative) */
-async function start(userId, resumeId, { topic, entryId, alt, review } = {}) {
+function withCtx(st, ctx) {
+  st.v3 = !!(ctx && ctx.v3);
+  if (st.v3 && !st.planV3) { const cur = st.plan && st.plan[st.i]; st.plan = PLAN_V3[st.track] || st.plan; st.planV3 = true; const j = cur ? st.plan.indexOf(cur) : -1; st.i = j >= 0 ? j : Math.min(st.i, st.plan.length); }
+  else if (!st.v3 && st.planV3) { const cur = st.plan && st.plan[st.i]; st.plan = PLAN[st.track] || st.plan; st.planV3 = false; const j = cur ? st.plan.indexOf(cur) : -1; st.i = j >= 0 ? j : Math.min(st.i, st.plan.length); }
+  return st;
+}
+async function start(userId, resumeId, { topic, entryId, alt, review } = {}, ctx = {}) {
   const { doc, session } = await load(userId, resumeId);
-  const st = { ...initialState(plainOf(doc)), ...(session.state || {}) };
-  const out = { messages: [], cards: [], suggestions: null };
+  const st = withCtx({ ...initialState(plainOf(doc)), ...(session.state || {}) }, ctx);
+  const out = { messages: [], cards: [], suggestions: null, ctx: { ...ctx, userId } };
   const plainResume = plainOf(doc);
   const openingReview = !st.review && (review || !!plainResume.uploadedResume?.uploadDate);
   if (openingReview) st.review = true;
@@ -745,19 +776,21 @@ async function start(userId, resumeId, { topic, entryId, alt, review } = {}) {
   }
   const pending = (session.state || {}).pending || null;
   const plain = plainOf(doc);
-  return { messages: [], all: session.messages, suggestions: pending, state: publicState(st), done: !!session.done, gaps: resumeStrengthV2(plain, null).gaps.filter((g) => g.section !== "page"), resume: plain };
+  const res = { messages: [], all: session.messages, suggestions: pending, state: publicState(st), done: !!session.done, gaps: resumeStrengthV2(plain, null).gaps.filter((g) => g.section !== "page"), resume: plain };
+  if (st.v3) res.quality = v3().qualityOf(plain);
+  return res;
 }
 
 // the alternative ("I don't have experience / projects"): the answer says which kind; it goes to that section
 const ALT_SECTION = [[/\b(society|club|team|captain|volunteer|ngo|drive|class rep|cr\b|event)/i, "activities"], [/\b(freelanc|fiverr|upwork|family|shop|business|tuition|tutor|teach|part[- ]time|job|intern)/i, "experience"], [/\b(hackathon|competition|contest|olympiad|award|prize)/i, "projects"], [/\b(project|fyp|assignment|app|website|research|thesis)/i, "projects"]];
 
 /** the student's answer (typed, or speak mode's text) */
-async function say(userId, resumeId, raw) {
+async function say(userId, resumeId, raw, ctx = {}) {
   const original = str(raw, 5000);
   const { doc, session } = await load(userId, resumeId);
-  const st = { ...initialState(plainOf(doc)), ...(session.state || {}) };
+  const st = withCtx({ ...initialState(plainOf(doc)), ...(session.state || {}) }, ctx);
   delete st.pending;
-  const out = { messages: [], cards: [], suggestions: null };
+  const out = { messages: [], cards: [], suggestions: null, ctx: { ...ctx, userId } };
   const lastQ = [...list(session.messages)].reverse().find((m) => m.from === "tdc" && !m.card);
   const question = lastQ ? lastQ.text : "";
   const me = { from: "me", text: original.slice(0, 1500), at: new Date() };
@@ -815,13 +848,13 @@ function exampleFor(st) {
 }
 
 /** keep lines the coach wrote: written to the entry by its id (never by name); summary: the one kept */
-async function keep(userId, resumeId, { entryId, lines, originals, kind } = {}) {
+async function keep(userId, resumeId, { entryId, lines, originals, kind } = {}, ctx = {}) {
   const { doc, session } = await load(userId, resumeId);
-  const st = { ...initialState(plainOf(doc)), ...(session.state || {}) };
+  const st = withCtx({ ...initialState(plainOf(doc)), ...(session.state || {}) }, ctx);
   const pending = st.pending || {};
   const kept = list(lines).map((l) => str(l, 400)).filter(Boolean).slice(0, 6);
   if (!kept.length) throw new ChatError(400, "NOTHING_KEPT", "pick a line to keep");
-  const out = { messages: [], cards: [], suggestions: null };
+  const out = { messages: [], cards: [], suggestions: null, ctx: { ...ctx, userId } };
   if ((kind || pending.kind) === "summary") {
     doc.set("professionalSummary.summary", kept[0]);
     out.cards.push({ section: "summary", field: "professionalSummary", entryId: null, title: "summary", lines: [kept[0]] });
@@ -835,25 +868,27 @@ async function keep(userId, resumeId, { entryId, lines, originals, kind } = {}) 
   if (!field || !id || !pending.items?.length || String(id) !== String(pending.entryId)) throw new ChatError(409, "NOTHING_PENDING", "there's nothing to keep right now for that entry");
   const e = entryOf(doc, field, id);
   if (!e) throw new ChatError(404, "ENTRY_GONE", "that entry isn't on your resume any more");
-  if (field === "workExperience") e.achievements = [...list(e.achievements), ...kept];
-  else if (field === "activities" || field === "volunteering") e.bullets = [...list(e.bullets), ...kept];
-  else if (field === "projects") e.description = [str(e.description), ...kept].filter(Boolean).join("\n");
+  const replace = st.v3 && pending.replace && !pending.replaced;
+  if (field === "workExperience") { e.achievements = [...(replace ? [] : list(e.achievements)), ...kept]; if (replace) e.description = ""; }
+  else if (field === "activities" || field === "volunteering") { e.bullets = [...(replace ? [] : list(e.bullets)), ...kept]; if (replace) e.description = ""; }
+  else if (field === "projects") { e.description = [replace ? "" : str(e.description), ...kept].filter(Boolean).join("\n"); if (replace) e.bullets = []; }
+  else if (field === "education" && st.v3) e.description = [replace ? "" : str(e.description), ...kept].filter(Boolean).join("\n");
   doc.markModified(field);
   out.cards.push(cardOf(field, e));
   // the rest of the lines stay pending until "next"
   const replaced = list(originals).slice(0, kept.length).map((line) => str(line, 400));
   const left = list(pending.items).filter((line) => !kept.includes(line) && !replaced.includes(line));
-  out.suggestions = left.length ? { ...pending, items: left } : null;
+  out.suggestions = left.length ? { ...pending, items: left, cards: list(pending.cards).filter((c) => left.includes(c.after)), replaced: pending.replace ? true : undefined } : null;
   out.waiting = true;
   if (!left.length) { out.suggestions = null; delete out.waiting; afterEntry(st, doc, out); }
   return finish(doc, session, st, out);
 }
 
 /** "next question": done with the coach's lines (or the summary) */
-async function next(userId, resumeId) {
+async function next(userId, resumeId, ctx = {}) {
   const { doc, session } = await load(userId, resumeId);
-  const st = { ...initialState(plainOf(doc)), ...(session.state || {}) };
-  const out = { messages: [], cards: [], suggestions: null };
+  const st = withCtx({ ...initialState(plainOf(doc)), ...(session.state || {}) }, ctx);
+  const out = { messages: [], cards: [], suggestions: null, ctx: { ...ctx, userId } };
   if (st.review && st.activeGap) {
     st.deferredGaps = [...new Set([...list(st.deferredGaps), st.activeGap])];
   }
@@ -863,4 +898,4 @@ async function next(userId, resumeId) {
   return finish(doc, session, st, out);
 }
 
-module.exports = { start, say, keep, next, ChatError, SKIP_RE, ABUSE_RE, triage, datesIn, keepOriginal, nameIn, numbersOk, PLAN };
+module.exports = { start, say, keep, next, ChatError, SKIP_RE, YES_RE, ABUSE_RE, triage, datesIn, keepOriginal, nameIn, numbersOk, PLAN, PLAN_V3, str, list, plainOf, cardOf, entryOf, QUESTIONS, ENTRY };

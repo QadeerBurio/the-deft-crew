@@ -174,6 +174,10 @@ const FLAGS = {
   // fix everything, ready-to-send check) and speak mode (hold to talk; the audio is transcribed, never stored)
   resumeCoach: { default: false, client: true, grant: { roles: ["student"], label: "Resume coach" } },
   resumeSpeak: { default: false, client: true, grant: { roles: ["student"], label: "Resume speak mode" } },
+  // resume coach v3 (under resumeV2 + resumeCoach): rewrites on facts not words, probing follow-ups, role kits, the skill
+  // list, the summary last, and resumeQualityV3 with recruiter flags (V2 stays for older apps). Off until the server
+  // and app branches are both merged (owner, 13 Dec).
+  resumeCoachV3: { default: false, client: true, grant: { roles: ["student"], label: "Resume coach v3" } },
   // P3c (under resumeV2): the template studio: the library (approved templates only), gallery, customisation,
   // recommended row, ATS-safe badges, embedded fonts. Off: the five templates, as today.
   resumeTemplatesV2: { default: false, client: true, grant: { roles: ["student"], label: "Resume template studio" } },

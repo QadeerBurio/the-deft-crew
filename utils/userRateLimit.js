@@ -26,6 +26,32 @@ const LIMITS = {
   resume_ai: { max: 120, windowMin: 60 }, // the builder's AI helpers (enhance-text, suggest-skills; P3 #7: generous)
 };
 
+// resume coach v3 (owner, 13 Dec): inside resume_ai, the calls on the bigger coach model (rewrite, summary, probe) are
+// also capped per user per day (Karachi day). Over the cap the coach uses fixed questions and the small model.
+//   RATE_LIMIT_RESUME_AI_COACH_DAY_MAX   coach-model calls per user per day (default 40; read on every call)
+// Counted in this server's memory, like the limits above.
+const COACH_DAY_DEFAULT = 40;
+const coachDay = new Map(); // userId → { day, n }
+const karachiDay = (now = Date.now()) => new Date(now + 5 * 3600 * 1000).toISOString().slice(0, 10);
+const coachModelBudget = {
+  max: () => Math.floor(positive(process.env.RATE_LIMIT_RESUME_AI_COACH_DAY_MAX, COACH_DAY_DEFAULT)),
+  /** one coach-model call for this user: true if allowed (and counted), false when the day's cap is reached */
+  take(userId, now = Date.now()) {
+    if (!userId) return false;
+    const day = karachiDay(now);
+    const k = String(userId);
+    const cur = coachDay.get(k);
+    const rec = cur && cur.day === day ? cur : { day, n: 0 };
+    if (rec.n >= coachModelBudget.max()) { coachDay.set(k, rec); return false; }
+    rec.n += 1;
+    coachDay.set(k, rec);
+    if (coachDay.size > 50000) coachDay.delete(coachDay.keys().next().value);
+    return true;
+  },
+  used: (userId, now = Date.now()) => { const rec = coachDay.get(String(userId)); return rec && rec.day === karachiDay(now) ? rec.n : 0; },
+  _reset: () => coachDay.clear(),
+};
+
 const envKey = (name, part) => `RATE_LIMIT_${name.toUpperCase()}_${part}`;
 const positive = (raw, fallback) => {
   const n = Number(raw);
@@ -58,4 +84,4 @@ function perUser(name) {
   });
 }
 
-module.exports = { perUser, settings, LIMITS };
+module.exports = { perUser, settings, LIMITS, coachModelBudget };
