@@ -179,7 +179,6 @@ const firstMissingContact = (r) => {
   if (!str(pi.email)) return "email";
   if (!str(pi.phone)) return "phone";
   if (!str(pi.city) && !str(pi.location)) return "city";
-  if (!str(pi.linkedin) && !r._askedLinkedin) return "linkedin";
   return null;
 };
 const minimumMet = (resume, topic) => {
@@ -187,8 +186,33 @@ const minimumMet = (resume, topic) => {
   return gaps.filter((g) => g.key === "projects" || g.key === "experience").length === 0;
 };
 
+const gapIdentity = (gap) => [gap.key, gap.entryId || gap.entry || ""].join(":");
+const contentGaps = (resume) => resumeStrengthV2(resume, null).gaps.filter((gap) => gap.section !== "page");
+
+function advanceReview(st, resume, out) {
+  const gaps = contentGaps(resume);
+  const priority = ["personal", "education", ...(st.track === "fresher" ? ["projects", "experience"] : ["experience", "projects"]), "skills", "summary"];
+  const ordered = [...gaps].sort((a, b) => priority.indexOf(a.section) - priority.indexOf(b.section));
+  for (const gap of ordered) {
+    const identity = gapIdentity(gap);
+    if (list(st.deferredGaps).includes(identity)) continue;
+    if (focusGap(st, resume, gap, out) !== true) continue;
+    st.activeGap = identity;
+    if (out.messages.length) out.messages[out.messages.length - 1] = gapQuestion(st, gap, out.messages[out.messages.length - 1]);
+    return;
+  }
+  nextTopic(st);
+  delete st.activeGap;
+  st.topic = "done";
+  out.done = true;
+  out.messages.push(gaps.length
+    ? "You can find the remaining items under What's missing. Pick any item to work on it."
+    : "Your resume has the required content. Open the preview to check the page layout.");
+}
+
 // the next question from where the state is; moves through the plan, skipping what is already there
 function advance(st, resume, out) {
+  if (st.review) return advanceReview(st, resume, out);
   for (let guard = 0; guard < 40; guard += 1) {
     if (st.topic === "gaps") {
       const gaps = resumeStrengthV2(resume, null).gaps.filter((g) => g.section !== "page");
@@ -210,7 +234,7 @@ function advance(st, resume, out) {
     }
     const t = st.topic;
     if (t === "contact") {
-      const miss = firstMissingContact({ ...resume, _askedLinkedin: st.askedLinkedin });
+      const miss = firstMissingContact(resume);
       if (!miss) { nextTopic(st); continue; }
       st.phase = miss; out.messages.push(QUESTIONS[`contact_${miss}`]); return;
     }
@@ -223,7 +247,6 @@ function advance(st, resume, out) {
       if (!e) { st.phase = "study"; out.messages.push(QUESTIONS.education_study); return; }
       st.entryId = String(e._id || "");
       if (!(e.startDate || e.endDate || e.current) && !st.askedYears) { st.phase = "years"; out.messages.push(QUESTIONS.education_years); return; }
-      if (!str(e.grade) && !e.gpa && !st.askedGrade) { st.phase = "grade"; out.messages.push(QUESTIONS.education_grade); return; }
       const extra = str(e.description) || list(resume.coursework).length;
       if (!extra && !st.askedExtra) { st.phase = "extra"; out.messages.push(QUESTIONS.education_extra); return; }
       nextTopic(st); continue;
@@ -269,9 +292,15 @@ function focusGap(st, resume, g, out) {
     case "education_degree": case "education_dates": case "education_grade": {
       const schools = list(resume.education);
       const phase = g.key === "education_dates" ? "years" : g.key === "education_grade" ? "grade" : "study";
-      const school = (phase === "years" ? schools.find((e) => !e.startDate && !e.endDate && !e.current)
+      const school = schools.find((entry) => g.entryId && String(entry._id) === String(g.entryId)) || (phase === "years" ? schools.find((e) => !e.startDate && !e.endDate && !e.current)
         : phase === "study" ? schools.find((e) => !str(e.institution) || (!str(e.degree) && !str(e.fieldOfStudy))) : schools[0]) || schools[0];
-      return back("education", phase, QUESTIONS[`education_${phase}`], { entryId: school ? String(school._id) : null });
+      const details = school && [str(school.degree || school.fieldOfStudy), str(school.institution)].filter(Boolean).join(" at ");
+      const question = phase === "years" && details
+        ? `When did you start ${details}, and when did you finish or expect to finish? You can also say it is ongoing.`
+        : phase === "grade" && details
+          ? `Optional: What CGPA, percentage or grade should I list for ${details}? You can skip this.`
+          : QUESTIONS[`education_${phase}`];
+      return back("education", phase, question, { entryId: school ? String(school._id) : null });
     }
     case "education_extra": { const e = list(resume.education)[0]; return back("education", "extra", st.alt ? `no problem. ${require("../utils/resumeRules").ALTERNATIVES.education_extra} works too. which do you have?` : QUESTIONS.education_extra, { entryId: e ? String(e._id) : null }); }
     case "projects": return back("projects", "entry", ENTRY.projects.ask);
@@ -370,8 +399,16 @@ async function handleAnswer(st, doc, text, original, out) {
     }
     const e = entryOf(doc, "education", st.entryId) || list(doc.education)[0];
     if (!e) { st.phase = null; return; }
-    if (st.phase === "years") { st.askedYears = true; if (skip) { st.phase = null; return; } const d = datesIn(text, original); if (!d.startDate && !d.endDate) return askAgain(st, out, "type the years, like \"2022 – 2026\""); Object.assign(e, d); if (d.endDate) e.current = false; st.phase = null; return; }
-    if (st.phase === "grade") { st.askedGrade = true; if (skip) { st.phase = null; return; } const m = latinDigits(original).match(/\b\d(?:\.\d{1,2})?\s*(?:\/\s*\d(?:\.\d{1,2})?)?\b|\b\d{2,3}\s*%/); if (m) e.grade = m[0].replace(/\s+/g, ""); st.phase = null; return; }
+    if (st.phase === "years") { st.askedYears = true; if (skip) { st.phase = null; return; } const d = datesIn(text, original); if (!d.startDate && !d.endDate) return askAgain(st, out, "type the years, like \"2022 – 2026\""); Object.assign(e, d); if (d.endDate) e.current = false; out.cards.push(cardOf("education", e)); st.phase = null; return; }
+    if (st.phase === "grade") {
+      if (skip) { nextTopic(st); return; }
+      const grade = latinDigits(original).trim().match(/^(?:my\s+)?(?:(?:cgpa|gpa|grade|marks)\s*(?:is|:)?\s*)?(\d{1,3}(?:\.\d{1,2})?\s*(?:\/\s*\d{1,3}(?:\.\d{1,2})?|%)?|[A-F][+-]?|(?:first|second|third) division)[.!]?$/i);
+      if (!grade) return askAgain(st, out, "Enter a CGPA, percentage or grade, such as 3.5/4, 85% or A, or say skip.");
+      e.grade = grade[1].replace(/\s*\/\s*|\s*%/g, (match) => match.trim());
+      out.cards.push({ ...cardOf("education", e), entryId: null, lines: [`Grade: ${e.grade}`] });
+      nextTopic(st);
+      return;
+    }
     if (st.phase === "extra") {
       st.askedExtra = true;
       if (skip) { st.phase = null; return; }
@@ -419,7 +456,7 @@ async function handleAnswer(st, doc, text, original, out) {
 
 function askAgain(st, out, text) {
   st.tries += 1;
-  if (st.tries > 2) { out.messages.push("let's leave that for now. we'll come back to it."); nextTopic(st); return; }
+  if (st.tries > 2) { if (st.review && st.activeGap) st.deferredGaps = [...new Set([...list(st.deferredGaps), st.activeGap])]; out.messages.push("let's leave that for now. we'll come back to it."); nextTopic(st); return; }
   out.messages.push(text);
   out.waiting = true;
 }
@@ -507,6 +544,7 @@ async function followUp(st, doc, out, afterResult = false) {
 
 // after one entry: another one until the minimum is met, then "another? (or say no)" once
 function afterEntry(st, doc, out) {
+  if (st.review || st.focus) { nextTopic(st); return; }
   const t = st.topic;
   const met = t === "projects" ? minimumMet(plainOf(doc), "projects") : t === "experience" ? minimumMet(plainOf(doc), "experience") || trackOf(plainOf(doc)) === "fresher" : true;
   Object.assign(st, { phase: met ? "more" : "entry", entryId: null, field: null, facts: {}, originals: [], tries: 0, askedTools: false, askedResult: false });
@@ -566,15 +604,20 @@ async function finish(doc, session, st, out) {
 
 /** open the chat (first question, or where it left off); topic: a gap key from the gap check ("help me write this"),
  *  alt: the student said "I really don't have this" for that gap (the coach offers the fresher alternative) */
-async function start(userId, resumeId, { topic, entryId, alt } = {}) {
+async function start(userId, resumeId, { topic, entryId, alt, review } = {}) {
   const { doc, session } = await load(userId, resumeId);
   const st = { ...initialState(plainOf(doc)), ...(session.state || {}) };
   const out = { messages: [], cards: [], suggestions: null };
+  const plainResume = plainOf(doc);
+  const openingReview = !st.review && (review || !!plainResume.uploadedResume?.uploadDate);
+  if (openingReview) st.review = true;
   if (topic) {
     const report = resumeStrengthV2(plainOf(doc), null);
     const gap = [...report.gaps, ...report.suggestions].find((x) => x.key === topic && (!entryId || x.entryId === entryId));
-    if (entryId && !gap) throw new ChatError(404, "GAP_NOT_FOUND", "this missing item has changed. go back and choose an item from the updated list.");
+    if ((entryId || (review && !alt)) && !gap) throw new ChatError(404, "GAP_NOT_FOUND", "this missing item has changed. go back and choose an item from the updated list.");
     const g = gap || { key: topic };
+    delete st.activeGap;
+    if (gap) st.activeGap = gapIdentity(gap);
     st.alt = !!alt;
     delete st.summaryAfterTarget;
     delete st.collectSummaryFacts;
@@ -599,7 +642,15 @@ async function start(userId, resumeId, { topic, entryId, alt } = {}) {
       }
     }
   }
-  if (!list(session.messages).length || topic) {
+  const report = st.review ? resumeStrengthV2(plainResume, null) : null;
+  const outdated = report && st.activeGap && !st.pending
+    && ![...report.gaps, ...report.suggestions].some((gap) => gapIdentity(gap) === st.activeGap);
+  const resumeReview = !topic && !st.pending && (openingReview || outdated || (st.review && session.done && contentGaps(plainResume).some((gap) => !list(st.deferredGaps).includes(gapIdentity(gap)))));
+  if (resumeReview) {
+    nextTopic(st);
+    delete st.activeGap;
+  }
+  if (!list(session.messages).length || topic || resumeReview) {
     const res = await finish(doc, session, st, out);
     return { ...res, all: session.messages };
   }
@@ -626,6 +677,15 @@ async function say(userId, resumeId, raw) {
   if (!original) repeat("type or say your answer, or say skip.");
   else if (original.length > MAX_ANSWER) repeat("that's a lot at once. tell me in a few lines and i'll take it from there.");
   else if (ABUSE_RE.test(original)) repeat("let's keep it friendly so i can help with your resume.");
+  else if (/^show (?:me )?an example[.!]?$/i.test(original) && st.topic && st.topic !== "done") repeat(`Example reply: ${exampleFor(st)}.`);
+  else if (SKIP_RE.test(original) && st.activeGap && (st.review || st.topic === "education" && st.phase === "grade") && st.phase !== "keep" && st.phase !== "keep_summary") {
+    st.deferredGaps = [...new Set([...list(st.deferredGaps), st.activeGap])];
+    delete st.activeGap;
+    delete st.summaryAfterTarget;
+    delete st.collectSummaryFacts;
+    nextTopic(st);
+    out.messages.push("Skipped for now.");
+  }
   else if (st.phase === "keep" || st.phase === "keep_summary") { out.messages.push(st.phase === "keep" ? "keep the lines you like above, then tap \"next\" (or tell me what to change)." : "keep the summary you like above, then tap \"next\"."); out.waiting = true; out.suggestions = (session.state || {}).pending || null; }
   else {
     const tri = SKIP_RE.test(original) ? { kind: "answer", english: original } : await triage(original, question);
@@ -654,6 +714,11 @@ async function say(userId, resumeId, raw) {
   return { ...res, messages: res.messages };
 }
 function exampleFor(st) {
+  if (st.phase === "grade") return '"3.5/4", "85%" or "A"';
+  if (st.phase === "years" || st.phase === "dates") return '"September 2022 to June 2026" or "September 2022, still ongoing"';
+  if (st.phase === "did") return '"I organised the welcome event and coordinated volunteers"';
+  if (st.phase === "result") return '"The event welcomed 40 new students"';
+  if (st.phase === "tools") return '"Excel and Canva"';
   const ex = { projects: "\"Campus Ride: a React Native app that matches students going the same way; I built the login\"", experience: "\"Tutor, 3 O level students, maths, after college\"", activities: "\"Marketing lead, Business Society: ran the Instagram\"", skills: "\"Excel, Canva, SQL, teamwork, presenting\"", education: "\"BBA at IBA Karachi, 2022 – 2026\"", target: "\"marketing intern\"" };
   return ex[st.topic] || "a short, plain answer is enough";
 }
@@ -697,6 +762,9 @@ async function next(userId, resumeId) {
   const { doc, session } = await load(userId, resumeId);
   const st = { ...initialState(plainOf(doc)), ...(session.state || {}) };
   const out = { messages: [], cards: [], suggestions: null };
+  if (st.review && st.activeGap) {
+    st.deferredGaps = [...new Set([...list(st.deferredGaps), st.activeGap])];
+  }
   if (st.phase === "keep" && ENTRY[st.topic]) afterEntry(st, doc, out);
   else nextTopic(st);
   delete st.pending;

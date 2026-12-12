@@ -55,7 +55,7 @@ const TOPIC = /^[a-z_]{1,40}$/;
 router.get("/chat/:resumeId", ...COACH, handle(async (req, res) => {
   if (!isId(req.params.resumeId)) return fail(res, 400, "BAD_ID", "resumeId required");
   const topic = TOPIC.test(String(req.query.topic || "")) ? String(req.query.topic) : null;
-  res.json({ success: true, data: await chat.start(req.userId, req.params.resumeId, { topic, entryId: isId(req.query.entryId) ? req.query.entryId : null, alt: req.query.alt === "1" || req.query.alt === "true" }) });
+  res.json({ success: true, data: await chat.start(req.userId, req.params.resumeId, { topic, entryId: isId(req.query.entryId) ? req.query.entryId : null, alt: req.query.alt === "1" || req.query.alt === "true", review: req.query.review === "1" }) });
 }));
 router.post("/chat/:resumeId", ...COACH, limit, handle(async (req, res) => {
   if (!isId(req.params.resumeId)) return fail(res, 400, "BAD_ID", "resumeId required");

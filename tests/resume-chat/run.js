@@ -97,9 +97,7 @@ const fresh = async (id) => JSON.parse(JSON.stringify(await Resume.findById(id).
   r = await say(T.S, R1, "mujhe cricket pasand hai");
   check("off-topic: back to the question, nothing saved", /only help with your resume/.test(last(r)) && /which city/.test(last(r)) && !(await fresh(R1)).personalInfo.city);
   r = await say(T.S, R1, "Lahore");
-  check("city saved; next: LinkedIn (optional)", (await fresh(R1)).personalInfo.city === "Lahore" && /LinkedIn/.test(last(r)));
-  r = await say(T.S, R1, "skip");
-  check("skip → the job they want", /job or internship do you want/.test(last(r)));
+  check("city saved; next is the target role without an optional LinkedIn question", (await fresh(R1)).personalInfo.city === "Lahore" && /job or internship do you want/.test(last(r)));
   r = await say(T.S, R1, "a marketing internship");
   check("target saved as a card; next: education (fresher order)", (await fresh(R1)).targetJob.jobTitle === "marketing internship" && /studying/.test(last(r)) && r.json.data.messages.some((m) => m.card && m.card.section === "target"));
   r = await say(T.S, R1, "BBA at IBA Karachi");
@@ -111,9 +109,7 @@ const fresh = async (id) => JSON.parse(JSON.stringify(await Resume.findById(id).
   check("the whole conversation comes back; no new question, no second education entry", r.status === 200 && r.json.data.messages.length === 0 && r.json.data.all.length > 8 && /when did you start/.test(r.json.data.all.filter((m) => m.from === "tdc" && !m.card).pop().text) && (await fresh(R1)).education.length === 1);
   r = await say(T.S, R1, "2022 to 2026");
   doc = await fresh(R1);
-  check("years saved (only years the student typed); then the CGPA (optional)", new Date(doc.education[0].startDate).getUTCFullYear() === 2022 && new Date(doc.education[0].endDate).getUTCFullYear() === 2026 && /CGPA/.test(last(r)));
-  r = await say(T.S, R1, "3.4");
-  check("grade as written; then an achievement or courses", (await fresh(R1)).education[0].grade === "3.4" && /achievement|courses/.test(last(r)));
+  check("years saved and optional CGPA is skipped in the default interview", new Date(doc.education[0].startDate).getUTCFullYear() === 2022 && new Date(doc.education[0].endDate).getUTCFullYear() === 2026 && /achievement|courses/.test(last(r)) && !doc.education[0].grade);
   r = await say(T.S, R1, "dean's list twice, and courses Digital Marketing and Consumer Behaviour");
   doc = await fresh(R1);
   check("achievement on the education entry, courses as coursework; then projects", /Dean's list twice/.test(doc.education[0].description) && doc.coursework.includes("Digital Marketing") && /project/.test(last(r)));
@@ -217,6 +213,32 @@ const fresh = async (id) => JSON.parse(JSON.stringify(await Resume.findById(id).
   check("the summary draft uses the user's new facts", asked.slice(beforeSummary).some(({ user }) => user?.strengths?.includes(summaryFact)));
 
   check("the coach offers a reviewable summary based on the reply", r.json.data.suggestions?.kind === "summary" && r.json.data.suggestions.items.some((line) => line.includes("newsletter")));
+
+  console.log("-- uploaded resume review");
+  const importedId = oid();
+  const educationId = oid();
+  await Resume.create(base(importedId, S, {
+    personalInfo: { firstName: "Ayesha", lastName: "Khan", email: "a@example.com", phone: "03001234567", city: "Lahore" },
+    uploadedResume: { uploadDate: new Date() },
+    education: [{ _id: educationId, institution: "IBA Karachi", degree: "BBA" }],
+  }));
+  const reviewPath = `/api/resume/ai/chat/${importedId}`;
+  r = await call("GET", reviewPath, { tok: T.S });
+  check("uploaded resumes start on the real education date gap, with context", r.status === 200 && /BBA at IBA Karachi/.test(last(r)) && r.json.data.state.phase === "years", all(r));
+  const imported = await fresh(importedId);
+  imported.education[0].startDate = new Date("2022-01-01");
+  await Resume.updateOne({ _id: importedId }, { $set: { education: imported.education } });
+  r = await call("GET", reviewPath, { tok: T.S });
+  check("reopening skips the dates after the builder fixes them", r.json.data.state.phase !== "years" && /courses|achievement/.test(last(r)), all(r));
+  r = await call("GET", `${reviewPath}?topic=education_grade&review=1`, { tok: T.S });
+  check("CGPA is available as an explicit, contextual help request", /Optional.*BBA at IBA Karachi/.test(last(r)) && r.json.data.all.some((m) => m.from === "me" && /Help me with this missing item:.*CGPA/.test(m.text)), all(r));
+  r = await say(T.S, importedId, "Show an example");
+  check("the example matches the grade question without changing the resume", /3.5\/4.*85%/.test(last(r)) && r.json.data.state.phase === "grade" && !(await fresh(importedId)).education[0].grade);
+  r = await say(T.S, importedId, "skip");
+  check("skipping optional CGPA returns to the real gaps", r.json.data.state.phase !== "grade" && !(await fresh(importedId)).education[0].grade);
+  r = await call("GET", `${reviewPath}?topic=education_grade&review=1`, { tok: T.S });
+  r = await say(T.S, importedId, "A");
+  check("a letter grade saves to the selected education entry", (await fresh(importedId)).education[0].grade === "A" && r.json.data.messages.some((m) => m.card?.lines.includes("Grade: A")), all(r));
 
   console.log("-- speak mode");
   const b = "----tdc" + Math.random().toString(16).slice(2);
