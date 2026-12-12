@@ -77,6 +77,21 @@ const FRESHER = {
 };
 
 (async () => {
+  const vague = {
+    ...FRESHER,
+    activities: [],
+    projects: [
+      { name: "Food delivery app", technologies: ["React"], description: "Delivered food within 15 minutes. Used React for app development." },
+      { name: "Assignment", technologies: ["Canva"], description: "Handled customer retention strategies to improve engagement. Grew user base in 3 months by 1. Used Canva for design projects." },
+      { name: "Campus ride-pooling app", technologies: ["React Native"], description: "" },
+    ],
+  };
+  const score = rules.resumeStrengthV2(vague, { fill: 0.57, pages: 1 });
+  check("screenshot-style resume stays below strong and flags each vague project", score.score < 80 &&
+    score.gaps.filter((gap) => gap.key === "project_detail").length === 3, String(score.score));
+  check("a software version, a bare verb and a vague growth claim do not count as outcomes",
+    ["Used React Native 0.81", "Completed", "Grew user base in 3 months by 1"].every((line) => !rules.resultIn(line)));
+  check("a student can prove project depth without a number or software list", rules.projectContributionIn("Designed ride request screens so students could enter their pickup points"));
   const server = h.start();
   const create = (tok, body) => call("POST", "/api/resume", { tok, body });
   const get = async (tok, id) => (await call("GET", `/api/resume/${id}`, { tok })).json.data;

@@ -60,9 +60,9 @@ const corpusOf = (...parts) => parts.flat(3).map((x) => (x == null ? "" : typeof
 
 // ---------- actions ----------
 async function bullets(f) {
-  const facts = { role: str(f.role, 120), organisation: str(f.organisation, 120), did: list(f.did, 8, 160), size: str(f.size, 60), proud: str(f.proud, 240), current: !!f.current, section: str(f.section, 30) };
+  const facts = { role: str(f.role, 120), organisation: str(f.organisation, 120), did: list(f.did, 8, 160), tools: list(f.tools, 8, 60), size: str(f.size, 60), proud: str(f.proud, 240), current: !!f.current, section: str(f.section, 30) };
   if (!facts.did.length && !facts.proud) return { suggestions: [], usedFacts: [], questions: [{ key: "did", text: "what did you do there? tap any that fit." }] };
-  const out = await askJson("Write 2 or 3 resume bullets for one entry from a student's answers. Start each bullet with an action verb (past tense for finished roles, present tense when current). One line each, under 20 words.", { ...facts, format: { bullets: ["..."] } });
+  const out = await askJson("Write 2 or 3 resume bullets for one entry from a student's answers. Start each bullet with an action verb (past tense for finished roles, present tense when current). One line each, under 24 words. For student projects, name what the student personally built, researched or delivered, and weave in tools only where supported. Do not write tool-only bullets or present a goal as an achieved result. A concrete deliverable is useful without a metric.", { ...facts, format: { bullets: ["..."] } });
   const { kept, dropped } = guard(list(out.bullets, 6, 300), corpusOf(facts), "condense", "bullets");
   const questions = !facts.size && kept.length ? [{ key: "size", text: "roughly how many people or how big was it? (skip if you're not sure)" }] : [];
   return { suggestions: kept.slice(0, 3), usedFacts: [...facts.did, facts.size, facts.proud].filter(Boolean), questions, dropped };
@@ -72,7 +72,7 @@ async function summary(f) {
   const facts = { programme: str(f.programme, 120), university: str(f.university, 120), year: str(f.year, 40), targetRole: str(f.targetRole, 100), strengths: list(f.strengths, 8, 200), skills: list(f.skills, 12, 60) };
   if (!facts.targetRole) return { suggestions: [], usedFacts: [], questions: [{ key: "targetRole", text: "what job do you want? pick one." }] };
   if (!facts.programme && !facts.strengths.length && !facts.skills.length) return { suggestions: [], usedFacts: [], questions: [{ key: "programme", text: "what are you studying?" }] };
-  const out = await askJson("Write 3 different resume summaries for a student, 2 or 3 short sentences each, aimed at the target role, from the facts.", { ...facts, format: { summaries: ["...", "...", "..."] } });
+  const out = await askJson("Write 3 different resume summaries for a student, 2 or 3 short sentences each, aimed at the target role, from the facts. Lead with study or project evidence for first-time applicants. Avoid generic traits, claims of professional experience, and skills that are not demonstrated by the facts.", { ...facts, format: { summaries: ["...", "...", "..."] } });
   const { kept, dropped } = guard(list(out.summaries, 4, 700), corpusOf(facts), "summary", "summary");
   return { suggestions: kept.slice(0, 3), usedFacts: [facts.programme, facts.university, facts.targetRole, ...facts.strengths].filter(Boolean), questions: [], dropped };
 }

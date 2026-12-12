@@ -43,6 +43,9 @@ const PULL = {
   "Excel and Canva": { tools: ["Excel", "Canva"] },
   "we got an A grade": { result: "an A grade" },
   "the weather was nice": {},
+  "Assignment": { name: "Assignment", did: [] },
+  "we delivered food within 15 minutes": { did: ["delivered food within 15 minutes"] },
+  "we hoped it would save 15 minutes": { result: "save 15 minutes" },
   "a quiz app for my class, I built the scoring": { name: "quiz app", did: ["built the scoring"], tools: [] },
   "I did an internship at Daraz with the sales team": { organisation: "Daraz", role: "intern", did: [] },
   "handled customer queries and fixed listings": { did: ["handled customer queries", "fixed listings"] },
@@ -116,14 +119,20 @@ const fresh = async (id) => JSON.parse(JSON.stringify(await Resume.findById(id).
 
   console.log("-- follow-ups when an answer is thin");
   r = await say(T.S, R1, "the weather was nice");
-  check("nothing could be pulled out: asked again, nothing saved (never the raw sentence as a name)", /project called|what did it do/.test(last(r)) && (await fresh(R1)).projects.length === 0);
+  check("nothing could be pulled out: asked again, nothing saved (never the raw sentence as a name)", /what was the topic|what did you hand in/i.test(last(r)) && (await fresh(R1)).projects.length === 0);
+  r = await say(T.S, R1, "Assignment");
+  check("a vague assignment title is not written; the coach gives concrete examples", /competitor analysis/.test(last(r)) && (await fresh(R1)).projects.length === 0);
   r = await say(T.S, R1, "a cafe business plan for class");
   doc = await fresh(R1);
-  check("project added from the answer; thin → 'what did you build or do'", doc.projects.length === 1 && doc.projects[0].name === "Cafe business plan" && /what did you build/.test(last(r)));
+  check("project added from the answer; thin → 'what did you build or do'", doc.projects.length === 1 && doc.projects[0].name === "Cafe business plan" && /what did you personally make/.test(last(r)));
+  r = await say(T.S, R1, "we delivered food within 15 minutes");
+  check("a team claim or unverified number does not advance to draft", /personally make/.test(last(r)) && !r.json.data.suggestions);
   r = await say(T.S, R1, "I researched campus demand and wrote the pricing section");
   check("→ which tools", /tools/.test(last(r)));
   r = await say(T.S, R1, "Excel and Canva");
   check("tools on the project; no number yet → 'any result or number?'", (await fresh(R1)).projects[0].technologies.join() === "Excel,Canva" && /result or number/.test(last(r)));
+  r = await say(T.S, R1, "we hoped it would save 15 minutes");
+  check("a target with a number is not written as a real result", /actually happened/.test(last(r)) && !r.json.data.suggestions);
   r = await say(T.S, R1, "we got an A grade");
   const sug = r.json.data.suggestions;
   check("the coach's lines to keep: the invented '50 page plan with 12 charts' is dropped", sug && sug.items.length === 1 && /graded A/.test(sug.items[0]) && !sug.items.some((x) => /50/.test(x)) && sug.entryId === String(doc.projects[0]._id), JSON.stringify(sug));
@@ -144,13 +153,18 @@ const fresh = async (id) => JSON.parse(JSON.stringify(await Resume.findById(id).
   r = await say(T.S, R1, "skip");
   const s2 = r.json.data.suggestions;
   check("lines for the new quiz app (its id)", s2 && s2.entryId === quizIds[0], JSON.stringify(s2));
-  r = await call("POST", `/api/resume/ai/chat/${R1}/keep`, { tok: T.S, body: { entryId: s2.entryId, lines: s2.items } });
+  r = await call("POST", `/api/resume/ai/chat/${R1}/keep`, { tok: T.S, body: { entryId: s2.entryId, lines: ["Built the scoring feature for a class quiz app."], originals: s2.items } });
+  check("keeping an edited bullet consumes the original draft", r.status === 200 && !r.json.data.suggestions);
   doc = await fresh(R1);
   check("two projects with the same name: only the one with that id got the line", doc.projects.find((p) => String(p._id) === quizIds[0]).description.includes("scoring") && doc.projects.find((p) => String(p._id) === quizIds[1]).description === "an older one");
   r = await call("POST", `/api/resume/ai/chat/${R1}/keep`, { tok: T.S, body: { entryId: String(oid()), lines: ["x"] } });
   check("an id that isn't on the resume → 404 (or nothing pending: 409), nothing written", [404, 409].includes(r.status));
   r = await say(T.S, R1, "no");
-  check("minimum met → 'no' moves on to skills", /skills/.test(last(r)));
+  check("minimum met: the coach offers to reuse tools already used in a project", /add them to Skills/.test(last(r)) && /Excel, Canva/.test(last(r)));
+  r = await say(T.S, R1, "yes");
+  check("one reply adds trusted project tools and asks for other skills",
+    (await fresh(R1)).skills.filter((s) => s.group === "tools").map((s) => s.name).join(",") === "Excel,Canva"
+      && /other skills/.test(last(r)));
 
   console.log("-- skip rule");
   check("a whole-answer skip only: nahi, kuch nahi, skip", ["nahi", "kuch nahi", "Skip.", "no", "nothing"].every((x) => reqS("./services/resumeChat").SKIP_RE.test(x)) && !reqS("./services/resumeChat").SKIP_RE.test("nothing much but I tutored 3 kids in maths"));

@@ -200,8 +200,10 @@ let VERBS = ('achieved,analysed,analyzed,arranged,assisted,automated,built,calcu
   'maintain,test,serve,research,analyse,analyze,train,mentor,deliver,prepare,review').split(',');
 let VERB_SET = {};
 VERBS.forEach(function (v) { VERB_SET[v] = true; });
-// words that show an outcome when there is no number (a number is always a result)
-let RESULT_RE = /\d|\b(won|winner|ranked|first|second|third|selected|awarded|approved|adopted|launched|deployed|published|used by|graded|grade|cgpa|a\+|top|finalist|shortlisted|increased|reduced|improved|saved|grew|cut|boosted|faster|fewer|more|less|completed|delivered|on time|before the deadline|praised|recognised|recognized|featured|presented to|accepted|passed|certified|hired|promoted|record|achieved)\b/i;
+// An outcome needs context. Dates, software versions and a bare action verb are not outcomes.
+let RESULT_RE = /\b(?:graded\s+[a-f]\b|[a-f][+-]?\s+grade\b|won\s+\w+|selected\s+for\b|presented\s+to\b|tested\s+(?:with|by|on)\s+\w+|used\s+by\s+\w+|(?:increased|reduced|grew|improved)\b[^.!?]{3,75}\bfrom\s+\d[^.!?]{0,30}\bto\s+\d|\d+(?:\.\d+)?\s*(?:%|students?|customers?|users?|orders?|respondents?|participants?|people|events?|volunteers?|test\s+cases?|hours?|minutes?))\b/i;
+let PROJECT_ACTION = /\b(?:analysed|analyzed|built|coded|compared|configured|coordinated|created|designed|developed|documented|drafted|edited|implemented|interviewed|mapped|modelled|modeled|organised|organized|planned|presented|produced|programmed|prototyped|researched|reviewed|surveyed|tested|validated|visuali[sz]ed|wrote)\b/i;
+let VAGUE_PROJECT = /\b(?:worked on (?:the|a) project|did (?:the|a) project|helped the team|improve engagement|achieve common goals|do some work)\b/i;
 let BULLET_MARK = /^\s*[-•*▪◦]\s*/;
 
 function words(t) { return str(t).split(/\s+/).filter(Boolean); }
@@ -209,6 +211,15 @@ function firstWordOf(t) { let m = str(t).replace(BULLET_MARK, '').match(/^[A-Za-
 /** a strong line: an action verb first, and enough words to say what */
 function strongLine(t) { let w = firstWordOf(t); return words(t).length >= 5 && (VERB_SET[w] === true || /ed$/.test(w)); }
 function resultIn(t) { return RESULT_RE.test(str(t)); }
+function projectContributionIn(value) {
+  let text = str(value);
+  return text.split(/[.!?;\n]/).some(function (line) {
+    let action = PROJECT_ACTION.exec(line);
+    if (!action || VAGUE_PROJECT.test(line)) return false;
+    let detail = words(line.slice(action.index + action[0].length)).filter(function (w) { return /[a-z]/i.test(w) && !/^(the|a|an|it|and|in|for|with|to|on|some|project|assignment)$/i.test(w); });
+    return detail.length >= 2 || detail.length === 1 && /\b(?:scoring|authentication|checkout|navigation|registration|pagination|matching)\b/i.test(detail[0]);
+  });
+}
 // the lines of one entry (bullets the student kept, plus each line of the description)
 function linesOf(entry, key) {
   let e = entry || {};
@@ -353,28 +364,32 @@ function resumeStrengthV2(resume, page) {
   }
   if (W.experience) sec('experience', 'experience', W.experience, expChecks.length ? expChecks : [false]);
 
-  // projects: at least 2 for freshers, 1 with experience; each: what it is, tools used and a result
+  // A class deliverable or test can prove a contribution without a business metric.
   let need = fresher ? 2 : 1;
   let proj = projects(r);
-  let good = proj.filter(function (p) { let d = linesOf(p, 'bullets').join(' '); return d.length >= 30 && list(p.technologies).filter(function (x) { return hasText(x); }).length > 0 && resultIn(d); });
   let stand = waived(r, 'projects') ? Math.min(need, solidEntries(r)) : 0;
+  let supportedProjects = 0;
   let pChecks = [proj.length + stand >= need];
   proj.forEach(function (p) {
-    let d = linesOf(p, 'bullets').join(' ');
-    let tools = list(p.technologies).filter(function (x) { return hasText(x); }).length > 0;
-    let ok = d.length >= 30 && tools && resultIn(d);
-    pChecks.push(ok);
-    if (!ok) {
-      let miss = [d.length < 30 ? 'what it is' : '', tools ? '' : 'the tools you used', resultIn(d) ? '' : 'a result'].filter(Boolean);
-      let shortMiss = [d.length < 30 ? 'what it is' : '', tools ? '' : 'tools', resultIn(d) ? '' : 'a result'].filter(Boolean);
-      gap('project_detail', 'projects', true, 'add ' + miss.join(', ').replace(/, ([^,]*)$/, ' and $1') + ' to "' + label(p) + '"', { entry: label(p), entryId: p._id ? String(p._id) : undefined, short: 'add ' + shortMiss.join(', ').replace(/, ([^,]*)$/, ' and $1') });
+    let lines = linesOf(p, 'bullets');
+    let contribution = lines.some(projectContributionIn);
+    let tools = list(p.technologies).some(hasText);
+    if (contribution) supportedProjects++;
+    pChecks.push(contribution);
+    if (!contribution) {
+      let short = 'explain what you personally made, researched or tested';
+      gap('project_detail', 'projects', true, short + ' for "' + label(p) + '"', {
+        entry: label(p), entryId: p._id ? String(p._id) : undefined, short: short,
+      });
+    } else if (!tools && !lines.some(resultIn)) {
+      gap('project_context', 'projects', false, 'if relevant, add the tools or what you delivered for "' + label(p) + '"');
     }
   });
   if (proj.length + stand < need) {
     let short = need - proj.length - stand;
     gap('projects', 'projects', true, waived(r, 'projects') ? 'add ' + ALTERNATIVES.projects : 'add ' + plural(short, 'more project', 'more projects') + ' to continue', { need: short });
   }
-  if (!good.length && !proj.length) pChecks.push(false);
+  if (!supportedProjects && !proj.length) pChecks.push(false);
   sec('projects', 'projects', W.projects, pChecks);
 
   // skills: at least 6, grouped (technical / tools / soft), at least 2 used in a project or a job
@@ -412,6 +427,8 @@ function resumeStrengthV2(resume, page) {
 
   let score = sections.reduce(function (a, s) { return a + s.got; }, 0);
   score = Math.round(Math.max(0, Math.min(100, score)));
+  // Contact details, page length and lists alone cannot make a first CV strong.
+  if (fresher && !supportedProjects && !stand && !solidEntries(r)) score = Math.min(score, 69);
   if (gaps.length && score > 95) score = 95;
   if (!gaps.length) score = 100;
   return { score: score, label: score >= 100 ? 'ready' : score >= 80 ? 'strong' : score >= 50 ? 'good start' : 'needs more', sections: sections, gaps: gaps, suggestions: suggestions, page: { fill: p.fill, pages: p.pages, measured: p.measured, advice: advice } };
@@ -452,4 +469,4 @@ function gapsFor(resume, stepKey, page) {
 }
 
 module.exports = { STEP: STEP, STEP_KEYS: STEP_KEYS, trackOf: trackOf, resumeStrength: resumeStrength, finishErrors: finishErrors, defaultResumeName: defaultResumeName, resumeName: resumeName, pdfFileName: pdfFileName, titleOf: titleOf, fullName: fullName,
-  resumeStrengthV2: resumeStrengthV2, gapsFor: gapsFor, fillAdvice: fillAdvice, FILL_TARGET: FILL_TARGET, FILL_MAX: FILL_MAX, VERBS: VERBS, strongLine: strongLine, resultIn: resultIn, linesOf: linesOf, SKILL_GROUPS: SKILL_GROUPS, ALTERNATIVES: ALTERNATIVES, GAP_TEXT: GAP_TEXT };
+  resumeStrengthV2: resumeStrengthV2, gapsFor: gapsFor, fillAdvice: fillAdvice, FILL_TARGET: FILL_TARGET, FILL_MAX: FILL_MAX, VERBS: VERBS, strongLine: strongLine, resultIn: resultIn, projectContributionIn: projectContributionIn, linesOf: linesOf, SKILL_GROUPS: SKILL_GROUPS, ALTERNATIVES: ALTERNATIVES, GAP_TEXT: GAP_TEXT };

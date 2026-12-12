@@ -63,9 +63,9 @@ router.post("/chat/:resumeId", ...COACH, limit, handle(async (req, res) => {
 }));
 router.post("/chat/:resumeId/keep", ...COACH, handle(async (req, res) => {
   if (!isId(req.params.resumeId)) return fail(res, 400, "BAD_ID", "resumeId required");
-  const { entryId, lines, kind } = req.body || {};
+  const { entryId, lines, originals, kind } = req.body || {};
   if (entryId != null && !isId(entryId)) return fail(res, 400, "BAD_ID", "entryId");
-  res.json({ success: true, data: await chat.keep(req.userId, req.params.resumeId, { entryId, lines: Array.isArray(lines) ? lines : [], kind: kind === "summary" ? "summary" : undefined }) });
+  res.json({ success: true, data: await chat.keep(req.userId, req.params.resumeId, { entryId, lines: Array.isArray(lines) ? lines : [], originals, kind: kind === "summary" ? "summary" : undefined }) });
 }));
 router.post("/chat/:resumeId/next", ...COACH, handle(async (req, res) => {
   if (!isId(req.params.resumeId)) return fail(res, 400, "BAD_ID", "resumeId required");

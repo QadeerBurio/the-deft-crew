@@ -18,7 +18,7 @@
 //     → { messages (new ones), all? , cards, suggestions, state, gaps, done }
 const { askJson, coach, corpusOf } = require("./resumeCoach");
 const { numbersIn } = require("./resumeStudio/validator");
-const { resumeStrengthV2, trackOf, linesOf } = require("../utils/resumeRules");
+const { resumeStrengthV2, trackOf, linesOf, projectContributionIn } = require("../utils/resumeRules");
 
 class ChatError extends Error { constructor(status, code, message) { super(message); this.status = status; this.code = code; } }
 const str = (v, max = 600) => String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, max);
@@ -125,10 +125,12 @@ const PLAN = {
   experienced: ["contact", "target", "experience", "education", "projects", "skills", "certifications", "awards", "languages", "summary"],
 };
 const ENTRY = {
-  projects: { field: "projects", lines: "description", noun: "project", ask: "tell me about a project: a class, final-year or personal one. what was it called, and what did it do?", again: "what was the project called, or what did it do? (e.g. \"a weather app for my class\")" },
+  projects: { field: "projects", lines: "description", noun: "project", ask: "tell me about a project: a class assignment, presentation, final-year or personal project counts. What was the topic, and what did you make or investigate?", again: "what was the project called, or what did it do? (e.g. \"a weather app for my class\")" },
   experience: { field: "workExperience", lines: "achievements", noun: "role", ask: "where have you worked, interned, tutored or freelanced, and what was your role? (or say no)", again: "where was it, and what was your role? (e.g. \"intern at Daraz\" or \"tutor for O level maths\")" },
-  activities: { field: "activities", lines: "bullets", noun: "activity", ask: "any society, club, team or volunteer role? tell me which one and your role in it (or say no).", again: "which society, club or team, and what was your role? (e.g. \"events lead, IEEE\")" },
+  activities: { field: "activities", lines: "bullets", noun: "activity", ask: "any society, club, team or volunteer role? helping organise a campus event or supporting a community group counts. What did you help with? (or say no).", again: "which society, club or team, and what was your role? (e.g. \"events lead, IEEE\")" },
 };
+const SOFT_SKILL = /^(?:team\s*work|team collaboration|communication|leadership|time management|problem.solving|adaptability|public speaking|presentation skills?)$/i;
+const CREATIVE_SKILL = /^(?:content creation|social media|social media management|photography|copywriting)$/i;
 const OPTIONAL = new Set(["certifications", "awards", "languages", "activities"]);
 const QUESTIONS = {
   contact_name: "hi! let's build your resume together, one question at a time. first: what's your full name?",
@@ -143,12 +145,12 @@ const QUESTIONS = {
   education_extra: "one achievement from your degree (dean's list, a top grade, a prize), or 2–3 relevant courses?",
   dates: "when was it? e.g. \"Jun 2024 – Aug 2024\", or \"still doing it\" (or say skip)",
   did: "what did you do there? say it simply: what you handled, built or organised, and for whom.",
-  did_project: "what did you build or do in it, and what does it do?",
+  did_project: "what did you personally make, research or test? Rough notes are enough. I can turn them into a resume bullet.",
   tools: "which tools, languages or software did you use? (e.g. Excel, Canva, React)",
   result: "any result or number? e.g. \"120 users\", \"grade A\", \"3 events\", \"30 customers a day\" (or say skip)",
-  skills: "list your skills: technical ones, the tools / software you use, and soft skills. separate them with commas.",
-  skills_more: "nice. a few more? any tools or soft skills (like teamwork or presenting)?",
-  certifications: "any certificates or online courses you finished? the name and where from (or say no).",
+  skills: "which skills did you actually use in your projects, coursework or activities? Tools, hard skills and soft skills all count. An example helps me show the skill in your CV.",
+  skills_more: "any other skills you can show? If you mention teamwork, tell me what you coordinated or delivered with your group. You can also say skip.",
+  certifications: "any certificates, workshops or online courses you finished? Tell me the course and provider and I can format it for the CV (or say no).",
   awards: "any awards, competitions, scholarships or dean's list? (or say no)",
   languages: "which languages do you speak, and how well? e.g. \"English (fluent), Urdu (native)\"",
 };
@@ -263,6 +265,13 @@ function advance(st, resume, out) {
     if (t === "skills") {
       const n = list(resume.skills).length;
       if (n >= 6 && list(resume.skills).some((s) => s.group)) { nextTopic(st); continue; }
+      const tools = st.track === "fresher" ? projectToolsToConfirm(resume) : [];
+      if (tools.length && !st.askedProjectTools) {
+        st.askedProjectTools = true;
+        st.phase = "confirm_project_tools";
+        out.messages.push("I found these tools in your project notes: " + tools.join(", ") + ". Want me to add them to Skills? Say yes, list only the ones you used, or say skip.");
+        return;
+      }
       st.phase = n ? "more" : "list"; out.messages.push(n ? QUESTIONS.skills_more : QUESTIONS.skills); return;
     }
     if (t === "certifications" || t === "awards" || t === "languages") {
@@ -310,8 +319,8 @@ function focusGap(st, resume, g, out) {
     case "project_detail": {
       const p = findEntry("projects");
       if (!p) return back("projects", "entry", ENTRY.projects.ask);
-      const phase = !str(p.description) ? "did" : list(p.technologies).length ? "result" : "tools";
-      return back("projects", phase, phase === "did" ? QUESTIONS.did_project : QUESTIONS[phase], {
+      const phase = "did";
+      return back("projects", phase, phase === "did" ? projectQuestion(p.name) : QUESTIONS[phase], {
         entryId: String(p._id), field: "projects",
         facts: { name: str(p.name), did: str(p.description) ? [str(p.description)] : [], tools: list(p.technologies) },
       });
@@ -423,9 +432,17 @@ async function handleAnswer(st, doc, text, original, out) {
   }
   if (ENTRY[t]) return entryAnswer(st, doc, text, original, out, skip, named);
   if (t === "skills") {
+    const confirmingTools = st.phase === "confirm_project_tools";
+    if (confirmingTools && skip) { st.phase = list(doc.skills).length ? "more" : "list"; out.messages.push(QUESTIONS.skills); out.waiting = true; return; }
     if (skip) { nextTopic(st); return; }
-    const f = await pull(["technical", "tools", "soft"], "sort the skills they list into technical skills, tools / software, and soft skills.", text, original);
-    const add = [["technical", f.technical], ["tools", f.tools], ["soft", f.soft]].flatMap(([g, xs]) => list(xs).map((name) => ({ name: name.charAt(0).toUpperCase() + name.slice(1), group: g, level: "" })));
+    const f = confirmingTools && YES_RE.test(original) ? { tools: projectToolsToConfirm(plainOf(doc)) }
+      : await pull(["technical", "tools", "soft"], "sort skills the student actually lists into technical skills, tools or software, and soft skills. Leave vague placeholders and unrecognised fragments empty.", text, original);
+    const add = [["technical", f.technical], ["tools", f.tools], ["soft", f.soft]].flatMap(([group, xs]) =>
+      list(xs).map((name) => ({
+        name: /^team\s*work$/i.test(name) ? "Teamwork" : name.charAt(0).toUpperCase() + name.slice(1),
+        group: SOFT_SKILL.test(name) ? "soft" : CREATIVE_SKILL.test(name) ? "technical" : group,
+        level: "",
+      })));
     if (!add.length) return askAgain(st, out, "list them with commas, like \"Excel, Canva, teamwork\"");
     const have = new Set(list(doc.skills).map((s) => str(s.name).toLowerCase()));
     for (const s of add) if (!have.has(s.name.toLowerCase())) { doc.skills.push(s); have.add(s.name.toLowerCase()); }
@@ -454,6 +471,19 @@ async function handleAnswer(st, doc, text, original, out) {
   nextTopic(st);
 }
 
+function projectToolsToConfirm(resume) {
+  const existing = new Set(list(resume.skills).map((skill) => str(skill.name).toLowerCase()));
+  const tools = new Map();
+  for (const project of list(resume.projects)) {
+    if (!linesOf(project, "bullets").some(projectContributionIn)) continue;
+    for (const tool of list(project.technologies)) {
+      const name = str(tool, 60);
+      if (name && !existing.has(name.toLowerCase())) tools.set(name.toLowerCase(), name);
+    }
+  }
+  return [...tools.values()].slice(0, 6);
+}
+
 function askAgain(st, out, text) {
   st.tries += 1;
   if (st.tries > 2) { if (st.review && st.activeGap) st.deferredGaps = [...new Set([...list(st.deferredGaps), st.activeGap])]; out.messages.push("let's leave that for now. we'll come back to it."); nextTopic(st); return; }
@@ -475,20 +505,24 @@ async function entryAnswer(st, doc, text, original, out, skip, named) {
       nextTopic(st); return;
     }
     const f = t === "projects"
-      ? await pull(["name", "did", "tools"], "pull out the project's name (or a short description of what it was), what the student did in it, and any tools or technologies named.", text, original)
+      ? await pull(["name", "did", "tools"], "pull out the project's name (or a short description of what it was), what the student personally did in it, and any tools or technologies named. If they only describe what the team or app did, leave did empty.", text, original)
       : await pull(["organisation", "role", "did"], t === "experience" ? "pull out where the student worked / interned / tutored / freelanced (the organisation, platform or 'family business'), their role, and what they did." : "pull out the society / club / team / organisation name, the student's role in it, and what they did.", text, original, ["organisation"]);
     const title = t === "projects" ? f.name : f.organisation || f.role;
+    if (t === "projects" && (!title || /^(?:(?:class|uni(?:versity)?|group|final|final.year|a|an|my|the)\s+)*(?:assignment|project|presentation|coursework|work|app|website|report|nothing|stuff)[.!]?$/i.test(title))) {
+      return askAgain(st, out, "An assignment counts. What was the topic and what did you hand in? For example: a competitor analysis for a marketing class, or a prototype of a campus ride-sharing app.");
+    }
     if (!title) return askAgain(st, out, E.again);
     const entry = t === "projects" ? { name: f.name.charAt(0).toUpperCase() + f.name.slice(1), description: "", technologies: list(f.tools) }
       : t === "experience" ? { company: f.organisation || "", position: f.role || "", achievements: [], ...datesIn(text, original) } : { organisation: f.organisation || "", role: f.role || "", bullets: [], ...datesIn(text, original) };
     doc[E.field].push(entry);
     st.entryId = String(doc[E.field][doc[E.field].length - 1]._id);
     st.field = E.field;
-    st.facts = { name: f.name || "", organisation: f.organisation || f.name || "", role: f.role || "", did: list(f.did), tools: list(f.tools) };
+    st.tries = 0;
+    st.facts = { name: f.name || "", organisation: f.organisation || f.name || "", role: f.role || "", did: t === "projects" && onlyTeamClaim(text) ? [] : list(f.did), tools: list(f.tools) };
     st.asked += 1;
     out.cards.push(cardOf(E.field, entryOf(doc, E.field, st.entryId)));
     st.phase = t !== "projects" && !(entry.startDate || entry.current) ? "dates" : "did";
-    if (st.phase === "did" && thin(st.facts.did)) { out.messages.push(t === "projects" ? QUESTIONS.did_project : QUESTIONS.did); out.waiting = true; return; }
+    if (st.phase === "did" && (t === "projects" ? !projectFacts(st).length : thin(st.facts.did))) { out.messages.push(t === "projects" ? projectQuestion(st.facts.name) : QUESTIONS.did); out.waiting = true; return; }
     if (st.phase === "dates") { out.messages.push(QUESTIONS.dates); out.waiting = true; return; }
     return followUp(st, doc, out);
   }
@@ -501,8 +535,18 @@ async function entryAnswer(st, doc, text, original, out, skip, named) {
     return followUp(st, doc, out);
   }
   if (st.phase === "did") {
+    if (skip && t === "projects" && !projectFacts(st).length) {
+      out.messages.push("I will leave this project as a draft without adding a claim. You can come back to it from Missing.");
+      return afterEntry(st, doc, out);
+    }
     if (skip && thin(st.facts.did)) { out.messages.push("even one thing helps: what did you do most days?"); if ((st.tries += 1) > 1) { nextTopic(st); return; } out.waiting = true; return; }
-    if (!skip) { const f = await pull(["did", "tools"], "list what the student did, as short phrases in their words, and any tools named.", text, original); st.facts.did = [...new Set([...list(st.facts.did), ...list(f.did)])]; st.facts.tools = [...new Set([...list(st.facts.tools), ...list(f.tools)])]; if (!list(f.did).length && thin(st.facts.did)) return askAgain(st, out, "say what you did in a few words, e.g. \"handled customers and kept the sales record\""); }
+    if (!skip) {
+      if (t === "projects" && onlyTeamClaim(text)) return askAgain(st, out, projectQuestion(st.facts.name));
+      const f = await pull(["did", "tools"], "list what the student personally did, as short phrases in their words, and any tools named. Do not assign team actions to the student.", text, original);
+      st.facts.did = [...new Set([...list(st.facts.did), ...list(f.did)])];
+      st.facts.tools = [...new Set([...list(st.facts.tools), ...list(f.tools)])];
+      if (!list(f.did).length && thin(st.facts.did)) return askAgain(st, out, t === "projects" ? projectQuestion(st.facts.name) : QUESTIONS.did);
+    }
     if (t === "projects" && list(st.facts.tools).length) e.technologies = [...new Set([...list(e.technologies), ...st.facts.tools])];
     return followUp(st, doc, out);
   }
@@ -513,24 +557,67 @@ async function entryAnswer(st, doc, text, original, out, skip, named) {
   }
   if (st.phase === "result") {
     st.askedResult = true;
-    if (!skip) { const f = await pull(["result"], "pull out the result, outcome or number they mention (how many, how much, what came of it).", text, original); if (f.result) st.facts.result = f.result; }
+    if (!skip) {
+      const f = await pull(["result"], "extract what was actually observed, tested, submitted or graded, or a concrete deliverable. Preserve context such as in a prototype or test. Leave empty for guesses, targets or unclear numbers.", text, original);
+      if (f.result && t === "projects" && (unverifiedPerformance(f.result) || /\b(?:goal|target|hope|estimate|probably|maybe|planned)\b/i.test(f.result))) {
+        st.askedResult = false;
+        return askAgain(st, out, "What actually happened, and how did you verify it? A demo or test counts. You can say skip and I will leave the claim out.");
+      }
+      if (f.result) st.facts.result = f.result;
+    }
     return followUp(st, doc, out, true);
   }
   if (st.phase === "keep") { out.messages.push("keep the lines you like above, then tap \"next\"."); out.waiting = true; return; }
   nextTopic(st);
 }
+const onlyTeamClaim = (text) => /\b(?:we|our team|our group|the team|the group)\b/i.test(text) &&
+  !/\b(?:I|my contribution|my part|my role)\b/i.test(text);
+
+function projectQuestion(name) {
+  return "For " + (name || "this project") + ", " + QUESTIONS.did_project +
+    ' Example: "I built the ride request screen so students could enter their pickup point."';
+}
+
+const unverifiedPerformance = (text) =>
+  /\b(?:grew|increased|reduced|boosted|improved|within\s+\d|\d+\s*(?:minutes?|hours?))\b/i.test(text) &&
+  !/\b(?:tested|measured|timed|prototype|simulation|survey|demo|recorded)\b/i.test(text);
+
+const projectFacts = (st) => list(st.facts.did).filter((line) => projectContributionIn(line) && !unverifiedPerformance(line));
+
 const thin = (did) => list(did).join(" ").split(/\s+/).filter(Boolean).length < 3;
 
 // after the facts: tools (projects) → a result or number → the coach writes the lines (the student keeps them)
 async function followUp(st, doc, out, afterResult = false) {
   const t = st.topic;
+  const did = t === "projects" ? projectFacts(st) : list(st.facts.did);
+  if (t === "projects" && !did.length) {
+    st.phase = "did";
+    return askAgain(st, out, projectQuestion(st.facts.name));
+  }
   if (t === "projects" && !list(st.facts.tools).length && !st.askedTools) { st.phase = "tools"; out.messages.push(QUESTIONS.tools); out.waiting = true; return; }
   const hasNumber = numbersIn(latinDigits([...list(st.facts.did), st.facts.result || ""].join(" "))).size > 0 || !!st.facts.result;
-  if (!hasNumber && !st.askedResult && !afterResult) { st.phase = "result"; out.messages.push(QUESTIONS.result); out.waiting = true; return; }
+  if ((t === "projects" || !hasNumber) && !st.askedResult && !afterResult) {
+    st.phase = "result";
+    out.messages.push(t === "projects"
+      ? (list(st.facts.did).some(unverifiedPerformance)
+        ? "Was that a goal, a prototype test, or something you measured with real users? Tell me how you know, or say skip and I will write the bullet without that claim."
+        : "What came out of it? A submitted report, working demo, class presentation, test or grade all count. A result or number is optional. Say skip if unsure.")
+      : QUESTIONS.result);
+    out.waiting = true;
+    return;
+  }
   const section = { projects: "projects", experience: "workExperience", activities: "activities" }[t];
   let r = {};
-  try { r = await coach({ action: "bullets", facts: { section, role: st.facts.role, organisation: st.facts.organisation || st.facts.name, did: [...list(st.facts.did), ...(t === "projects" && list(st.facts.tools).length ? [`used ${st.facts.tools.join(", ")}`] : [])], size: st.facts.result || "", proud: "" } }); } catch (e) { r = {}; }
-  const lines = keepOriginal(list(r.suggestions), st.originals, [...list(st.facts.did), st.facts.organisation || "", st.facts.role || "", st.facts.name || "", st.facts.result || "", ...list(st.facts.tools)].join(" "));
+  try { r = await coach({ action: "bullets", facts: { section, role: st.facts.role, organisation: st.facts.organisation || st.facts.name, did, tools: list(st.facts.tools), size: t === "projects" ? "" : st.facts.result || "", proud: t === "projects" ? st.facts.result || "" : "" } }); } catch (e) { r = {}; }
+  let lines = keepOriginal(list(r.suggestions), st.originals, [...list(st.facts.did), st.facts.organisation || "", st.facts.role || "", st.facts.name || "", st.facts.result || "", ...list(st.facts.tools)].join(" "));
+  if (t === "projects") {
+    lines = lines.filter((line) => projectContributionIn(line) &&
+      (!unverifiedPerformance(line) || did.some((fact) => saidIn(fact)(line)) || saidIn(st.facts.result || "")(line)));
+    if (!lines.length) lines = did.slice(0, 2).map((fact) => {
+      const line = fact.replace(/^I (?:personally )?/i, "").replace(/[.!?]+$/, "");
+      return line.charAt(0).toUpperCase() + line.slice(1) + ".";
+    });
+  }
   const q = list(r.questions).find((x) => x.key === "size");
   if (!lines.length) {
     if ((st.tries += 1) > 1) { out.messages.push("i couldn't write lines from that without guessing. you can add them in the builder."); return afterEntry(st, doc, out); }
@@ -538,7 +625,9 @@ async function followUp(st, doc, out, afterResult = false) {
   }
   st.phase = "keep";
   out.suggestions = { kind: "bullets", section: t, field: st.field || ENTRY[t].field, entryId: st.entryId, items: lines };
-  out.messages.push(q && !st.facts.result ? "here's how i'd write it. keep what's right. (a number would make it stronger: you can add one with edit.)" : "here's how i'd write it. keep what's right:");
+  out.messages.push(t === "projects"
+    ? "Here is a CV draft showing your contribution. Keep it if accurate, or edit the wording before adding it."
+    : "Here is how I would write it. Keep what is accurate." + (q && !st.facts.result ? " You can add a real result with Edit." : ""));
   out.waiting = true;
 }
 
@@ -716,7 +805,9 @@ async function say(userId, resumeId, raw) {
 function exampleFor(st) {
   if (st.phase === "grade") return '"3.5/4", "85%" or "A"';
   if (st.phase === "years" || st.phase === "dates") return '"September 2022 to June 2026" or "September 2022, still ongoing"';
-  if (st.phase === "did") return '"I organised the welcome event and coordinated volunteers"';
+  if (st.phase === "did") return st.topic === "projects"
+    ? '"I designed the survey and analysed the responses in Excel"'
+    : '"I organised the welcome event and coordinated volunteers"';
   if (st.phase === "result") return '"The event welcomed 40 new students"';
   if (st.phase === "tools") return '"Excel and Canva"';
   const ex = { projects: "\"Campus Ride: a React Native app that matches students going the same way; I built the login\"", experience: "\"Tutor, 3 O level students, maths, after college\"", activities: "\"Marketing lead, Business Society: ran the Instagram\"", skills: "\"Excel, Canva, SQL, teamwork, presenting\"", education: "\"BBA at IBA Karachi, 2022 – 2026\"", target: "\"marketing intern\"" };
@@ -724,7 +815,7 @@ function exampleFor(st) {
 }
 
 /** keep lines the coach wrote: written to the entry by its id (never by name); summary: the one kept */
-async function keep(userId, resumeId, { entryId, lines, kind } = {}) {
+async function keep(userId, resumeId, { entryId, lines, originals, kind } = {}) {
   const { doc, session } = await load(userId, resumeId);
   const st = { ...initialState(plainOf(doc)), ...(session.state || {}) };
   const pending = st.pending || {};
@@ -741,7 +832,7 @@ async function keep(userId, resumeId, { entryId, lines, kind } = {}) {
   }
   const field = pending.field || st.field;
   const id = entryId || pending.entryId;
-  if (!field || !id) throw new ChatError(409, "NOTHING_PENDING", "there's nothing to keep right now");
+  if (!field || !id || !pending.items?.length || String(id) !== String(pending.entryId)) throw new ChatError(409, "NOTHING_PENDING", "there's nothing to keep right now for that entry");
   const e = entryOf(doc, field, id);
   if (!e) throw new ChatError(404, "ENTRY_GONE", "that entry isn't on your resume any more");
   if (field === "workExperience") e.achievements = [...list(e.achievements), ...kept];
@@ -750,7 +841,8 @@ async function keep(userId, resumeId, { entryId, lines, kind } = {}) {
   doc.markModified(field);
   out.cards.push(cardOf(field, e));
   // the rest of the lines stay pending until "next"
-  const left = list(pending.items).filter((x) => !kept.includes(x));
+  const replaced = list(originals).slice(0, kept.length).map((line) => str(line, 400));
+  const left = list(pending.items).filter((line) => !kept.includes(line) && !replaced.includes(line));
   out.suggestions = left.length ? { ...pending, items: left } : null;
   out.waiting = true;
   if (!left.length) { out.suggestions = null; delete out.waiting; afterEntry(st, doc, out); }
