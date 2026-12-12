@@ -10,17 +10,13 @@
 // salary text, and never "unpaid" / "no stipend". "Competitive", "negotiable", empty = not known (left out by paid=1).
 const Job = require("../../models/Job");
 
-const CITIES = [
-  "karachi", "lahore", "islamabad", "rawalpindi", "faisalabad", "multan", "peshawar", "quetta", "sialkot", "gujranwala",
-  "hyderabad", "abbottabad", "sargodha", "bahawalpur", "sukkur", "larkana", "gujrat", "sheikhupura", "jhelum", "sahiwal",
-];
+const { CITIES, citySlugOf, cityFilter, escapeRe } = require("../jobs/jobCities");
 const CATEGORIES = ["Technology", "Marketing", "Sales", "Finance", "HR", "Operations", "Design", "Other"];
 // the app's Pakistan scope (routes/jobs.routes.js public/all), unchanged
 const PAKISTAN = new RegExp(`pakistan|${CITIES.join("|")}|pk|remote`, "i");
 const UNPAID = /\bunpaid\b|\bno (stipend|salary|pay)\b|\bvolunteer\b/i;
 const MAX_LIMIT = 50;
 
-const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const slugify = (s) => String(s || "").toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 80);
 
 /** live and listable now (what the app lists) */
@@ -32,7 +28,7 @@ function liveQuery(now = new Date()) {
     reportHold: { $ne: true },
     applicationDeadline: { $gte: now },
     $or: [{ batchExpiresAt: { $gte: now } }, { batchExpiresAt: { $exists: false } }, { batchExpiresAt: null }],
-    location: { $regex: PAKISTAN.source, $options: "i" },
+    $and: [{ $or: [{ citySlug: { $in: CITIES } }, { location: { $regex: PAKISTAN.source, $options: "i" } }] }],
   };
 }
 
@@ -46,14 +42,14 @@ const PAID_QUERY = {
 /** the Mongo query for a list request; unknown values are ignored (never an error) */
 function listQuery(f = {}, now = new Date()) {
   const q = liveQuery(now);
-  const and = [];
+  const and = q.$and.slice();
   const text = String(f.q || "").trim().slice(0, 80);
   if (text) {
     const re = { $regex: escapeRe(text), $options: "i" };
-    and.push({ $or: [{ title: re }, { companyName: re }, { department: re }, { category: re }, { skills: re }, { location: re }] });
+    and.push({ $or: [{ title: re }, { companyName: re }, { department: re }, { category: re }, { skills: re }, { location: re }, { citySlug: re }] });
   }
   const city = String(f.city || "").toLowerCase();
-  if (CITIES.includes(city)) and.push({ location: { $regex: `\\b${city}\\b`, $options: "i" } });
+  if (CITIES.includes(city)) and.push(cityFilter(city));
   if (f.kind === "internship") q.type = "Internship";
   else if (f.kind === "job") q.type = { $ne: "Internship" };
   if (CATEGORIES.includes(f.category)) q.category = f.category;
@@ -65,10 +61,7 @@ function listQuery(f = {}, now = new Date()) {
   return q;
 }
 
-const cityOf = (location) => {
-  const l = String(location || "").toLowerCase();
-  return CITIES.find((c) => new RegExp(`\\b${c}\\b`).test(l)) || "";
-};
+const cityOf = citySlugOf;
 function paidOf(job) {
   const text = String(job.salary || "");
   if (UNPAID.test(text)) return "unpaid";
@@ -92,7 +85,7 @@ function toPublic(job, { full = true, now = new Date() } = {}) {
     title: job.title,
     company: { name: job.companyName || "", slug: slugify(job.companyName), logo: safeUrl(job.companyLogo) },
     location: job.location || "",
-    city: cityOf(job.location),
+    city: job.citySlug ?? cityOf(job.location),
     remote: job.locationType === "Remote",
     locationType: job.locationType,
     type: job.type,
@@ -178,7 +171,7 @@ async function facets(now = new Date()) {
     Job.countDocuments({ ...base, type: "Internship" }),
     Job.countDocuments({ ...base, locationType: "Remote" }),
     Job.countDocuments(base),
-    ...CITIES.map((c) => Job.countDocuments({ ...base, $and: [{ location: { $regex: `\\b${c}\\b`, $options: "i" } }] })),
+    ...CITIES.map((c) => Job.countDocuments({ ...base, $and: [...base.$and, cityFilter(c)] })),
   ]);
   const value = {
     total,

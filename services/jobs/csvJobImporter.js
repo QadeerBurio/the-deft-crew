@@ -1,3 +1,4 @@
+const { citySlugOf } = require("./jobCities");
 // services/jobs/csvJobImporter.js
 // ============================================================
 // Reusable Job CSV/XLSX Importer Service
@@ -174,8 +175,9 @@ async function importJobsFromFile(filePathOrBuffer, originalFilename = '', opts 
       row['Backup Search Link'] || row['Link'] || row['link'] || ''
     ).toString().trim();
 
+    const csvCity = row.City || row.city;
     const location = (
-      row['Location'] || row['location'] || 'Pakistan'
+      row['Location'] || row['location'] || csvCity || 'Pakistan'
     ).toString().trim();
 
     // Required fields check
@@ -216,6 +218,7 @@ async function importJobsFromFile(filePathOrBuffer, originalFilename = '', opts 
       department,
       category,
       location,
+      citySlug: citySlugOf(csvCity || location),
       locationType,
       type: jobType,
       salary: 'Competitive',
@@ -249,6 +252,7 @@ async function importJobsFromFile(filePathOrBuffer, originalFilename = '', opts 
       existingJob.department = jobData.department;
       existingJob.category = jobData.category;
       existingJob.locationType = jobData.locationType;
+      if (jobData.citySlug) existingJob.citySlug = jobData.citySlug;
       existingJob.type = jobData.type;
       existingJob.description = jobData.description;
       existingJob.skills = jobData.skills;

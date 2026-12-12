@@ -138,6 +138,13 @@ const PDF = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(2000, 32), Bu
   const ext = r.json.jobs.find((j) => j.title === "Imported Role");
   check("an imported job: external, applyUrl = the source link", ext?.external === true && ext.applyUrl === "https://pk.indeed.com/viewjob?jk=1");
   const q = async (s) => ((await call("GET", `/api/jobs-web/jobs?${s}`)).json?.jobs || []).map((j) => j.title).sort().join("|");
+  for (const feed of ["all", "tdc"]) {
+    const matched = await call("GET", `/api/jobs/public/${feed}?city=lahore&search=C%2B%2B&limit=1`, { site: false });
+    check(`${feed}: city and literal search combine before pagination`,
+      matched.json.total === 1 && matched.json.jobs?.[0]?.title === "Sales Exec (C++)");
+    const unmatched = await call("GET", `/api/jobs/public/${feed}?city=karachi&search=C%2B%2B`, { site: false });
+    check(`${feed}: the same search excludes a different city`, unmatched.json.total === 0);
+  }
   check("city=lahore", (await q("city=lahore")) === "Imported Role|Sales Exec (C++)");
   check("kind=internship / kind=job", (await q("kind=internship")) === "Design Intern (paid)|Marketing Intern" && (await q("kind=job")) === "Data Analyst|Imported Role|Sales Exec (C++)");
   check("category=Design, remote=1", (await q("category=Design")) === "Design Intern (paid)" && (await q("remote=1")) === "Design Intern (paid)");

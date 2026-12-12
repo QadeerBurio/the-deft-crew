@@ -21,6 +21,7 @@ const JobSchema = new mongoose.Schema({
         required: [true, "Location is required"],
         trim: true
     },
+    citySlug: { type: String, trim: true },
     locationType: {
         type: String,
         enum: ["Remote", "On-site", "Hybrid"],

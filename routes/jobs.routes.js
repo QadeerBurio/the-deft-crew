@@ -1,3 +1,4 @@
+const { CITIES, cityChoices, citySlugOf, cityFilter, searchFilter, escapeRe } = require("../services/jobs/jobCities");
 const express = require("express");
 const router = express.Router();
 const multer = require("multer");
@@ -64,7 +65,7 @@ const ownsJob = (req, job) => adminCan(req, "jobs.manage") || (!!job?.postedBy &
 const PROTECTED_JOB_FIELDS = new Set(["_id", "id", "__v", "postedBy", "archivedAt", "archivedReason", "archivedBy", "totalApplications", "views", "createdAt", "updatedAt", "embedding", "embeddingUpdatedAt", "pendingVerification", "publishedAt", "closedAt", "closedReason"]);
 const ADMIN_ONLY_JOB_FIELDS = new Set(["isExternal", "externalUrl", "externalId", "source", "sourceFile", "importBatch", "batchExpiresAt", "lastFetchedAt", "featured"]);
 // the fields a duplicate copies (a new posting: new deadline, no counters, active)
-const DUPLICATE_FIELDS = ["title", "department", "category", "location", "locationType", "type", "salary", "salaryMin", "salaryMax", "currency", "email", "description", "requirements", "responsibilities", "benefits", "experienceLevel", "minExperience", "education", "skills", "urgent", "companyName", "companyLogo", "companyWebsite"];
+const DUPLICATE_FIELDS = ["title", "department", "category", "location", "citySlug", "locationType", "type", "salary", "salaryMin", "salaryMax", "currency", "email", "description", "requirements", "responsibilities", "benefits", "experienceLevel", "minExperience", "education", "skills", "urgent", "companyName", "companyLogo", "companyWebsite"];
 
 // Configure Multer for Job CSV & XLSX files
 const uploadJobCsvMulter = multer({
@@ -135,6 +136,9 @@ router.post("/add", authMiddleware, isAdminOrEmployee, async (req, res) => {
             companyName, companyWebsite, companyLogo
         } = req.body || {}; // Express 5: no body = undefined
 
+        const citySlug = req.body?.citySlug ?? citySlugOf(location);
+        if (citySlug !== "" && !CITIES.includes(citySlug)) return res.status(400).json({ error: "Choose a supported city" });
+
         if (!title || !department || !location || !type || !salary || !email || !description) {
             return res.status(400).json({ error: "Missing required job fields" });
         }
@@ -147,7 +151,7 @@ router.post("/add", authMiddleware, isAdminOrEmployee, async (req, res) => {
         const start = await liveOrPending(req);
 
         const newJob = new Job({
-            title, department, category, location, locationType, type, salary,
+            title, department, category, citySlug, location, locationType, type, salary,
             salaryMin: salaryMin || 0, salaryMax: salaryMax || 0, currency: currency || "PKR",
             email, description, requirements: requirements || [],
             responsibilities: responsibilities || [], benefits: benefits || [],
@@ -347,6 +351,12 @@ router.put("/update/:id", authMiddleware, isAdminOrEmployee, async (req, res) =>
         // only the job's own fields: never its owner, archive state, counters or the import pipeline's fields
         const changes = { ...(req.body || {}) };
         for (const k of Object.keys(changes)) if (k.startsWith("$") || PROTECTED_JOB_FIELDS.has(k) || (!adminCan(req, "jobs.manage") && ADMIN_ONLY_JOB_FIELDS.has(k))) delete changes[k];
+        if (changes.citySlug !== undefined && changes.citySlug !== "" && !CITIES.includes(changes.citySlug)) {
+            return res.status(400).json({ error: "Choose a supported city" });
+        }
+        if (changes.citySlug === undefined && changes.location && changes.location !== job.location) {
+            changes.citySlug = citySlugOf(changes.location);
+        }
         if (isEmployer(req) && job.pendingVerification) delete changes.active; // goes live once the company is verified
         // switching a closed job on through the form = reopening: the trial / plan lock, a fresh deadline if needed
         const closedNow = jobStatus.statusOf(job) === "closed";
@@ -477,6 +487,8 @@ router.delete("/delete/:id", authMiddleware, isAdminOrEmployee, async (req, res)
 // ==================== PUBLIC JOB ROUTES ====================
 
 // Get all active EXTERNAL jobs with advanced search (General Jobs feed)
+router.get("/public/cities", (_req, res) => res.json({ cities: cityChoices }));
+
 router.get("/public/all", async (req, res) => {
     try {
         const { 
@@ -493,33 +505,25 @@ router.get("/public/all", async (req, res) => {
                 { batchExpiresAt: { $gte: now } },
                 { batchExpiresAt: { $exists: false } }
             ],
-            location: { $regex: 'pakistan|karachi|lahore|islamabad|rawalpindi|faisalabad|multan|peshawar|quetta|sialkot|gujranwala|hyderabad|abbottabad|sargodha|bahawalpur|sukkur|larkana|gujrat|sheikhupura|jhelum|sahiwal|pk|remote', $options: 'i' }
         };
 
         if (req.query.isExternal !== undefined) {
             query.isExternal = req.query.isExternal === 'true';
         }
 
-        if (search) {
-            query.$and = [
-                { $or: [
-                    { title: { $regex: search, $options: 'i' } },
-                    { department: { $regex: search, $options: 'i' } },
-                    { category: { $regex: search, $options: 'i' } },
-                    { skills: { $in: [new RegExp(search, 'i')] } },
-                    { companyName: { $regex: search, $options: 'i' } },
-                    { location: { $regex: search, $options: 'i' } }
-                ]}
-            ];
-        }
+        const searchClause = searchFilter(search);
+        const city = req.query.city;
+        const pakistanScope = { $or: [{ citySlug: { $in: CITIES } }, { location: { $regex: 'pakistan|karachi|lahore|islamabad|rawalpindi|faisalabad|multan|peshawar|quetta|sialkot|gujranwala|hyderabad|abbottabad|sargodha|bahawalpur|sukkur|larkana|gujrat|sheikhupura|jhelum|sahiwal|pk|remote', $options: 'i' } }] };
+        const clauses = [pakistanScope, searchClause, CITIES.includes(city) ? cityFilter(city) : null].filter(Boolean);
+        if (clauses.length) query.$and = clauses;
         if (department) query.department = department;
         if (category) query.category = category;
         if (type && type !== 'All') query.type = type;
         if (locationType) query.locationType = locationType;
         if (experienceLevel) query.experienceLevel = experienceLevel;
-        if (location) {
+        if (typeof location === 'string' && location.trim()) {
             query.$and = query.$and || [];
-            query.$and.push({ location: { $regex: location, $options: 'i' } });
+            query.$and.push({ location: { $regex: escapeRe(location.trim().slice(0, 100)), $options: 'i' } });
         }
         if (minSalary) query.salaryMin = { $gte: parseInt(minSalary) };
         if (maxSalary) query.salaryMax = { $lte: parseInt(maxSalary) };
@@ -531,7 +535,7 @@ router.get("/public/all", async (req, res) => {
                 .select("-email") // contact email: employer and admin only
                 .sort({ featured: -1, urgent: -1, createdAt: -1, _id: 1 })
                 .skip(skip)
-                .limit(parseInt(limit)),
+                .limit(parseInt(limit)).lean(),
             Job.countDocuments(query)
         ]);
 
@@ -541,7 +545,7 @@ router.get("/public/all", async (req, res) => {
         }
 
         res.json({
-            jobs,
+            jobs: jobs.map((job) => ({ ...job, citySlug: job.citySlug ?? citySlugOf(job.location) })),
             total,
             page: parseInt(page),
             totalPages: Math.ceil(total / parseInt(limit)),
@@ -603,18 +607,13 @@ router.get("/public/tdc", async (req, res) => {
             reportHold: { $ne: true }, // held after 3 reports on the jobs site
             isExternal: false,
             applicationDeadline: { $gte: new Date() },
-            location: { $regex: 'pakistan|karachi|lahore|islamabad|rawalpindi|faisalabad|multan|peshawar|quetta|sialkot|gujranwala|hyderabad|abbottabad|sargodha|bahawalpur|sukkur|larkana|gujrat|sheikhupura|jhelum|sahiwal|pk|remote', $options: 'i' }
         };
 
-        if (search) {
-            query.$and = [{ $or: [
-                { title: { $regex: search, $options: 'i' } },
-                { department: { $regex: search, $options: 'i' } },
-                { category: { $regex: search, $options: 'i' } },
-                { skills: { $in: [new RegExp(search, 'i')] } },
-                { location: { $regex: search, $options: 'i' } }
-            ]}];
-        }
+        const searchClause = searchFilter(search);
+        const city = req.query.city;
+        const pakistanScope = { $or: [{ citySlug: { $in: CITIES } }, { location: { $regex: 'pakistan|karachi|lahore|islamabad|rawalpindi|faisalabad|multan|peshawar|quetta|sialkot|gujranwala|hyderabad|abbottabad|sargodha|bahawalpur|sukkur|larkana|gujrat|sheikhupura|jhelum|sahiwal|pk|remote', $options: 'i' } }] };
+        const clauses = [pakistanScope, searchClause, CITIES.includes(city) ? cityFilter(city) : null].filter(Boolean);
+        if (clauses.length) query.$and = clauses;
         if (department) query.department = department;
         if (category) query.category = category;
         if (type) query.type = type;
@@ -628,7 +627,7 @@ router.get("/public/tdc", async (req, res) => {
                 .select("-email") // contact email: employer and admin only
                 .sort({ featured: -1, urgent: -1, createdAt: -1, _id: 1 })
                 .skip(skip)
-                .limit(parseInt(limit)),
+                .limit(parseInt(limit)).lean(),
             Job.countDocuments(query)
         ]);
 
@@ -637,7 +636,7 @@ router.get("/public/tdc", async (req, res) => {
         }
 
         res.json({
-            jobs,
+            jobs: jobs.map((job) => ({ ...job, citySlug: job.citySlug ?? citySlugOf(job.location) })),
             total,
             page: parseInt(page),
             totalPages: Math.ceil(total / parseInt(limit))
