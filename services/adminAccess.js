@@ -12,8 +12,9 @@
 const perms = require("../config/adminPermissions");
 
 const ADMIN_ROLE = "admin";
-// what a legacy admin never has: making admins, and the restricted child-safety intake (designated responders only)
-const LEGACY_EXCLUDED = (k) => k === "team.manage" || String(k).startsWith("safety.intake.");
+// what a legacy admin never has: making admins, the restricted child-safety intake (designated responders only), and
+// approving a big push campaign (push targeting phase 2, owner: super admins, or a member it is given to)
+const LEGACY_EXCLUDED = (k) => k === "team.manage" || k === "push.approve" || String(k).startsWith("safety.intake.");
 /** Is this account an admin account (the role, nothing about its permissions)? For checks on a target account. */
 const isAdminAccount = (user) => !!user && user.role === ADMIN_ROLE;
 

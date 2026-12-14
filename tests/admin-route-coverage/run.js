@@ -99,11 +99,13 @@ const fill = (p) => p.replace(/:([A-Za-z_]+)/g, () => String(oid())).replace(/\(
     const m = await call(r.method, url, T.M);
     if (!(m.status === 403 && /ADMIN_PERMISSION_REQUIRED/.test(m.text))) notRefused.push(`${r.method} ${r.mount}${r.path} (${m.status})`);
     const a = await call(r.method, url, T.A);
-    if (/ADMIN_PERMISSION_REQUIRED/.test(a.text) && r.permission !== "team.manage") legacyRefused.push(`${r.method} ${r.mount}${r.path}`);
+    // push.approve (push targeting phase 2): approving another admin's big campaign is for super admins and members
+    // given it, never every admin; checked in the handler (never shadowed)
+    if (/ADMIN_PERMISSION_REQUIRED/.test(a.text) && !["team.manage", "push.approve"].includes(r.permission)) legacyRefused.push(`${r.method} ${r.mount}${r.path}`);
     if (r.permission === "team.manage" && !/ADMIN_PERMISSION_REQUIRED/.test(a.text)) legacyRefused.push(`team.manage open to an admin today: ${r.method} ${r.mount}${r.path}`);
   }
   check(`member without permissions: 403 ADMIN_PERMISSION_REQUIRED on all ${mapped.filter((x) => !x.inline && x.permission !== "self").length} mapped routes`, notRefused.length === 0, notRefused.slice(0, 8).join(" | "));
-  check("an admin today (no adminAccess): never refused by a permission, except team.manage (super admins only, always)", legacyRefused.length === 0, legacyRefused.slice(0, 8).join(" | "));
+  check("an admin today (no adminAccess): never refused by a permission, except team.manage (super admins only, always) and push.approve (super admins or members given it)", legacyRefused.length === 0, legacyRefused.slice(0, 8).join(" | "));
   const one = mapped.find((r) => r.method === "GET" && r.permission === "students.view" && !r.inline);
   const p = await call("GET", one.mount + fill(one.path), T.P);
   check("a suspended member: 403 ADMIN_ACCESS_SUSPENDED (even with the permission)", p.status === 403 && /ADMIN_ACCESS_SUSPENDED/.test(p.text), p.text);

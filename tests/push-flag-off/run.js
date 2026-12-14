@@ -7,6 +7,8 @@
 //   push reach (pushReachV1, added later): registration and permission paths: save-token (plain, and a phone that
 //   moves to another account), remove-token at logout, the app's permission report, the token-problem route (none
 //   before: 404), the uninstall count on the app growth page, the audit's token history
+//   push campaigns (pushTargeting phase 2, added later): notification-prefs GET / PUT (the new category keys are
+//   ignored with the flag off: same answer, same writes), every /api/admin/push/campaigns route (404 before)
 //   modes: "launch" = the production defaults (launchV2 on for students);
 //          "legacy" = launchV2 off for students (the gateway's own caps and quiet hours);
 //          "pilots" = the push pilots switched on by name (push budget, notification modes, open tracking, chat push)
@@ -129,6 +131,7 @@ app.use(express.json());
 app.use("/api/notification", reqS("./routes/notification.routes"));
 app.use("/api/admin/engagement", reqS("./routes/adminEngagement.routes"));
 app.use("/api/engagement", reqS("./routes/engagement.routes"));
+app.use("/api/admin/push", reqS("./routes/adminPush.routes"));
 
 // fixed ids (fake people)
 const id = (n) => new mongoose.Types.ObjectId(`64${String(n).padStart(22, "0")}`);
@@ -296,6 +299,22 @@ function normalize(x) {
   await run("audit_token_history", async () => {
     const a = await reqS("./services/push/audienceData").audit({ now: new Date() });
     out.audit_history = { noToken: a.noToken.total, tokenHistory: a.noToken.tokenHistory, reach: a.reach };
+  });
+
+  // ── push campaigns (phase 2) ──
+  await run("notif_prefs_get_put", async () => {
+    const g1 = await call("GET", "/api/engagement/notification-prefs", null, T.A);
+    const p = await call("PUT", "/api/engagement/notification-prefs", { deals: false, dealsNearMe: false, myCampus: false, events: false, rewards: false, tdcNews: false }, T.A);
+    const g2 = await call("GET", "/api/engagement/notification-prefs", null, T.A);
+    out.prefs = { get1: [g1.status, g1.json], put: [p.status, p.json], get2: [g2.status, g2.json] };
+  });
+  await run("campaign_routes", async () => {
+    const r = [];
+    for (const [m, u, b] of [["GET", "/api/admin/push/campaigns"], ["POST", "/api/admin/push/campaigns", { name: "x" }], ["GET", "/api/admin/push/campaigns/deep-links"],
+      ["GET", `/api/admin/push/campaigns/${id(99)}`], ["POST", `/api/admin/push/campaigns/${id(99)}/send`, {}], ["GET", `/api/admin/push/campaigns/${id(99)}/results`]]) {
+      r.push(`${m} ${u.replace(/64\d+/, ":id")} ${(await call(m, u, b, T.ADMIN)).status}`);
+    }
+    out.camp_routes = r;
   });
 
   // results of the calls (sent / reasons) belong to the snapshot too

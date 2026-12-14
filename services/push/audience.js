@@ -32,6 +32,8 @@ const YEARS = ["Metric / O-levels", "Intermediate / A-levels", "1st year", "2nd 
 // a campaign category → the student's notification switch (EngagementProfile.notifPrefs; missing = on). Phase 4 adds
 // its own switches; until then the closest existing one.
 const CATEGORY_PREF = { deals: "deals", jobs: "jobsScholarships", social: "social", events: null, rewards: null, campus: null, news: null };
+// phase 2: a campaign's category is the student's own "what tdc sends you" switch of the same name
+const CAMPAIGN_CATEGORIES = ["dealsNearMe", "myCampus", "events", "rewards", "tdcNews"];
 const CATEGORIES = Object.keys(CATEGORY_PREF);
 const CITY_RE = /^[A-Za-z][A-Za-z .'-]{1,59}$/;
 
@@ -181,13 +183,14 @@ function pushOff(user, profile) {
   const mode = profile?.notifPrefs?.mode;
   return budget.modesOn({ _id: user._id, role: user.role }) && (mode === "quiet" || mode === "important");
 }
-function categoryOff(profile, category) {
-  const key = CATEGORY_PREF[category];
+function categoryOff(profile, category, { campaign = false } = {}) {
+  const key = campaign ? category : CATEGORY_PREF[category];
   return !!key && profile?.notifPrefs?.[key] === false;
 }
 
-async function count(filters = {}, { category = null, now = new Date(), batch = 1000 } = {}) {
-  if (category != null && !CATEGORIES.includes(category)) throw bad(`category must be one of: ${CATEGORIES.join(", ")}.`);
+async function count(filters = {}, { category = null, campaign = false, now = new Date(), batch = 1000 } = {}) {
+  const allowed = campaign ? CAMPAIGN_CATEGORIES : CATEGORIES;
+  if (category != null && !allowed.includes(category)) throw bad(`category must be one of: ${allowed.join(", ")}.`);
   const User = model("User", "User");
   const EngagementProfile = model("EngagementProfile", "EngagementProfile");
   const PushBudget = model("PushBudget", "PushBudget");
@@ -213,7 +216,7 @@ async function count(filters = {}, { category = null, now = new Date(), batch = 
       if (project === "otherProject") { out.notReachable.otherProject += 1; continue; }
       const p = prof.get(String(u._id));
       if (pushOff(u, p)) { out.notReachable.pushOff += 1; continue; }
-      if (category && categoryOff(p, category)) { out.notReachable.categoryOff += 1; continue; }
+      if (category && categoryOff(p, category, { campaign })) { out.notReachable.categoryOff += 1; continue; }
       if (overCap(u, p, bud.get(String(u._id)), now)) { out.notReachable.overCap += 1; continue; }
       out.reachableByProject[project] += 1;
       out.reachable += 1;
@@ -223,4 +226,4 @@ async function count(filters = {}, { category = null, now = new Date(), batch = 
   return out;
 }
 
-module.exports = { clean, userQuery, count, projectOf, groupFilter, CATEGORIES, YEARS, USER_TYPES, D14, _test: { overCap, pushOff, categoryOff } };
+module.exports = { clean, userQuery, count, projectOf, groupFilter, CATEGORIES, CAMPAIGN_CATEGORIES, YEARS, USER_TYPES, D14, _test: { overCap, pushOff, categoryOff } };

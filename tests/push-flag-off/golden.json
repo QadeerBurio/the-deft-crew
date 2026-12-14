@@ -1643,6 +1643,48 @@
    "expo": [],
    "writes": {}
   },
+  "notif_prefs_get_put": {
+   "expo": [],
+   "writes": {
+    "engagementevents": [
+     {
+      "user": "640000000000000000000001",
+      "name": "notif_opt_out",
+      "feature": null,
+      "dayKey": "2026-12-10",
+      "meta": {
+       "key": "deals"
+      },
+      "source": "server",
+      "_id": "oid1",
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ],
+    "engagementprofiles": [
+     {
+      "_id": "640000000000000000000100",
+      "user": "640000000000000000000001",
+      "notifPrefs": {
+       "deals": false
+      },
+      "push": {
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "osPushPermission": "denied",
+      "pushPermissionAskedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ]
+   }
+  },
+  "campaign_routes": {
+   "expo": [],
+   "writes": {}
+  },
   "results": {
    "send_to_user_result": {
     "sent": true,
@@ -1808,7 +1850,71 @@
      "noToken": 1,
      "pushRefused": 1
     }
-   }
+   },
+   "prefs": {
+    "get1": [
+     200,
+     {
+      "streaks": true,
+      "dailyDrop": true,
+      "deals": true,
+      "jobsScholarships": true,
+      "social": true,
+      "posts": true,
+      "confessions": true,
+      "skillshare": true,
+      "messages": true,
+      "mode": "everything",
+      "digest": false,
+      "loyalty": true,
+      "osPermission": "denied"
+     }
+    ],
+    "put": [
+     200,
+     {
+      "streaks": true,
+      "dailyDrop": true,
+      "deals": false,
+      "jobsScholarships": true,
+      "social": true,
+      "posts": true,
+      "confessions": true,
+      "skillshare": true,
+      "messages": true,
+      "mode": "everything",
+      "digest": false,
+      "loyalty": true,
+      "osPermission": "denied"
+     }
+    ],
+    "get2": [
+     200,
+     {
+      "streaks": true,
+      "dailyDrop": true,
+      "deals": false,
+      "jobsScholarships": true,
+      "social": true,
+      "posts": true,
+      "confessions": true,
+      "skillshare": true,
+      "messages": true,
+      "mode": "everything",
+      "digest": false,
+      "loyalty": true,
+      "osPermission": "denied"
+     }
+    ]
+   },
+   "camp_routes": [
+    "GET /api/admin/push/campaigns 404",
+    "POST /api/admin/push/campaigns 404",
+    "GET /api/admin/push/campaigns/deep-links 404",
+    "GET /api/admin/push/campaigns/:id 404",
+    "POST /api/admin/push/campaigns/:id/send 404",
+    "GET /api/admin/push/campaigns/:id/results 404"
+   ]
   }
  },
  "legacy": {
@@ -3359,6 +3465,32 @@
    "expo": [],
    "writes": {}
   },
+  "notif_prefs_get_put": {
+   "expo": [],
+   "writes": {
+    "engagementprofiles": [
+     {
+      "_id": "640000000000000000000100",
+      "user": "640000000000000000000001",
+      "notifPrefs": {
+       "deals": false
+      },
+      "push": {
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "osPushPermission": "denied",
+      "pushPermissionAskedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ]
+   }
+  },
+  "campaign_routes": {
+   "expo": [],
+   "writes": {}
+  },
   "results": {
    "send_to_user_result": {
     "sent": true,
@@ -3524,7 +3656,62 @@
      "noToken": 1,
      "pushRefused": 1
     }
-   }
+   },
+   "prefs": {
+    "get1": [
+     200,
+     {
+      "streaks": true,
+      "dailyDrop": true,
+      "deals": true,
+      "jobsScholarships": true,
+      "social": true,
+      "posts": true,
+      "confessions": true,
+      "skillshare": true,
+      "loyalty": true,
+      "osPermission": "denied"
+     }
+    ],
+    "put": [
+     200,
+     {
+      "streaks": true,
+      "dailyDrop": true,
+      "deals": false,
+      "jobsScholarships": true,
+      "social": true,
+      "posts": true,
+      "confessions": true,
+      "skillshare": true,
+      "loyalty": true,
+      "osPermission": "denied"
+     }
+    ],
+    "get2": [
+     200,
+     {
+      "streaks": true,
+      "dailyDrop": true,
+      "deals": false,
+      "jobsScholarships": true,
+      "social": true,
+      "posts": true,
+      "confessions": true,
+      "skillshare": true,
+      "loyalty": true,
+      "osPermission": "denied"
+     }
+    ]
+   },
+   "camp_routes": [
+    "GET /api/admin/push/campaigns 404",
+    "POST /api/admin/push/campaigns 404",
+    "GET /api/admin/push/campaigns/deep-links 404",
+    "GET /api/admin/push/campaigns/:id 404",
+    "POST /api/admin/push/campaigns/:id/send 404",
+    "GET /api/admin/push/campaigns/:id/results 404"
+   ]
   }
  },
  "pilots": {
@@ -5793,6 +5980,48 @@
    "expo": [],
    "writes": {}
   },
+  "notif_prefs_get_put": {
+   "expo": [],
+   "writes": {
+    "engagementevents": [
+     {
+      "user": "640000000000000000000001",
+      "name": "notif_opt_out",
+      "feature": null,
+      "dayKey": "2026-12-10",
+      "meta": {
+       "key": "deals"
+      },
+      "source": "server",
+      "_id": "oid1",
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ],
+    "engagementprofiles": [
+     {
+      "_id": "640000000000000000000100",
+      "user": "640000000000000000000001",
+      "notifPrefs": {
+       "deals": false
+      },
+      "push": {
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "osPushPermission": "denied",
+      "pushPermissionAskedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ]
+   }
+  },
+  "campaign_routes": {
+   "expo": [],
+   "writes": {}
+  },
   "results": {
    "send_to_user_result": {
     "sent": true,
@@ -5962,7 +6191,71 @@
      "noToken": 1,
      "pushRefused": 1
     }
-   }
+   },
+   "prefs": {
+    "get1": [
+     200,
+     {
+      "streaks": true,
+      "dailyDrop": true,
+      "deals": true,
+      "jobsScholarships": true,
+      "social": true,
+      "posts": true,
+      "confessions": true,
+      "skillshare": true,
+      "messages": true,
+      "mode": "everything",
+      "digest": false,
+      "loyalty": true,
+      "osPermission": "denied"
+     }
+    ],
+    "put": [
+     200,
+     {
+      "streaks": true,
+      "dailyDrop": true,
+      "deals": false,
+      "jobsScholarships": true,
+      "social": true,
+      "posts": true,
+      "confessions": true,
+      "skillshare": true,
+      "messages": true,
+      "mode": "everything",
+      "digest": false,
+      "loyalty": true,
+      "osPermission": "denied"
+     }
+    ],
+    "get2": [
+     200,
+     {
+      "streaks": true,
+      "dailyDrop": true,
+      "deals": false,
+      "jobsScholarships": true,
+      "social": true,
+      "posts": true,
+      "confessions": true,
+      "skillshare": true,
+      "messages": true,
+      "mode": "everything",
+      "digest": false,
+      "loyalty": true,
+      "osPermission": "denied"
+     }
+    ]
+   },
+   "camp_routes": [
+    "GET /api/admin/push/campaigns 404",
+    "POST /api/admin/push/campaigns 404",
+    "GET /api/admin/push/campaigns/deep-links 404",
+    "GET /api/admin/push/campaigns/:id 404",
+    "POST /api/admin/push/campaigns/:id/send 404",
+    "GET /api/admin/push/campaigns/:id/results 404"
+   ]
   }
  }
 }

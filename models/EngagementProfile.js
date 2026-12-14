@@ -114,6 +114,12 @@ const profileSchema = new mongoose.Schema(
       // (personal only); digest: one 6 pm campus summary instead of the per-item campus pushes
       mode:             { type: String, enum: ['everything', 'important', 'quiet'] },
       digest:           { type: Boolean },
+      // push targeting phase 2 (pushTargeting): what tdc sends you, one switch per campaign category. Missing = on.
+      dealsNearMe:      { type: Boolean },
+      myCampus:         { type: Boolean },
+      events:           { type: Boolean },
+      rewards:          { type: Boolean },
+      tdcNews:          { type: Boolean },
     },
     osPushPermission: {
       type: String,

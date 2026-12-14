@@ -1398,11 +1398,16 @@ const chatOn = (req) => isEnabled('chatPushV1', { id: String(req.userId), role: 
 // N-5: "mode" and "digest" exist only for accounts with notifSettingsV2 (like messages / loyalty above)
 const modesOn = (req) => isEnabled('notifSettingsV2', { id: String(req.userId), role: req.userRole || 'student' });
 const MODES = ['everything', 'important', 'quiet'];
+// push targeting phase 2: "what tdc sends you" (campaign categories) exist only for students with pushTargeting
+const CAMPAIGN_PREFS = ['dealsNearMe', 'myCampus', 'events', 'rewards', 'tdcNews'];
+const targetingOn = (req) => isEnabled('pushTargeting', { id: String(req.userId), role: req.userRole || 'student' });
 const prefsOut = (req, notifPrefs) => {
   const p = { ...NOTIF_PREF_DEFAULTS, ...(notifPrefs || {}) };
   delete p.messages;
   delete p.mode;
   delete p.digest;
+  for (const k of CAMPAIGN_PREFS) delete p[k];
+  if (targetingOn(req)) for (const k of CAMPAIGN_PREFS) p[k] = notifPrefs?.[k] !== false;
   if (chatOn(req)) p.messages = notifPrefs?.messages !== false;
   if (modesOn(req)) {
     p.mode = MODES.includes(notifPrefs?.mode) ? notifPrefs.mode : 'everything';
@@ -1441,6 +1446,7 @@ router.put('/notification-prefs', auth, requireAuth, async (req, res) => {
     if (typeof req.body[k] === 'boolean') set[`notifPrefs.${k}`] = req.body[k];
   }
   if (typeof req.body.messages === 'boolean' && chatOn(req)) set['notifPrefs.messages'] = req.body.messages;
+  if (targetingOn(req)) for (const k of CAMPAIGN_PREFS) if (typeof req.body[k] === 'boolean') set[`notifPrefs.${k}`] = req.body[k];
   if (modesOn(req)) {
     if (MODES.includes(req.body.mode)) set['notifPrefs.mode'] = req.body.mode;
     if (typeof req.body.digest === 'boolean') set['notifPrefs.digest'] = req.body.digest;
