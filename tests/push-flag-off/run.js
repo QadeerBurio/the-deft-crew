@@ -9,6 +9,10 @@
 //   before: 404), the uninstall count on the app growth page, the audit's token history
 //   push campaigns (pushTargeting phase 2, added later): notification-prefs GET / PUT (the new category keys are
 //   ignored with the flag off: same answer, same writes), every /api/admin/push/campaigns route (404 before)
+//   place pushes (push targeting phase 3, added later; recorded on clean main before any place code): the daily drop
+//   (the 19:00 cron and the admin "publish now", for an offer, an event, a job and a poll drop), a social post and a
+//   skillshare listing (enqueue → flush), a job alert (careerMatching pilot), the admin custom broadcast (all, students).
+//   Students in several cities: their own city, only their university's city, no city, a short spelling ("Isb").
 //   modes: "launch" = the production defaults (launchV2 on for students);
 //          "legacy" = launchV2 off for students (the gateway's own caps and quiet hours);
 //          "pilots" = the push pilots switched on by name (push budget, notification modes, open tracking, chat push)
@@ -96,10 +100,13 @@ class Expo {
   chunkPushNotificationReceiptIds(ids) { return [ids]; }
   async getPushNotificationReceiptsAsync(ids) { return Object.fromEntries(ids.map((id) => [id, { status: "ok" }])); }
 }
+const crons = [];
 const origLoad = Module._load;
 Module._load = function (request, parent, isMain) {
   if (request === "dotenv") return { config: () => ({ parsed: {} }) };
   if (request === "expo-server-sdk") return { Expo };
+  // the engagement scheduler's jobs are collected and called by hand (place_drop_cron_offer)
+  if (request === "node-cron") return { schedule: (expr, fn) => { crons.push({ expr, fn }); return { stop() {} }; } };
   const resolved = (() => { try { return Module._resolveFilename(request, parent, isMain); } catch { return ""; } })();
   if (resolved.endsWith(path.join("utils", "mailer.js"))) return { sendMail: async () => ({ sent: true }), logMailerStatus: () => {}, mailProvider: "test" };
   return origLoad.apply(this, arguments);
@@ -315,6 +322,111 @@ function normalize(x) {
       r.push(`${m} ${u.replace(/64\d+/, ":id")} ${(await call(m, u, b, T.ADMIN)).status}`);
     }
     out.camp_routes = r;
+  });
+
+  // ── place pushes (phase 3): recorded on clean main; each on its own day, so the daily caps never hide a student ──
+  const University = reqS("./models/University");
+  const Offer = reqS("./models/Offer");
+  const { Event } = reqS("./models/Event");
+  const Job = reqS("./models/Job");
+  const DailyDrop = reqS("./models/DailyDrop");
+  const Resume = reqS("./models/Resume");
+  const Post = reqS("./models/Post");
+  const Listing = reqS("./models/Listing");
+  const col = (M) => M.collection.collectionName;
+  const [UNI_LHR, UNI_NONE] = [51, 52].map(id);
+  fake.seed(col(University), [{ _id: UNI_LHR, name: "Lahore Sample University", city: "Lahore" }, { _id: UNI_NONE, name: "Cityless Sample University", city: "" }]);
+  const P = {}; // place students: own city, university city only, none, short spellings, another city
+  for (const [n, k, city, uni] of [[20, "lhr", "Lahore", UNI_LHR], [21, "unicity", "", UNI_LHR], [22, "nocity", "", UNI_NONE], [23, "isb", "Isb", UNI_NONE],
+    [24, "islamabad", "Islamabad", UNI_NONE], [25, "pindi", "rawalpindi ", UNI_NONE], [26, "khi", "karachi", UNI], [27, "author", "Lahore", UNI_LHR]]) {
+    P[k] = id(n);
+    fake.seed(col(User), [person(id(n), k, "student", { city, university: uni, universityName: "" })]);
+    fake.seed(col(EngagementProfile), [{ _id: id(n + 100), user: id(n), notifPrefs: {}, push: {} }]);
+  }
+  const [OFFER, EVENT, JOB_ONSITE, JOB_REMOTE] = [30, 31, 32, 33].map(id);
+  fake.seed(col(User), [person(id(34), "brand2", "brand", { brandName: "Lahore Cafe", city: "Lahore", brandApprovalStatus: "approved", isInStore: true })]);
+  fake.seed(col(Offer), [{ _id: OFFER, brand: id(34), title: "20% off", discountPercentage: 20, status: "active", category: "Food", createdAt: new Date() }]);
+  fake.seed(col(Event), [{ _id: EVENT, title: "Campus fest", city: "Lahore", university: "Lahore Sample University", location: "Main hall", status: "approved", createdAt: new Date() }]);
+  const job = (_id, extra) => ({ _id, title: "React intern", companyName: "Sample Co", location: "Lahore", locationType: "On-site", type: "Internship", skills: ["JavaScript", "React", "Node.js"],
+    requirements: [], minExperience: 0, active: true, isExternal: false, postedBy: ADMIN, createdAt: new Date(), ...extra });
+  fake.seed(col(Job), [job(JOB_ONSITE, {}), job(JOB_REMOTE, { title: "Remote React intern", location: "Remote", locationType: "Remote" })]);
+  const cv = (user) => ({ _id: id(user.toString().slice(-2) * 1 + 200), user, isPrimary: true, updatedAt: new Date(), personalInfo: { location: "" }, professionalSummary: { summary: "" }, workExperience: [], education: [],
+    projects: [{ name: "Project", description: "Built with JavaScript, React, Node.js.", technologies: ["JavaScript", "React", "Node.js"] }],
+    skills: ["JavaScript", "React", "Node.js"].map((n) => ({ name: n, category: "" })), certifications: [], languages: [] });
+  fake.seed(col(Resume), [cv(P.lhr), cv(P.unicity), cv(P.nocity), cv(P.isb), cv(P.khi)]);
+  const scheduler = reqS("./services/engagement/schedular");
+  scheduler.start();
+  const cronAt = (expr) => crons.find((c) => c.expr === expr).fn;
+  const drop = (dayKey, type, contentRef) => fake.seed(col(DailyDrop), [{ _id: id(Number(dayKey.slice(-2)) + 300), dayKey, type, title: `${type} drop`, body: "", status: "scheduled", contentRef, action: { kind: "react", options: [] }, createdAt: new Date() }]);
+
+  // a fresh week for everyone before each place scenario (outside what is recorded): who is reached, not the caps
+  const fresh = () => {
+    for (const p of fake.STORE.get(col(EngagementProfile)) || []) p.push = {};
+    for (const c of ["pushlogs", "pushbudgets", "socialpushdailies"]) fake.STORE.set(c, []);
+  };
+  const placeRun = async (name, fn) => { fresh(); await run(name, fn); };
+
+  await placeRun("place_drop_cron_offer", async () => {
+    at("2026-12-11T14:00:00.000Z"); // 19:00 Karachi
+    drop("2026-12-11", "brand", { kind: "offer", id: OFFER, label: "" });
+    await cronAt("0 19 * * *")();
+  });
+  await placeRun("place_drop_publish_now_event", async () => {
+    at("2026-12-12T08:00:00.000Z");
+    drop("2026-12-12", "event", { kind: "event", id: EVENT, label: "" });
+    const r = await call("POST", "/api/admin/engagement/drops/2026-12-12/publish-now", {}, T.ADMIN);
+    out.place_drop_event_status = r.status;
+  });
+  await placeRun("place_drop_publish_now_job", async () => {
+    at("2026-12-13T08:00:00.000Z");
+    drop("2026-12-13", "internship", { kind: "job", id: JOB_ONSITE, label: "" });
+    out.place_drop_job_status = (await call("POST", "/api/admin/engagement/drops/2026-12-13/publish-now", {}, T.ADMIN)).status;
+  });
+  await placeRun("place_drop_publish_now_poll", async () => {
+    at("2026-12-14T08:00:00.000Z");
+    drop("2026-12-14", "poll", { kind: null, id: null, label: "" });
+    out.place_drop_poll_status = (await call("POST", "/api/admin/engagement/drops/2026-12-14/publish-now", {}, T.ADMIN)).status;
+  });
+  await placeRun("place_social_post", async () => {
+    at("2026-12-15T08:00:00.000Z");
+    process.env.SOCIAL_PUSH_POSTS = "true";
+    socialPush._test.setClock(() => new Date());
+    fake.seed(col(Post), [{ _id: id(40), author: P.author, text: "Anyone at the library?", createdAt: new Date() }]);
+    out.place_post = await socialPush.enqueue("post", { id: id(40), authorId: P.author, authorName: "author Test", text: "Anyone at the library?" });
+    delete process.env.SOCIAL_PUSH_POSTS;
+  });
+  await placeRun("place_social_listing", async () => {
+    at("2026-12-16T08:00:00.000Z");
+    process.env.SOCIAL_PUSH_SKILLSHARE = "true";
+    fake.seed(col(Listing), [{ _id: id(41), user: P.author, owner: P.author, title: "Guitar lessons", status: "open", createdAt: new Date() }]);
+    out.place_listing = await socialPush.enqueue("listing", { id: id(41), authorId: P.author, title: "Guitar lessons" });
+    delete process.env.SOCIAL_PUSH_SKILLSHARE;
+  });
+  await placeRun("place_job_alert_onsite", async () => {
+    at("2026-12-17T08:00:00.000Z");
+    process.env.FLAG_CAREER_MATCHING = "on";
+    const alerts = reqS("./services/career/jobAlerts");
+    out.place_job_onsite = await alerts.onJobLive(await Job.findById(JOB_ONSITE).lean(), { drainNow: false });
+    out.place_job_onsite_drain = await alerts.drain({ limit: 500 });
+    delete process.env.FLAG_CAREER_MATCHING;
+  });
+  await placeRun("place_job_alert_remote", async () => {
+    at("2026-12-18T08:00:00.000Z");
+    process.env.FLAG_CAREER_MATCHING = "on";
+    const alerts = reqS("./services/career/jobAlerts");
+    out.place_job_remote = await alerts.onJobLive(await Job.findById(JOB_REMOTE).lean(), { drainNow: false });
+    out.place_job_remote_drain = await alerts.drain({ limit: 500 });
+    delete process.env.FLAG_CAREER_MATCHING;
+  });
+  await placeRun("place_admin_custom_students", async () => {
+    at("2026-12-19T08:00:00.000Z");
+    const r = await call("POST", "/api/admin/engagement/broadcast/custom", { audience: "student", title: "Exams week", body: "Good luck", data: { route: "Home" } }, T.ADMIN);
+    out.place_custom_students = [r.status, r.json && { sent: r.json.sent, total: r.json.total }];
+  });
+  await placeRun("place_admin_custom_all", async () => {
+    at("2026-12-20T08:00:00.000Z");
+    const r = await call("POST", "/api/admin/engagement/broadcast/custom", { audience: "all", title: "tdc news", body: "Something new", data: { route: "Home" } }, T.ADMIN);
+    out.place_custom_all = [r.status, r.json && { sent: r.json.sent, total: r.json.total }];
   });
 
   // results of the calls (sent / reasons) belong to the snapshot too
