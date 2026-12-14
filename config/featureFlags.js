@@ -279,6 +279,7 @@ const JOBS = {
   surplusSweep: "surplus/sweep: Surprise Box holds expiry, listing close, no-shows, pickup reminders, notifications, every minute",
   careerRetention: "career/careerRetentionJob: daily, anonymises hiring-timeline data 2 years after an application's last event (a dry run unless CAREER_RETENTION_MODE=apply)",
   pushReceipts: "engagement/pushGateway.checkReceipts: every 30 minutes, push receipts for logged pushes (delivered / failed) and dead tokens removed",
+  pushCampaigns: "push/campaignJob.tick: every minute, starts due scheduled push campaigns and sends sending ones in batches (nothing while pushTargeting is off)",
   admissionsDaily: "admissions/job: daily at 10:00 Karachi, next-intake estimates (drafts) and saved-deadline reminders (14 / 7 / 1 days)",
   organizerDigest: "events/organizerEmails: daily at 20:00 Karachi, the opt-in registration summary e-mail to organizers (eventTeamV1)",
   organizerDocRetention: "organizer verification documents: once at start, dates the ones uploaded before the 180-day rule (undecided: upload + 180 days)",

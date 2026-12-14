@@ -22,6 +22,9 @@ async function send(userId, msg) {
     essential = false,
     // N-2: the sender's class for the push budget (personal / relevant / broadcast); default from the type
     budgetClass = null,
+    // push targeting phase 2: a campaign push (services/push/campaignJob.js). Only then: the row carries the campaign
+    // and is always tracked (opens and receipts for the campaign's results). Without it: exactly as before.
+    campaignId = null,
   } = msg;
   // Emoji / dot / sound follow the feature (new offer = 🤑 + deal sound)
   const mood = featureMood(type, msg.mood);
@@ -79,7 +82,7 @@ async function send(userId, msg) {
     const user = await User.findById(userId).select('pushTokens role').lean();
     // N-6 (pushOpenTracking): this row's id travels in the push so the tap can be recorded
     const tracking = require('../pushTracking');
-    const trackedId = tracking.forUser({ _id: userId, role: user?.role }) ? new (require('mongoose').Types.ObjectId)() : null;
+    const trackedId = campaignId || tracking.forUser({ _id: userId, role: user?.role }) ? new (require('mongoose').Types.ObjectId)() : null;
     const seen = new Set();
     const entries = (user?.pushTokens || []).filter((t) => {
       if (!t?.token || seen.has(t.token)) return false; // one push per device
@@ -126,6 +129,7 @@ async function send(userId, msg) {
 
     const log = await PushLog.create({
       ...(trackedId ? { _id: trackedId, tracked: true, sender: 'gateway' } : {}),
+      ...(campaignId ? { campaign: campaignId } : {}),
       user: userId, type, priority,
       title: title || '', body: body || '', mood,
       dayKey: today, weekKey: thisWeek, data,

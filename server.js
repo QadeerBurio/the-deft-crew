@@ -108,6 +108,11 @@ connectDB().then(() => {
   if (jobEnabled("pushReceipts")) {
     require("./services/engagement/pushGateway").startReceiptChecks();
   }
+  // push targeting phase 2 (JOB_PUSH_CAMPAIGNS): every minute, scheduled campaigns start and sending ones go out in
+  // batches; nothing at all while pushTargeting is off
+  if (jobEnabled("pushCampaigns")) {
+    require("./services/push/campaignJob").start();
+  }
 
   // owner (10 Dec 2026): an organizer's verification document goes 180 days after upload when the application is never
   // decided (models/OrganizerVerificationDocument.js); the ones uploaded before the rule are dated once here

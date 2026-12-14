@@ -38,11 +38,14 @@ const pushLogSchema = new mongoose.Schema(
     // sender: "gateway" (engagement) or "send" (any other sender). Missing on older rows.
     tracked: { type: Boolean },
     sender: { type: String },
+    // push targeting phase 2: the campaign this push belongs to (models/PushCampaign.js). Only on campaign pushes.
+    campaign: { type: mongoose.Schema.Types.ObjectId, ref: 'PushCampaign' },
   },
   { timestamps: true }
 );
 
 pushLogSchema.index({ user: 1, createdAt: -1 });
 pushLogSchema.index({ ticketId: 1 }, { sparse: true });
+pushLogSchema.index({ campaign: 1 }, { sparse: true });
 
 module.exports = mongoose.model('PushLog', pushLogSchema);
