@@ -228,6 +228,20 @@ async function setStatus(brand, status, reason, req) {
   await actionLog.record({ adminId: req.userId, action, targetType: "Brand", targetId: String(brand._id), before, after: { brandApprovalStatus: status }, reason, requestId: req.id });
   const name = brand.brandName || brand.name || "your brand";
   await notify(brand, ...MESSAGES[status](name, reason));
+  // a brand approved with an active offer already up: the new-offer push goes now (once per brand; the 7-day rule and
+  // the rest in pushGateway.broadcastNewOffer). After the reply, never blocking it; counts only in the log.
+  if (status === "approved" && before.brandApprovalStatus !== "approved") {
+    setImmediate(async () => {
+      try {
+        const offer = await require("../models/Offer").findOne({ brand: brand._id, status: { $ne: "archived" } }).sort({ createdAt: -1 }).lean();
+        if (!offer) return;
+        const r = await require("../services/engagement/pushGateway").broadcastNewOffer(offer, { trigger: "approval" });
+        console.log("[brand-approval] new-offer push:", JSON.stringify({ sent: r.sent, total: r.total, reason: r.reason || null, scope: r.scope || null }));
+      } catch (e) {
+        console.error("[brand-approval] new-offer push failed:", e?.name || "Error");
+      }
+    });
+  }
   return User.findById(brand._id).select(LIST_FIELDS).lean();
 }
 
