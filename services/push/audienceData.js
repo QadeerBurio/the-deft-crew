@@ -78,13 +78,16 @@ async function noTokenDetail(users, acc, now) {
   const EngagementEvent = model("EngagementEvent", "EngagementEvent");
   const PushTokenRemoval = model("PushTokenRemoval", "PushTokenRemoval");
   const PushLog = model("PushLog", "PushLog");
-  const [profiles, clientUsers, removals, sentUsers, opens] = await Promise.all([
+  const PushTokenProblem = model("PushTokenProblem", "PushTokenProblem");
+  const [profiles, clientUsers, removals, sentUsers, opens, problems] = await Promise.all([
     EngagementProfile.find({ user: { $in: ids } }).select("user stats osPushPermission pushPermissionAskedAt").lean(),
     EngagementEvent.distinct("user", { user: { $in: ids }, source: "client" }),
-    PushTokenRemoval.find({ user: { $in: ids } }).select("user platform at").sort({ at: -1 }).lean(),
+    PushTokenRemoval.find({ user: { $in: ids } }).select("user platform reason at").sort({ at: -1 }).lean(),
     PushLog.distinct("user", { user: { $in: ids }, status: "sent" }),
     EngagementEvent.find({ user: { $in: ids }, name: "app_open", "meta.appVersion": { $exists: true } }).select("user meta createdAt").sort({ createdAt: -1 }).lean(),
+    PushTokenProblem.find({ user: { $in: ids } }).select("user errorType at").sort({ at: -1 }).lean(),
   ]);
+  const lastProblem = new Map(); for (const p of problems) if (!lastProblem.has(String(p.user))) lastProblem.set(String(p.user), p);
   const prof = new Map(profiles.map((p) => [String(p.user), p]));
   const client = new Set(clientUsers.map(String));
   const sent = new Set(sentUsers.map(String));
@@ -99,7 +102,10 @@ async function noTokenDetail(users, acc, now) {
     inc(acc.seenInApp, client.has(id) ? "yes" : "no");
     inc(acc.lastActive, bucketOf(p?.stats?.lastActiveAt, now));
     inc(acc.appVersion, open?.meta?.appVersion ? String(open.meta.appVersion) : "notReported");
-    inc(acc.tokenHistory, rem ? "removedDeviceGone" : sent.has(id) ? "hadOneNoRecord" : "noEvidence");
+    const why = rem ? ({ logout: "removedLogout", other_account: "removedOtherAccount" }[rem.reason] || "removedDeviceGone") : sent.has(id) ? "hadOneNoRecord" : "noEvidence";
+    inc(acc.tokenHistory, why);
+    const prob = lastProblem.get(id);
+    if (prob) { acc.fetchFailed.students += 1; inc(acc.fetchFailed.byErrorType, String(prob.errorType || "unknown")); }
     const platform = rem?.platform && rem.platform !== "unknown" ? rem.platform : open?.meta?.platform || "unknown";
     inc(acc.platform, ["android", "ios"].includes(platform) ? platform : "unknown");
     inc(acc.permissionReported, p?.osPushPermission && p.osPushPermission !== "undetermined" ? p.osPushPermission : p ? "neverReported" : "noProfile");
@@ -201,7 +207,7 @@ async function audit({ now = new Date() } = {}) {
     reach: { d14cdf3a: 0, noProject: 0, otherProject: 0, noToken: 0, pushRefused: 0 },
   };
   const typed = new Map();
-  const noToken = { total: 0, signupNotFinished: 0, accountNotActive: 0, signedUp: {}, seenInApp: {}, lastActive: {}, appVersion: {}, tokenHistory: {}, platform: {}, permissionReported: {} };
+  const noToken = { total: 0, fetchFailed: { students: 0, byErrorType: {} }, signupNotFinished: 0, accountNotActive: 0, signedUp: {}, seenInApp: {}, lastActive: {}, appVersion: {}, tokenHistory: {}, platform: {}, permissionReported: {} };
   const oldProject = { total: 0, active30: 0, deliveredOk30: 0, byProject: {}, appVersion: {} };
   await eachStudentPage("_id university universityName city createdAt emailVerified accountStatus +pushTokens", async (page) => {
     const noTokenUsers = []; const oldUsers = [];

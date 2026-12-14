@@ -6,6 +6,11 @@ const Notification = require('../models/Notification');
 const User = require('../models/User');
 const auth = require('../middleware/auth.middleware');
 const pushGateway = require('../services/engagement/pushGateway');
+const flags = require('../config/featureFlags');
+const { recordRemovals } = require('../services/pushTokenRemovals');
+
+// pushReachV1 (default off): record why a token is removed, take the app's "token fetch failed" report
+const reachOn = (req, userId) => flags.isEnabled('pushReachV1', { id: String(userId), role: req.userRole || 'student' });
 
 // ── Helpers ──
 // Consistent user-id resolution across all handlers (also rejects guests).
@@ -51,6 +56,9 @@ router.put('/save-token', auth, async (req, res) => {
         ? String(prev.pushTokens[0].projectId).toLowerCase()
         : null;
     }
+
+    // pushReachV1: the accounts that lose this phone are recorded ("other_account"; never the token)
+    if (reachOn(req, userId)) await recordRemovals([token], { source: 'save-token', reason: 'other_account', exceptUserId: userId });
 
     // Remove this token from every other user (device transferred accounts).
     await User.updateMany(
@@ -104,11 +112,40 @@ router.delete('/remove-token', auth, async (req, res) => {
     if (!token || typeof token !== 'string') {
       return res.status(400).json({ message: 'Push token required' });
     }
+    // pushReachV1: recorded as a logout (never the token)
+    if (reachOn(req, userId)) await recordRemovals([token], { userId, source: 'logout', reason: 'logout' });
     const r = await User.updateOne({ _id: userId }, { $pull: { pushTokens: { token } } });
     res.json({ success: true, removed: r.modifiedCount || 0 });
   } catch (err) {
     console.error('[Notification] Error removing token:', err.message);
     res.status(500).json({ message: 'Error removing token' });
+  }
+});
+
+// POST /api/notification/token-problem  { kind: "fetch_failed", errorType, platform }   (pushReachV1; off: 404)
+// The app could not get a push token. A short error code only (letters, digits, _ . : -; never a message or a token);
+// at most one row per student per Karachi day (later reports that day: 200, not recorded).
+const ERROR_TYPE = /^[A-Za-z0-9_.:-]{1,60}$/;
+router.post('/token-problem', auth, async (req, res) => {
+  try {
+    const userId = resolveUserId(req);
+    if (!userId || !reachOn(req, userId)) return res.status(404).json({ message: 'Not found' });
+    const { kind, errorType, platform } = req.body || {};
+    if (kind !== 'fetch_failed') return res.status(400).json({ message: 'kind must be fetch_failed' });
+    const type = ERROR_TYPE.test(String(errorType || '')) ? String(errorType) : 'unknown';
+    const PushTokenProblem = require('../models/PushTokenProblem');
+    const day = new Date(Date.now() + 5 * 3600e3).toISOString().slice(0, 10); // Karachi day
+    if (await PushTokenProblem.findOne({ user: toId(userId), day }).select('_id').lean()) return res.json({ recorded: false });
+    try {
+      await PushTokenProblem.create({ user: toId(userId), day, kind, errorType: type, platform: ['ios', 'android'].includes(platform) ? platform : 'unknown' });
+    } catch (e) {
+      if (e?.code !== 11000) throw e;
+      return res.json({ recorded: false });
+    }
+    res.json({ recorded: true });
+  } catch (err) {
+    console.error('[Notification] token problem not recorded:', err?.name || 'Error');
+    res.status(500).json({ message: 'Could not record' });
   }
 });
 

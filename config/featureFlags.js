@@ -189,6 +189,11 @@ const FLAGS = {
   // the "add your university / city" card in the profile. Off (the default) = every push path exactly as before
   // (tests/push-flag-off). Not in launchV2.
   pushTargeting: { default: false, client: true, grant: { roles: ["admin", "student"], label: "Push targeting" } },
+  // push reach (app/src/push/reach.js): a soft ask once after the first login, registration on every app open, more
+  // good moments (max 3 asks), the "notifications are off" banner; the server records why a token was removed (logout,
+  // another account on the phone) and takes the app's "token fetch failed" report. Off (the default) = as before
+  // (tests/push-flag-off). Not in launchV2.
+  pushReachV1: { default: false, client: true, grant: { roles: ["student"], label: "Push reach" } },
   // P3d: the "verified by tdc" line (verified student, ambassador / founder credentials): off on each resume until added
   resumeVerified: { default: false, client: true, grant: { roles: ["student"], label: "Resume verified-by-tdc line" } },
   // P3d: the public resume page (gettdc.pk/r/<link>): off on each resume until the student turns it on; the page also
