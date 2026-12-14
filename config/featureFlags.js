@@ -48,6 +48,10 @@ const FLAGS = {
   metaEvents: { default: false, client: true, public: true, legacyEnv: "META_EVENTS_ENABLED" },
   // writing DomainEvent records (services/domainEvents.js); off = recordOnce() writes nothing
   domainEvents: { default: true, client: false },
+  // the new-offer push to the brand's cities only (services/engagement/pushGateway.broadcastNewOffer), per brand:
+  // students in the brand's own city and its active branches' cities; an online-only brand or one with no city goes to
+  // everyone. Off (the default): everyone, as before. Approval, 7 days per brand: always.
+  newOfferPushV2: { default: false, client: false },
   // AI Resume Studio (routes/careerResume.routes.js, services/resumeStudio/). Off = the old resume
   // routes behave exactly as before. The employer needs it too to see an attached snapshot, e.g.
   // FLAG_RESUME_STUDIO_V2="ids:<test student id>,<test employer id>". Per user only (/api/app/flags/me).

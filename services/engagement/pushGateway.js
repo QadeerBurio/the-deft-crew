@@ -440,16 +440,66 @@ async function broadcastToRole(role, { copyKey, title, body, mood = 'sorted', da
   return { sent, failed, total: users.length };
 }
 
-async function broadcastNewOffer(offer) {
-  if (!offer || !offer._id) return { sent: 0 };
+// The new-offer push (routes/offer.routes.js when a brand adds an offer; routes/brandApproval.routes.js when an admin
+// approves a brand that already has an active offer: trigger "approval").
+//   only for an approved brand (brandApprovalStatus "approved"): an offer from any other brand sends nothing
+//   once per brand per 7 days (models/BrandOfferPush): a new offer inside 7 days of the brand's last one sends nothing;
+//   the approval push happens once per brand. A send that reached nobody (quiet hours, caps) gives the window back.
+//   newOfferPushV2 (per brand, default off) on: only students in the brand's cities (its own and its active branches',
+//   services/push/audience.js); an online-only brand or one with no city: everyone, as before
+//   unchanged: the copy, the pref (deals), params { brand: { _id }, offerId }, the gateway's budget, quiet hours, caps
+// Returns counts only.
+const NEW_OFFER_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
-  const brand = await User.findById(offer.brand).select('name brandName').lean();
-  const brandName = brand?.brandName || brand?.name || 'a brand';
+/** the cities a brand's students are in: its own and its active branches' (none for an online-only brand) */
+async function brandCities(brand) {
+  if (brand.isOnline && !brand.isInStore) return [];
+  const Branch = require('../../models/Branch');
+  const raw = [brand.city, ...(await Branch.distinct('city', { brand: brand._id, isActive: { $ne: false } }))];
+  const audience = require('../push/audience');
+  const seen = new Map();
+  for (const c of raw) {
+    const name = String(c || '').trim().replace(/\s+/g, ' ');
+    if (!name || seen.has(name.toLowerCase())) continue;
+    try { audience.clean({ cities: [name] }); seen.set(name.toLowerCase(), name); } catch (e) { /* not a city name */ }
+  }
+  return [...seen.values()];
+}
 
-  const students = await User.find({
-    role: 'student',
-    'pushTokens.0': { $exists: true },
-  }).select('_id').limit(10000).lean();
+async function broadcastNewOffer(offer, { trigger = 'offer', now = new Date() } = {}) {
+  if (!offer || !offer._id) return { sent: 0, total: 0, reason: 'no_offer' };
+  if (!offer.brand) return { sent: 0, total: 0, reason: 'no_brand' };
+  const brand = await User.findOne({ _id: offer.brand, role: 'brand' }).select('name brandName brandApprovalStatus city isOnline isInStore').lean();
+  if (!brand || brand.brandApprovalStatus !== 'approved') return { sent: 0, total: 0, reason: 'brand_not_approved' };
+  const brandName = brand.brandName || brand.name || 'a brand';
+
+  // once per brand per 7 days (the approval push once per brand): claimed before sending, so two at once can't both go
+  const BrandOfferPush = require('../../models/BrandOfferPush');
+  const prev = await BrandOfferPush.findOne({ brand: brand._id }).lean();
+  if (trigger === 'approval' && prev?.approvalAt) return { sent: 0, total: 0, reason: 'approval_push_done' };
+  if (prev?.lastAt && +new Date(prev.lastAt) > +now - NEW_OFFER_WINDOW_MS) return { sent: 0, total: 0, reason: 'brand_pushed_recently' };
+  const claim = { lastAt: now, lastOffer: offer._id, ...(trigger === 'approval' ? { approvalAt: now } : {}) };
+  if (prev) {
+    const r = await BrandOfferPush.updateOne({ _id: prev._id, lastAt: prev.lastAt ?? null }, { $set: claim });
+    if (!r.modifiedCount) return { sent: 0, total: 0, reason: 'brand_pushed_recently' };
+  } else {
+    try { await BrandOfferPush.create({ brand: brand._id, ...claim }); } catch (e) {
+      if (e?.code === 11000) return { sent: 0, total: 0, reason: 'brand_pushed_recently' };
+      throw e;
+    }
+  }
+
+  let query = { role: 'student', 'pushTokens.0': { $exists: true } };
+  let scope = 'everyone';
+  if (require('../../config/featureFlags').isEnabled('newOfferPushV2', { id: String(brand._id), role: 'brand' })) {
+    const cities = await brandCities(brand);
+    if (cities.length) {
+      const audience = require('../push/audience');
+      query = { $and: [await audience.userQuery(audience.clean({ cities }), { now }), { 'pushTokens.0': { $exists: true } }] };
+      scope = 'city';
+    }
+  }
+  const students = await User.find(query).select('_id').limit(10000).lean();
 
   let sent = 0;
   for (const s of students) {
@@ -460,16 +510,17 @@ async function broadcastNewOffer(offer) {
         'deals',
         { brand: brandName, discount: offer.discountPercentage || 0 },
         // the app's OfferScreen opens a brand (params.brand, fetched from its _id, as the daily drop and loyalty
-        // pushes send it); offerId stays for anything that reads it. No brand on the offer: the brands list.
-        offer.brand
-          ? { route: 'OfferScreen', params: { brand: { _id: String(offer.brand) }, offerId: offer._id.toString() }, offerId: offer._id.toString() }
-          : { route: 'Brands', params: { offerId: offer._id.toString() }, offerId: offer._id.toString() }
+        // pushes send it); offerId stays for anything that reads it
+        { route: 'OfferScreen', params: { brand: { _id: String(brand._id) }, offerId: offer._id.toString() }, offerId: offer._id.toString() }
       );
       if (result?.sent) sent++;
     } catch (e) {}
   }
-
-  return { sent, total: students.length };
+  // nobody reached (quiet hours, caps, nobody in the city): the brand's window is given back
+  if (!sent) {
+    await BrandOfferPush.updateOne({ brand: brand._id, lastAt: now }, { $set: { lastAt: prev?.lastAt ?? null, lastOffer: prev?.lastOffer ?? null, approvalAt: prev?.approvalAt ?? null } });
+  }
+  return { sent, total: students.length, scope, trigger };
 }
 
 module.exports = {
