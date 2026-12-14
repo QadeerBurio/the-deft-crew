@@ -3,7 +3,8 @@
 //   audit: read-only; the numbers (matched / not, city / not, reachable by project) right
 //   backfill: dry run by default (no write at all); --apply writes in batches; exact name / alias, the name without
 //   spaces and a unique short name are linked; anything else close goes to the review list and is never linked; a
-//   stored university or a city the student set is never overwritten; a missing city comes from the matched university
+//   stored approved university or a city the student set is never overwritten (a stored one merged into an approved
+//   university is repointed to it: owner, 14 Dec 2026); a missing city comes from the matched university
 //   output (console and the review CSV): counts and university names only — never a name, e-mail, phone, token or id;
 //   a name only one student typed, or one that looks like an e-mail or phone, is never shown
 //   reports/ is git-ignored (the review CSV is never committed)
@@ -28,7 +29,7 @@ const S = {};
 const s = (k, extra = {}, tokens = [tok(k, D14)]) => { const id = oid(); S[k] = id; return user(id, "student", `Secret Person ${k}`, { city: "", university: null, universityName: "", phone: "03001234567", pushTokens: tokens, ...extra }); };
 const students = [
   s("stored", { university: UNI, universityName: "Mehran University of Engineering & Technology", city: "Jamshoro" }),
-  s("storedHidden", { university: UNI_HIDDEN, universityName: "Old Name College" }),  // stored (merged): kept, city from UNI_C
+  s("storedHidden", { university: UNI_HIDDEN, universityName: "Old Name College" }),  // stored (merged): repointed to UNI_C, city from it
   s("exact1", { universityName: "mehran university of engineering and technology" }), // exact (case, &/and)
   s("exact2", { universityName: "Mehran University of Engineering & Technology", city: "Hyderabad" }), // city set: kept
   s("alias", { universityName: "Mehran UET" }),
@@ -76,13 +77,13 @@ const PERSONAL = /Secret Person|@test\.local|03001234567|ExponentPushToken|[a-f0
   before = snapshotUsers();
   const dry = await data.backfill();
   check("dry run writes nothing", snapshotUsers() === before && dry.apply === false && dry.written.university === 0 && dry.written.city === 0);
-  check("links planned: exact 3 (incl. the no-project one), compact 1, short 1; kept 2", dry.university.exact === 4 - 1 + 1 && dry.university.compact === 1 && dry.university.short === 1 && dry.university.kept === 2, JSON.stringify(dry.university));
+  check("links planned: exact 3 (incl. the no-project one), compact 1, short 1; kept 1; repoint 1 (the merged one)", dry.university.exact === 4 - 1 + 1 && dry.university.compact === 1 && dry.university.short === 1 && dry.university.kept === 1 && dry.university.repoint === 1 && dry.plan.repointStudents === 1, JSON.stringify(dry.university));
   check("not linked → review: iba (two IBAs), close ×2, single, e-mail ×2", dry.university.review === 6, JSON.stringify(dry.university));
   check("review list: the close name with its candidate; IBA isn't (typed by one student)", dry.review.length === 1 && dry.review[0].name === "NED Engineering University" && dry.review[0].candidates.includes("NED University of Engineering and Technology"), JSON.stringify(dry.review));
   const dryText = backfillScript.format(dry, "reports/x.csv");
   check("dry-run printout says so and has counts and university names only", /^\[dry run — no database writes\]/.test(dryText) && /nothing written/.test(dryText) && !PERSONAL.test(dryText), (dryText.match(PERSONAL) || [])[0]);
   const csv = backfillScript.reviewCsv(dry);
-  check("review CSV: typed name, students, candidates; nothing personal", /^typed_name,students,candidates\n/.test(csv) && !PERSONAL.test(csv), csv);
+  check("review CSV: name, students, why, candidates; nothing personal", /^name,students,why,candidates\n/.test(csv) && !PERSONAL.test(csv), csv);
 
   console.log("── backfill: --apply");
   const res = await data.backfill({ apply: true, batch: 2 });
@@ -90,14 +91,15 @@ const PERSONAL = /Secret Person|@test\.local|03001234567|ExponentPushToken|[a-f0
   check("exact / alias / compact / short linked to the right university", String(userRow("exact1").university) === String(UNI) && String(userRow("alias").university) === String(UNI) && String(userRow("compact").university) === String(UNI_B) && String(userRow("short").university) === String(UNI_C));
   check("the typed name is kept (never rewritten)", userRow("exact1").universityName === "mehran university of engineering and technology");
   check("review ones never linked (IBA with two candidates, the close name)", !userRow("iba").university && !userRow("close1").university && !userRow("single").university);
-  check("a stored university is never overwritten (even a merged one)", String(userRow("storedHidden").university) === String(UNI_HIDDEN) && String(userRow("stored").university) === String(UNI));
+  check("a stored approved university is never overwritten; a merged one is repointed to its approved target", String(userRow("storedHidden").university) === String(UNI_C) && String(userRow("stored").university) === String(UNI) && res.written.repointed === 1, JSON.stringify(res.written));
+  check("…the typed name of the repointed one is kept", userRow("storedHidden").universityName === "Old Name College");
   check("missing city filled from the matched university", userRow("exact1").city === "Jamshoro" && userRow("compact").city === "Karachi" && userRow("short").city === "Hyderabad" && userRow("storedHidden").city === "Hyderabad");
   check("a city the student set is never overwritten", userRow("exact2").city === "Hyderabad" && userRow("stored").city === "Jamshoro");
   check("brands are never touched", (fake.STORE.get(coll("User")) || []).filter((u) => u.role === "brand").every((u) => !u.university && u.city === ""));
   const again = await data.backfill({ apply: true });
-  check("a second run finds nothing left to do (idempotent)", again.written.university === 0 && again.written.city === 0 && again.plan.students === 0, JSON.stringify(again.written));
+  check("a second run finds nothing left to do (idempotent)", again.written.university === 0 && again.written.repointed === 0 && again.written.city === 0 && again.plan.students === 0 && again.plan.repointStudents === 0, JSON.stringify(again.written));
   const applyText = backfillScript.format(res);
-  check("apply printout: counts only", /APPLIED/.test(applyText) && /written: \d+ universities, \d+ cities/.test(applyText) && !PERSONAL.test(applyText));
+  check("apply printout: counts only", /APPLIED/.test(applyText) && /written: \d+ universities, \d+ repointed, \d+ cities/.test(applyText) && !PERSONAL.test(applyText));
 
   console.log("── the scripts themselves");
   for (const f of ["scripts/push-audience-audit.js", "scripts/push-audience-backfill.js", "services/push/audienceData.js", "services/push/audience.js"]) {
