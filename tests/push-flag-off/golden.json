@@ -1548,6 +1548,101 @@
    "expo": [],
    "writes": {}
   },
+  "save_token_plain": {
+   "expo": [],
+   "writes": {
+    "users": [
+     {
+      "_id": "640000000000000000000001",
+      "pushTokens": [
+       "ExponentPushToken[a]",
+       "ExponentPushToken[a2]"
+      ]
+     }
+    ]
+   }
+  },
+  "save_token_other_account": {
+   "expo": [],
+   "writes": {
+    "users": [
+     {
+      "_id": "640000000000000000000001",
+      "pushTokens": [
+       "ExponentPushToken[a]"
+      ]
+     },
+     {
+      "_id": "640000000000000000000002",
+      "pushTokens": [
+       "ExponentPushToken[b]",
+       "ExponentPushToken[a2]"
+      ]
+     }
+    ]
+   }
+  },
+  "remove_token_logout": {
+   "expo": [],
+   "writes": {
+    "users": [
+     {
+      "_id": "640000000000000000000002",
+      "pushTokens": [
+       "ExponentPushToken[a2]"
+      ]
+     }
+    ]
+   }
+  },
+  "push_permission_report": {
+   "expo": [],
+   "writes": {
+    "engagementevents": [
+     {
+      "user": "640000000000000000000001",
+      "name": "notif_opt_out",
+      "feature": null,
+      "dayKey": "2026-12-10",
+      "meta": {
+       "key": "os_permission"
+      },
+      "source": "server",
+      "_id": "oid1",
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ],
+    "engagementprofiles": [
+     {
+      "_id": "640000000000000000000100",
+      "user": "640000000000000000000001",
+      "notifPrefs": {},
+      "push": {
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "osPushPermission": "denied",
+      "pushPermissionAskedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ]
+   }
+  },
+  "token_problem_route": {
+   "expo": [],
+   "writes": {}
+  },
+  "uninstall_count": {
+   "expo": [],
+   "writes": {}
+  },
+  "audit_token_history": {
+   "expo": [],
+   "writes": {}
+  },
   "results": {
    "send_to_user_result": {
     "sent": true,
@@ -1684,7 +1779,36 @@
     "daily_cap",
     "daily_cap",
     "daily_cap"
-   ]
+   ],
+   "save_plain_status": 200,
+   "save_other_status": 200,
+   "logout_status": 200,
+   "logout_removed": 1,
+   "permission_status": [
+    204,
+    204,
+    400
+   ],
+   "token_problem_status": 404,
+   "uninstall": {
+    "students": 1,
+    "removals": 1,
+    "android": 1,
+    "ios": 0
+   },
+   "audit_history": {
+    "noToken": 1,
+    "tokenHistory": {
+     "removedDeviceGone": 1
+    },
+    "reach": {
+     "d14cdf3a": 3,
+     "noProject": 0,
+     "otherProject": 0,
+     "noToken": 1,
+     "pushRefused": 1
+    }
+   }
   }
  },
  "legacy": {
@@ -3156,6 +3280,85 @@
    "expo": [],
    "writes": {}
   },
+  "save_token_plain": {
+   "expo": [],
+   "writes": {
+    "users": [
+     {
+      "_id": "640000000000000000000001",
+      "pushTokens": [
+       "ExponentPushToken[a]",
+       "ExponentPushToken[a2]"
+      ]
+     }
+    ]
+   }
+  },
+  "save_token_other_account": {
+   "expo": [],
+   "writes": {
+    "users": [
+     {
+      "_id": "640000000000000000000001",
+      "pushTokens": [
+       "ExponentPushToken[a]"
+      ]
+     },
+     {
+      "_id": "640000000000000000000002",
+      "pushTokens": [
+       "ExponentPushToken[b]",
+       "ExponentPushToken[a2]"
+      ]
+     }
+    ]
+   }
+  },
+  "remove_token_logout": {
+   "expo": [],
+   "writes": {
+    "users": [
+     {
+      "_id": "640000000000000000000002",
+      "pushTokens": [
+       "ExponentPushToken[a2]"
+      ]
+     }
+    ]
+   }
+  },
+  "push_permission_report": {
+   "expo": [],
+   "writes": {
+    "engagementprofiles": [
+     {
+      "_id": "640000000000000000000100",
+      "user": "640000000000000000000001",
+      "notifPrefs": {},
+      "push": {
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "osPushPermission": "denied",
+      "pushPermissionAskedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ]
+   }
+  },
+  "token_problem_route": {
+   "expo": [],
+   "writes": {}
+  },
+  "uninstall_count": {
+   "expo": [],
+   "writes": {}
+  },
+  "audit_token_history": {
+   "expo": [],
+   "writes": {}
+  },
   "results": {
    "send_to_user_result": {
     "sent": true,
@@ -3292,7 +3495,36 @@
     "daily_cap",
     "daily_cap",
     "daily_cap"
-   ]
+   ],
+   "save_plain_status": 200,
+   "save_other_status": 200,
+   "logout_status": 200,
+   "logout_removed": 1,
+   "permission_status": [
+    204,
+    204,
+    400
+   ],
+   "token_problem_status": 404,
+   "uninstall": {
+    "students": 1,
+    "removals": 1,
+    "android": 1,
+    "ios": 0
+   },
+   "audit_history": {
+    "noToken": 1,
+    "tokenHistory": {
+     "removedDeviceGone": 1
+    },
+    "reach": {
+     "d14cdf3a": 3,
+     "noProject": 0,
+     "otherProject": 0,
+     "noToken": 1,
+     "pushRefused": 1
+    }
+   }
   }
  },
  "pilots": {
@@ -5466,6 +5698,101 @@
     ]
    }
   },
+  "save_token_plain": {
+   "expo": [],
+   "writes": {
+    "users": [
+     {
+      "_id": "640000000000000000000001",
+      "pushTokens": [
+       "ExponentPushToken[a]",
+       "ExponentPushToken[a2]"
+      ]
+     }
+    ]
+   }
+  },
+  "save_token_other_account": {
+   "expo": [],
+   "writes": {
+    "users": [
+     {
+      "_id": "640000000000000000000001",
+      "pushTokens": [
+       "ExponentPushToken[a]"
+      ]
+     },
+     {
+      "_id": "640000000000000000000002",
+      "pushTokens": [
+       "ExponentPushToken[b]",
+       "ExponentPushToken[a2]"
+      ]
+     }
+    ]
+   }
+  },
+  "remove_token_logout": {
+   "expo": [],
+   "writes": {
+    "users": [
+     {
+      "_id": "640000000000000000000002",
+      "pushTokens": [
+       "ExponentPushToken[a2]"
+      ]
+     }
+    ]
+   }
+  },
+  "push_permission_report": {
+   "expo": [],
+   "writes": {
+    "engagementevents": [
+     {
+      "user": "640000000000000000000001",
+      "name": "notif_opt_out",
+      "feature": null,
+      "dayKey": "2026-12-10",
+      "meta": {
+       "key": "os_permission"
+      },
+      "source": "server",
+      "_id": "oid1",
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ],
+    "engagementprofiles": [
+     {
+      "_id": "640000000000000000000100",
+      "user": "640000000000000000000001",
+      "notifPrefs": {},
+      "push": {
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "osPushPermission": "denied",
+      "pushPermissionAskedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ]
+   }
+  },
+  "token_problem_route": {
+   "expo": [],
+   "writes": {}
+  },
+  "uninstall_count": {
+   "expo": [],
+   "writes": {}
+  },
+  "audit_token_history": {
+   "expo": [],
+   "writes": {}
+  },
   "results": {
    "send_to_user_result": {
     "sent": true,
@@ -5606,7 +5933,36 @@
     "budget_broadcast",
     "budget_broadcast",
     "budget_broadcast"
-   ]
+   ],
+   "save_plain_status": 200,
+   "save_other_status": 200,
+   "logout_status": 200,
+   "logout_removed": 1,
+   "permission_status": [
+    204,
+    204,
+    400
+   ],
+   "token_problem_status": 404,
+   "uninstall": {
+    "students": 1,
+    "removals": 1,
+    "android": 1,
+    "ios": 0
+   },
+   "audit_history": {
+    "noToken": 1,
+    "tokenHistory": {
+     "removedDeviceGone": 1
+    },
+    "reach": {
+     "d14cdf3a": 3,
+     "noProject": 0,
+     "otherProject": 0,
+     "noToken": 1,
+     "pushRefused": 1
+    }
+   }
   }
  }
 }

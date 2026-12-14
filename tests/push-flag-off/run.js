@@ -4,6 +4,9 @@
 //   paths: the bell auto-push (Notification.create), sendToUser, the engagement gateway (caps, daily cap, quiet hours,
 //   priority), the admin test push (route), socialPush, chat push, the surplus and career outboxes, dead-token cleanup,
 //   receipts, push open tracking, the push budget
+//   push reach (pushReachV1, added later): registration and permission paths: save-token (plain, and a phone that
+//   moves to another account), remove-token at logout, the app's permission report, the token-problem route (none
+//   before: 404), the uninstall count on the app growth page, the audit's token history
 //   modes: "launch" = the production defaults (launchV2 on for students);
 //          "legacy" = launchV2 off for students (the gateway's own caps and quiet hours);
 //          "pilots" = the push pilots switched on by name (push budget, notification modes, open tracking, chat push)
@@ -125,6 +128,7 @@ const app = express();
 app.use(express.json());
 app.use("/api/notification", reqS("./routes/notification.routes"));
 app.use("/api/admin/engagement", reqS("./routes/adminEngagement.routes"));
+app.use("/api/engagement", reqS("./routes/engagement.routes"));
 
 // fixed ids (fake people)
 const id = (n) => new mongoose.Types.ObjectId(`64${String(n).padStart(22, "0")}`);
@@ -137,7 +141,7 @@ const person = (_id, k, role = "student", extra = {}) => ({ _id, name: `${k} Tes
 fake.seed(User.collection.collectionName, [person(A, "a"), person(B, "b"), person(C, "c"), person(D, "d"), person(ADMIN, "admin", "admin"), person(BRAND, "brand", "brand", { brandName: "Sample Cafe" }), person(EMP, "emp", "employee"), person(E, "e")]);
 fake.seed(EngagementProfile.collection.collectionName, [A, B, C, D, ADMIN, E].map((u, i) => ({ _id: id(100 + i), user: u, notifPrefs: {}, push: {} })));
 fake.seed(Conversation.collection.collectionName, [{ _id: id(60), participants: [A, B], createdAt: new Date() }]);
-const T = { A: jwt.sign({ id: String(A), role: "student" }, "test-only"), ADMIN: jwt.sign({ id: String(ADMIN), role: "admin" }, "test-only") };
+const T = { A: jwt.sign({ id: String(A), role: "student" }, "test-only"), B: jwt.sign({ id: String(B), role: "student" }, "test-only"), ADMIN: jwt.sign({ id: String(ADMIN), role: "admin" }, "test-only") };
 
 const settle = (ms = 60) => new Promise((r) => setTimeout(r, ms));
 let server; let base;
@@ -258,6 +262,40 @@ function normalize(x) {
     const r = [];
     for (let i = 0; i < 4; i += 1) r.push(await gateway.send(String(E), { type: "new_event", title: `Event ${i}`, body: "Campus event", data: {} }));
     out.budget = r.map((x) => (x && (x.sent ? "sent" : x.reason)) || "none");
+  });
+
+  // ── registration and permission paths (push reach) ──
+  await run("save_token_plain", async () => {
+    const r = await call("PUT", "/api/notification/save-token", { token: tok("a2"), platform: "android", channels: "snd_v2", projectId: D14 }, T.A);
+    out.save_plain_status = r.status;
+  });
+  await run("save_token_other_account", async () => {
+    // the phone that was A's ("a2") signs in as B: A loses it
+    const r = await call("PUT", "/api/notification/save-token", { token: tok("a2"), platform: "android", channels: "snd_v2", projectId: D14 }, T.B);
+    out.save_other_status = r.status;
+  });
+  await run("remove_token_logout", async () => {
+    const r = await call("DELETE", "/api/notification/remove-token", { token: tok("b") }, T.B);
+    out.logout_status = r.status; out.logout_removed = r.json && r.json.removed;
+  });
+  await run("push_permission_report", async () => {
+    const r1 = await call("POST", "/api/engagement/push-permission", { status: "granted" }, T.A);
+    const r2 = await call("POST", "/api/engagement/push-permission", { status: "denied" }, T.A);
+    const r3 = await call("POST", "/api/engagement/push-permission", { status: "maybe" }, T.A);
+    out.permission_status = [r1.status, r2.status, r3.status];
+  });
+  await run("token_problem_route", async () => {
+    const r = await call("POST", "/api/notification/token-problem", { kind: "fetch_failed", errorType: "E_REGISTRATION_FAILED", platform: "android" }, T.A);
+    out.token_problem_status = r.status;
+  });
+  await run("uninstall_count", async () => {
+    const g = await reqS("./services/analytics/appGrowth").appGrowth({ from: "2026-12-01", to: "2026-12-12" }, { now: new Date(), env: {} });
+    const u = (g && g.uninstallSignal) || {};
+    out.uninstall = { students: u.students, removals: u.removals, android: u.android, ios: u.ios };
+  });
+  await run("audit_token_history", async () => {
+    const a = await reqS("./services/push/audienceData").audit({ now: new Date() });
+    out.audit_history = { noToken: a.noToken.total, tokenHistory: a.noToken.tokenHistory, reach: a.reach };
   });
 
   // results of the calls (sent / reasons) belong to the snapshot too

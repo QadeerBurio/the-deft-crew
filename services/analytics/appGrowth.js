@@ -176,10 +176,12 @@ async function accountFigures(sign, r, rule) {
 // ---------- 7: the uninstall signal ----------
 async function uninstallSignal(r, rule) {
   const within = { $gte: r.from, $lte: r.to };
-  const rows = await PushTokenRemoval.find({ at: within }).select("user platform at").lean();
+  // only "device gone" counts as an uninstall (pushReachV1 also records logouts and phones moved to another account)
+  const notUninstall = { reason: { $nin: require("../pushTokenRemovals").NOT_UNINSTALL } };
+  const rows = await PushTokenRemoval.find({ at: within, ...notUninstall }).select("user platform at").lean();
   const live = await realStudents(rows.map((x) => x.user), rule);
   const kept = rows.filter((x) => live.has(idStr(x.user)));
-  const first = await PushTokenRemoval.findOne({}).sort({ at: 1 }).select("at").lean();
+  const first = await PushTokenRemoval.findOne(notUninstall).sort({ at: 1 }).select("at").lean();
   // before tracking started: the engagement pushes whose receipt said DeviceNotRegistered (partial: only those pushes)
   const older = await PushLog.find({ sentAt: within, receiptError: { $regex: "^DeviceNotRegistered" } }).select("user").lean();
   const olderLive = await realStudents(older.map((x) => x.user), rule);
