@@ -170,7 +170,11 @@ async function campaignInput(body = {}, { partial = false } = {}) {
     if (v) camp.checkText(k === "title" ? v : "x", k === "body" ? v : "x"); // length and placeholders; empty is fine in a draft
     set[k] = v;
   }
-  if (!partial || body.deepLink !== undefined) set.deepLink = camp.deepLink(body.deepLink || {});
+  if (!partial || body.deepLink !== undefined) {
+    set.deepLink = camp.deepLink(body.deepLink || {});
+    // "one brand": a real brand account (else the app would open an empty brand screen)
+    if (set.deepLink.route === "OfferScreen" && !(await User.exists({ _id: set.deepLink.params.brandId, role: "brand" }))) throw pushTextBad("deepLink.params.brandId isn't a brand.");
+  }
   if (!partial || body.alsoInbox !== undefined) set.alsoInbox = body.alsoInbox === true;
   if (body.scheduleAt !== undefined) set.scheduleAt = body.scheduleAt == null || body.scheduleAt === "" ? null : future(body.scheduleAt);
   return set;

@@ -459,11 +459,11 @@ async function broadcastNewOffer(offer) {
         'new_offer',
         'deals',
         { brand: brandName, discount: offer.discountPercentage || 0 },
-        {
-          route: 'OfferScreen',
-          params: { offerId: offer._id.toString() },
-          offerId: offer._id.toString(),
-        }
+        // the app's OfferScreen opens a brand (params.brand, fetched from its _id, as the daily drop and loyalty
+        // pushes send it); offerId stays for anything that reads it. No brand on the offer: the brands list.
+        offer.brand
+          ? { route: 'OfferScreen', params: { brand: { _id: String(offer.brand) }, offerId: offer._id.toString() }, offerId: offer._id.toString() }
+          : { route: 'Brands', params: { offerId: offer._id.toString() }, offerId: offer._id.toString() }
       );
       if (result?.sent) sent++;
     } catch (e) {}

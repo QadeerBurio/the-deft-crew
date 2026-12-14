@@ -42,7 +42,7 @@ const P = reqS("./config/adminPermissions");
 const D14 = "d14cdf3a-2494-4d4f-bee0-90f862bf3389";
 let tk = 0;
 const pt = () => [{ token: `ExponentPushToken[t${++tk}]`, platform: "android", channels: "snd_v2", projectId: D14 }];
-const CREATOR = oid(); const LEGACY2 = oid(); const SUPER = oid(); const MEMBER = oid(); const STU = oid();
+const CREATOR = oid(); const LEGACY2 = oid(); const SUPER = oid(); const MEMBER = oid(); const STU = oid(); const BRAND = oid();
 process.env.SUPER_ADMIN_IDS = String(SUPER);
 const UNI = oid();
 const people = [
@@ -51,6 +51,7 @@ const people = [
   user(SUPER, "admin", "Admin Super"),
   user(MEMBER, "admin", "Admin Member", { adminAccess: { level: "member", status: "active", permissions: ["push.send", "push.approve"] } }),
   user(STU, "student", "Plain Student", { pushTokens: pt(), city: "Peshawar" }),
+  user(BRAND, "brand", "Sample Cafe", { city: "Karachi" }),
 ];
 const G = { lahore: [], multan: [], quetta: [], sukkur: [] };
 const add = (group, n, extra = () => ({})) => { for (let i = 0; i < n; i += 1) { const id = oid(); G[group].push(id); people.push(user(id, "student", `Stu ${group} ${i}`, { city: group[0].toUpperCase() + group.slice(1), pushTokens: pt(), ...extra(i) })); } };
@@ -105,7 +106,7 @@ const PERSONAL = /Stu (lahore|multan|quetta|sukkur)|Admin (Creator|Legacy|Super|
 
   console.log("── drafts");
   r = await call("GET", `${B}/deep-links`, { tok: T.C });
-  check("deep links: the list, the placeholders, the limits", r.status === 200 && r.json.items.some((d) => d.route === "Career" && d.param === "jobId") && !r.json.items.some((d) => d.route === "OfferScreen") && r.json.titleMax === 65 && r.json.bodyMax === 178 && r.json.categories.length === 5, JSON.stringify(r.json).slice(0, 200));
+  check("deep links: the list (incl. one brand), the placeholders, the limits", r.status === 200 && r.json.items.some((d) => d.route === "Career" && d.param === "jobId") && r.json.items.some((d) => d.route === "OfferScreen" && d.param === "brandId" && !d.optional) && r.json.titleMax === 65 && r.json.bodyMax === 178 && r.json.categories.length === 5, JSON.stringify(r.json).slice(0, 200));
   r = await call("POST", B, { tok: T.STU, body: draft() });
   check("a student → 403", r.status === 403, String(r.status));
   for (const [what, body, re] of [
@@ -115,7 +116,9 @@ const PERSONAL = /Stu (lahore|multan|quetta|sukkur)|Admin (Creator|Legacy|Super|
     ["an unknown placeholder", draft({ body: "hi {last_name}" }), /Unknown placeholder/],
     ["a broken placeholder", draft({ body: "hi {first_name" }), /placeholder is written/],
     ["a screen not in the list", draft({ deepLink: { route: "AdminPanel" } }), /deepLink.route/],
-    ["the offer screen (it opens a brand, not one offer)", draft({ deepLink: { route: "OfferScreen", params: { offerId: String(oid()) } } }), /deepLink.route/],
+    ["one brand without its id", draft({ deepLink: { route: "OfferScreen" } }), /brandId is needed/],
+    ["one brand with an offer id (the screen opens a brand)", draft({ deepLink: { route: "OfferScreen", params: { offerId: String(oid()) } } }), /takes brandId/],
+    ["one brand: an id that isn't a brand account", draft({ deepLink: { route: "OfferScreen", params: { brandId: String(STU) } } }), /isn't a brand/],
     ["an event id that isn't an id", draft({ deepLink: { route: "Events", params: { eventId: "abc" } } }), /must be an id/],
     ["a param the screen doesn't take", draft({ deepLink: { route: "Home", params: { x: 1 } } }), /takes nothing/],
     ["an unknown filter", draft({ audience: { filters: { everyone: true } } }), /unknown filter/],
@@ -128,6 +131,8 @@ const PERSONAL = /Stu (lahore|multan|quetta|sukkur)|Admin (Creator|Legacy|Super|
   r = await call("POST", B, { tok: T.C, body: draft({ deepLink: { route: "Career", params: { jobId: String(oid()) } } }) });
   const small = r.json?._id;
   check("a good draft → 201 draft", r.status === 201 && r.json.status === "draft" && r.json.deepLink.route === "Career" && r.json.deepLink.params.jobId, JSON.stringify(r.json).slice(0, 200));
+  r = await call("PUT", `${B}/${small}`, { tok: T.C, body: { deepLink: { route: "OfferScreen", params: { brandId: String(BRAND) } } } });
+  check("one brand: a real brand is kept; the push opens it as the app reads it ({ brand: { _id } })", r.status === 200 && r.json.deepLink.params.brandId === String(BRAND) && JSON.stringify(camp.appParams(r.json.deepLink)) === JSON.stringify({ brand: { _id: String(BRAND) } }), JSON.stringify(r.json?.deepLink));
   r = await call("PUT", `${B}/${small}`, { tok: T.C, body: { deepLink: { route: "Brands" }, alsoInbox: true } });
   check("edit a draft", r.status === 200 && r.json.deepLink.route === "Brands" && r.json.alsoInbox === true && r.json.status === "draft");
   r = await call("POST", B, { tok: T.C, body: draft({ name: "to delete" }) });
