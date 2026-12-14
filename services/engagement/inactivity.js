@@ -35,7 +35,12 @@ async function sendWinBack(userId, daysSince = 3) {
   try {
     vars = { ...vars, ...(await realFacts(userId, daysSince, copyKey)) };
     if (copyKey === 'exclusive_offer' && !vars.offerId) return { sent: false, reason: 'no_specific_copy', copyKey, daysSince, route: data.route };
-    if (vars.offerId) data = { route: 'OfferScreen', params: { offerId: vars.offerId }, offerId: vars.offerId };
+    // the app's OfferScreen opens a brand (params.brand, fetched from its _id); offerId stays. No brand: the brands list
+    if (vars.offerId) {
+      data = vars.brandId
+        ? { route: 'OfferScreen', params: { brand: { _id: vars.brandId }, offerId: vars.offerId }, offerId: vars.offerId }
+        : { route: 'Brands', params: { offerId: vars.offerId }, offerId: vars.offerId };
+    }
   } catch (e) {
     return { sent: false, reason: 'no_specific_copy', copyKey, daysSince, route: data.route };
   }
@@ -53,7 +58,8 @@ async function realFacts(userId, daysSince, copyKey) {
     const best = await Offer.find(live).sort({ discountPercentage: -1, createdAt: -1 }).limit(1).populate('brand', 'brandName companyName name').lean();
     const o = best[0];
     const brand = o?.brand?.brandName || o?.brand?.companyName || o?.brand?.name;
-    return o && brand && o.discountPercentage > 0 ? { brand, discount: o.discountPercentage, offerId: String(o._id) } : {};
+    const brandId = o?.brand?._id ? String(o.brand._id) : null;
+    return o && brand && o.discountPercentage > 0 ? { brand, discount: o.discountPercentage, offerId: String(o._id), ...(brandId ? { brandId } : {}) } : {};
   }
   const user = await require('../../models/User').findById(userId).select('university').lean();
   const deals = await Offer.countDocuments({ createdAt: { $gte: since }, ...live });

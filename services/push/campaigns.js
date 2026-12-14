@@ -22,12 +22,13 @@ const PKT_MS = 5 * 60 * 60 * 1000;
 const bad = (m) => Object.assign(new TypeError(m), { status: 400 });
 const isId = (v) => mongoose.isObjectIdOrHexString(v) && /^[a-f0-9]{24}$/i.test(String(v));
 
-// route → { label, param (the one id an admin may give), params(id) (what the app reads) }. Not "OfferScreen": the
-// app's offer screen opens a brand (params.brand), not one offer by id.
+// route → { label, param (the one id an admin may give), params(id) (what the app reads). "OfferScreen" is one brand:
+// the app reads params.brand and fetches it from its _id (routes/adminPush checks the id is a brand account).
 const DEEP_LINKS = [
   { route: "Home", label: "home" },
   { route: "Explore", label: "explore" },
   { route: "Brands", label: "brands" },
+  { route: "OfferScreen", label: "one brand", param: "brandId", params: (v) => ({ brand: { _id: v } }) },
   { route: "SurpriseBoxes", label: "surprise boxes" },
   { route: "Events", label: "events (or one event)", param: "eventId", optional: true, params: (v) => ({ openEventId: v, eventId: v }) },
   { route: "Rewards", label: "rewards (or one reward)", param: "rewardId", optional: true, params: (v) => ({ rewardId: v }) },
