@@ -1,0 +1,5612 @@
+{
+ "launch": {
+  "bell_auto_push": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[a]",
+      "title": "🤩 New reward",
+      "body": "A voucher is waiting in My rewards.",
+      "data": {
+       "route": "Rewards",
+       "pushType": "new_offer",
+       "soundKey": "tdc_push_deal",
+       "notificationId": "oid1",
+       "notificationType": "Promotion",
+       "type": "new_offer",
+       "mood": "excited",
+       "link": null,
+       "params": {},
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png",
+       "channelId": "tdc2_tdc_push_deal",
+       "screen": "Rewards"
+      },
+      "sound": "tdc_push_deal.wav",
+      "priority": "high",
+      "channelId": "tdc2_tdc_push_deal",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png"
+      },
+      "mutableContent": true
+     }
+    ]
+   ],
+   "writes": {
+    "notifications": [
+     {
+      "recipient": "640000000000000000000001",
+      "title": "🤩 New reward",
+      "description": "A voucher is waiting in My rewards.",
+      "type": "Promotion",
+      "icon": "bell",
+      "mood": "excited",
+      "link": "",
+      "readBy": [],
+      "deletedBy": [],
+      "metadata": {
+       "route": "Rewards",
+       "pushType": "new_offer",
+       "soundKey": "tdc_push_deal"
+      },
+      "_id": "oid1",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "bell_skip_push": {
+   "expo": [],
+   "writes": {
+    "notifications": [
+     {
+      "recipient": "640000000000000000000001",
+      "title": "🤩 In-app only",
+      "description": "x",
+      "type": "Offer",
+      "icon": "bell",
+      "mood": "excited",
+      "link": "",
+      "readBy": [],
+      "deletedBy": [],
+      "metadata": {
+       "skipPush": true,
+       "pushType": "new_offer",
+       "route": "MyDiscountScreen",
+       "soundKey": "tdc_push_deal"
+      },
+      "_id": "oid1",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "send_to_user": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[b]",
+      "title": "😊 Hello",
+      "body": "A personal push",
+      "data": {
+       "type": "System",
+       "route": "Home",
+       "params": {},
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "screen": "Home"
+      },
+      "sound": "tdc_mood_sorted.wav",
+      "priority": "high",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true
+     }
+    ]
+   ],
+   "writes": {}
+  },
+  "gateway_marketing_day": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[c]",
+      "title": "😜 Daily drop",
+      "body": "Today's drop is live",
+      "sound": "tdc_mood_cheeky.wav",
+      "channelId": "tdc2_tdc_mood_cheeky",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/cheeky.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "daily_drop",
+       "mood": "cheeky",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/cheeky.png",
+       "channelId": "tdc2_tdc_mood_cheeky",
+       "soundKey": "tdc_mood_cheeky",
+       "route": "Home",
+       "pushLogId": "oid1"
+      }
+     }
+    ]
+   ],
+   "writes": {
+    "engagementprofiles": [
+     {
+      "_id": "640000000000000000000102",
+      "user": "640000000000000000000003",
+      "notifPrefs": {},
+      "push": {
+       "sentThisWeek": 1,
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ],
+    "pushlogs": [
+     {
+      "user": "640000000000000000000003",
+      "type": "daily_drop",
+      "priority": 0,
+      "title": "Daily drop",
+      "body": "Today's drop is live",
+      "mood": "cheeky",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t3-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[c]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid1",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "gateway_quiet_hours": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[d]",
+      "title": "😊 Admin test",
+      "body": "At night",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "transactional",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "route": "Home",
+       "pushLogId": "oid1"
+      }
+     }
+    ]
+   ],
+   "writes": {
+    "engagementprofiles": [
+     {
+      "_id": "640000000000000000000103",
+      "user": "640000000000000000000004",
+      "notifPrefs": {},
+      "push": {
+       "lastPushDay": "2026-12-11",
+       "lastPushAt": "2026-12-10T20:30:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T20:30:00.000Z"
+     }
+    ],
+    "pushlogs": [
+     {
+      "user": "640000000000000000000004",
+      "type": "transactional",
+      "priority": 0,
+      "title": "Admin test",
+      "body": "At night",
+      "mood": "sorted",
+      "dayKey": "2026-12-11",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t4-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[d]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid1",
+      "sentAt": "2026-12-10T20:30:00.000Z",
+      "createdAt": "2026-12-10T20:30:00.000Z",
+      "updatedAt": "2026-12-10T20:30:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "admin_test_push_route": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[b]",
+      "title": "😊 app update",
+      "body": "fresh version is out. tap to update.",
+      "sound": "tdc_push_default.wav",
+      "channelId": "tdc2_tdc_push_default",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "app_update",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_push_default",
+       "soundKey": "tdc_push_default",
+       "route": "Home",
+       "params": {},
+       "audience": "single",
+       "pushLogId": "oid1"
+      }
+     }
+    ],
+    [
+     {
+      "to": "ExponentPushToken[a]",
+      "title": "😊 To students",
+      "body": "hi",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "transactional",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "route": "Home",
+       "params": {},
+       "audience": "student",
+       "pushLogId": "oid2"
+      }
+     }
+    ],
+    [
+     {
+      "to": "ExponentPushToken[b]",
+      "title": "😊 To students",
+      "body": "hi",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "transactional",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "route": "Home",
+       "params": {},
+       "audience": "student",
+       "pushLogId": "oid3"
+      }
+     }
+    ],
+    [
+     {
+      "to": "ExponentPushToken[c]",
+      "title": "😊 To students",
+      "body": "hi",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "transactional",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "route": "Home",
+       "params": {},
+       "audience": "student",
+       "pushLogId": "oid4"
+      }
+     }
+    ],
+    [
+     {
+      "to": "ExponentPushToken[d]",
+      "title": "😊 To students",
+      "body": "hi",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "transactional",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "route": "Home",
+       "params": {},
+       "audience": "student",
+       "pushLogId": "oid5"
+      }
+     }
+    ],
+    [
+     {
+      "to": "ExponentPushToken[e]",
+      "title": "😊 To students",
+      "body": "hi",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "transactional",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "route": "Home",
+       "params": {},
+       "audience": "student",
+       "pushLogId": "oid6"
+      }
+     }
+    ]
+   ],
+   "writes": {
+    "engagementprofiles": [
+     {
+      "_id": "640000000000000000000100",
+      "user": "640000000000000000000001",
+      "notifPrefs": {},
+      "push": {
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     },
+     {
+      "_id": "640000000000000000000101",
+      "user": "640000000000000000000002",
+      "notifPrefs": {},
+      "push": {
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     },
+     {
+      "_id": "640000000000000000000103",
+      "user": "640000000000000000000004",
+      "notifPrefs": {},
+      "push": {
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     },
+     {
+      "_id": "640000000000000000000105",
+      "user": "640000000000000000000008",
+      "notifPrefs": {},
+      "push": {
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ],
+    "pushlogs": [
+     {
+      "user": "640000000000000000000002",
+      "type": "app_update",
+      "priority": 0,
+      "title": "app update",
+      "body": "fresh version is out. tap to update.",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t5-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[b]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "single"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid1",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000001",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t6-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid2",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000002",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t7-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[b]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid3",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000003",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t8-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[c]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid4",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000004",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t9-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[d]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid5",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000008",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t10-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[e]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid6",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "social_push": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[b]",
+      "title": "🤩 someone posted on campus",
+      "body": "A new post",
+      "sound": "tdc_push_message.wav",
+      "channelId": "tdc2_tdc_push_message",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "social_post",
+       "mood": "excited",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png",
+       "channelId": "tdc2_tdc_push_message",
+       "soundKey": "tdc_push_message",
+       "route": "PostDetailScreen",
+       "params": {
+        "postId": "undefined"
+       },
+       "postId": "undefined"
+      }
+     },
+     {
+      "to": "ExponentPushToken[c]",
+      "title": "🤩 someone posted on campus",
+      "body": "A new post",
+      "sound": "tdc_push_message.wav",
+      "channelId": "tdc2_tdc_push_message",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "social_post",
+       "mood": "excited",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png",
+       "channelId": "tdc2_tdc_push_message",
+       "soundKey": "tdc_push_message",
+       "route": "PostDetailScreen",
+       "params": {
+        "postId": "undefined"
+       },
+       "postId": "undefined"
+      }
+     },
+     {
+      "to": "ExponentPushToken[d]",
+      "title": "🤩 someone posted on campus",
+      "body": "A new post",
+      "sound": "tdc_push_message.wav",
+      "channelId": "tdc2_tdc_push_message",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "social_post",
+       "mood": "excited",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png",
+       "channelId": "tdc2_tdc_push_message",
+       "soundKey": "tdc_push_message",
+       "route": "PostDetailScreen",
+       "params": {
+        "postId": "undefined"
+       },
+       "postId": "undefined"
+      }
+     },
+     {
+      "to": "ExponentPushToken[e]",
+      "title": "🤩 someone posted on campus",
+      "body": "A new post",
+      "sound": "tdc_push_message.wav",
+      "channelId": "tdc2_tdc_push_message",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "social_post",
+       "mood": "excited",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png",
+       "channelId": "tdc2_tdc_push_message",
+       "soundKey": "tdc_push_message",
+       "route": "PostDetailScreen",
+       "params": {
+        "postId": "undefined"
+       },
+       "postId": "undefined"
+      }
+     }
+    ]
+   ],
+   "writes": {}
+  },
+  "chat_push": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[b]",
+      "title": "a Test 💬",
+      "body": "hey, are you coming?",
+      "data": {
+       "type": "message",
+       "mood": "cheeky",
+       "senderId": "640000000000000000000001",
+       "conversationId": "640000000000000000000060",
+       "route": "MessagesScreen",
+       "params": {
+        "conversationId": "640000000000000000000060"
+       },
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/cheeky.png",
+       "channelId": "tdc2_tdc_push_message",
+       "soundKey": "tdc_push_message",
+       "screen": "MessagesScreen"
+      },
+      "sound": "tdc_push_message.wav",
+      "priority": "high",
+      "channelId": "tdc2_tdc_push_message",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/cheeky.png"
+      },
+      "mutableContent": true
+     }
+    ]
+   ],
+   "writes": {}
+  },
+  "surplus_outbox": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[a]",
+      "title": "🤑 Surprise Box ordered",
+      "body": "Bakery box from Sample Cafe: pick up Thu 17:00 to Thu 18:00. Pay PKR 400 at pickup. Order SB-0001.",
+      "sound": "tdc_push_deal.wav",
+      "channelId": "tdc2_tdc_push_deal",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/money.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "nearby_deal",
+       "mood": "money",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/money.png",
+       "channelId": "tdc2_tdc_push_deal",
+       "soundKey": "tdc_push_deal",
+       "surplusOrderId": "640000000000000000000080",
+       "ref": "SB-0001",
+       "eventType": "ORDER_PLACED",
+       "screen": "SurpriseBoxes",
+       "params": {
+        "orderId": "640000000000000000000080"
+       },
+       "pushLogId": "oid1"
+      }
+     }
+    ]
+   ],
+   "writes": {
+    "notifications": [
+     {
+      "recipient": "640000000000000000000001",
+      "title": "🤩 Surprise Box ordered",
+      "description": "Bakery box from Sample Cafe: pick up Thu 17:00 to Thu 18:00. Pay PKR 400 at pickup. Order SB-0001.",
+      "type": "Offer",
+      "icon": "bell",
+      "mood": "excited",
+      "link": "",
+      "readBy": [],
+      "deletedBy": [],
+      "metadata": {
+       "surplusOrderId": "640000000000000000000080",
+       "ref": "SB-0001",
+       "eventType": "ORDER_PLACED",
+       "screen": "SurpriseBoxes",
+       "params": {
+        "orderId": "640000000000000000000080"
+       },
+       "skipPush": true,
+       "surplusOutboxId": "oid2",
+       "pushType": "new_offer",
+       "route": "SurpriseBoxes",
+       "soundKey": "tdc_push_deal"
+      },
+      "_id": "oid3",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "recipient": "640000000000000000000006",
+      "title": "🤩 New Surprise Box order",
+      "description": "Order SB-0001: 1 x Bakery box, pickup from Thu 17:00.",
+      "type": "Offer",
+      "icon": "bell",
+      "mood": "excited",
+      "link": "",
+      "readBy": [],
+      "deletedBy": [],
+      "metadata": {
+       "surplusOrderId": "640000000000000000000080",
+       "ref": "SB-0001",
+       "eventType": "ORDER_PLACED",
+       "skipPush": true,
+       "surplusOutboxId": "oid4",
+       "pushType": "new_offer",
+       "route": "MyDiscountScreen",
+       "soundKey": "tdc_push_deal"
+      },
+      "_id": "oid5",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ],
+    "pushlogs": [
+     {
+      "user": "640000000000000000000001",
+      "type": "nearby_deal",
+      "priority": 0,
+      "title": "Surprise Box ordered",
+      "body": "Bakery box from Sample Cafe: pick up Thu 17:00 to Thu 18:00. Pay PKR 400 at pickup. Order SB-0001.",
+      "mood": "money",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t13-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "surplusOrderId": "640000000000000000000080",
+       "ref": "SB-0001",
+       "eventType": "ORDER_PLACED",
+       "screen": "SurpriseBoxes",
+       "params": {
+        "orderId": "640000000000000000000080"
+       }
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid1",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ],
+    "surplusnotificationoutboxes": [
+     {
+      "kind": "event",
+      "eventType": "ORDER_PLACED",
+      "order": "640000000000000000000080",
+      "recipient": "640000000000000000000001",
+      "channel": "push",
+      "key": "event:640000000000000000000080:ORDER_PLACED:640000000000000000000001:push",
+      "payload": {
+       "title": "Surprise Box ordered",
+       "body": "Bakery box from Sample Cafe: pick up Thu 17:00 to Thu 18:00. Pay PKR 400 at pickup. Order SB-0001.",
+       "data": {
+        "surplusOrderId": "640000000000000000000080",
+        "ref": "SB-0001",
+        "eventType": "ORDER_PLACED",
+        "screen": "SurpriseBoxes",
+        "params": {
+         "orderId": "640000000000000000000080"
+        }
+       }
+      },
+      "expiresAt": null,
+      "status": "sent",
+      "attempts": 1,
+      "lastError": "",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid6",
+      "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "kind": "event",
+      "eventType": "ORDER_PLACED",
+      "order": "640000000000000000000080",
+      "recipient": "640000000000000000000001",
+      "channel": "inapp",
+      "key": "event:640000000000000000000080:ORDER_PLACED:640000000000000000000001:inapp",
+      "payload": {
+       "title": "Surprise Box ordered",
+       "body": "Bakery box from Sample Cafe: pick up Thu 17:00 to Thu 18:00. Pay PKR 400 at pickup. Order SB-0001.",
+       "data": {
+        "surplusOrderId": "640000000000000000000080",
+        "ref": "SB-0001",
+        "eventType": "ORDER_PLACED",
+        "screen": "SurpriseBoxes",
+        "params": {
+         "orderId": "640000000000000000000080"
+        }
+       }
+      },
+      "expiresAt": null,
+      "status": "sent",
+      "attempts": 1,
+      "lastError": "",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid2",
+      "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "kind": "event",
+      "eventType": "ORDER_PLACED",
+      "order": "640000000000000000000080",
+      "recipient": "640000000000000000000006",
+      "channel": "inapp",
+      "key": "event:640000000000000000000080:ORDER_PLACED:640000000000000000000006:inapp",
+      "payload": {
+       "title": "New Surprise Box order",
+       "body": "Order SB-0001: 1 x Bakery box, pickup from Thu 17:00.",
+       "data": {
+        "surplusOrderId": "640000000000000000000080",
+        "ref": "SB-0001",
+        "eventType": "ORDER_PLACED"
+       }
+      },
+      "expiresAt": null,
+      "status": "sent",
+      "attempts": 1,
+      "lastError": "",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid4",
+      "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "career_outbox": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[a]",
+      "title": "😊 You're shortlisted",
+      "body": "Sample Co shortlisted you for Marketing intern.",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "job",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "applicationId": "640000000000000000000091",
+       "jobId": "640000000000000000000092",
+       "eventType": "SHORTLISTED",
+       "screen": "MyApplications",
+       "pushLogId": "oid1"
+      }
+     }
+    ]
+   ],
+   "writes": {
+    "careernotificationoutboxes": [
+     {
+      "kind": "event",
+      "event": "640000000000000000000090",
+      "interview": null,
+      "expiresAt": null,
+      "eventType": "SHORTLISTED",
+      "application": "640000000000000000000091",
+      "recipient": "640000000000000000000001",
+      "channel": "push",
+      "key": "640000000000000000000090:640000000000000000000001:push",
+      "payload": {
+       "title": "You're shortlisted",
+       "body": "Sample Co shortlisted you for Marketing intern.",
+       "data": {
+        "applicationId": "640000000000000000000091",
+        "jobId": "640000000000000000000092",
+        "eventType": "SHORTLISTED",
+        "screen": "MyApplications"
+       }
+      },
+      "status": "sent",
+      "attempts": 1,
+      "lastError": "",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid2",
+      "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "kind": "event",
+      "event": "640000000000000000000090",
+      "interview": null,
+      "expiresAt": null,
+      "eventType": "SHORTLISTED",
+      "application": "640000000000000000000091",
+      "recipient": "640000000000000000000001",
+      "channel": "inapp",
+      "key": "640000000000000000000090:640000000000000000000001:inapp",
+      "payload": {
+       "title": "You're shortlisted",
+       "body": "Sample Co shortlisted you for Marketing intern.",
+       "data": {
+        "applicationId": "640000000000000000000091",
+        "jobId": "640000000000000000000092",
+        "eventType": "SHORTLISTED",
+        "screen": "MyApplications"
+       }
+      },
+      "status": "sent",
+      "attempts": 1,
+      "lastError": "",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid3",
+      "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ],
+    "notifications": [
+     {
+      "recipient": "640000000000000000000001",
+      "title": "😆 You're shortlisted",
+      "description": "Sample Co shortlisted you for Marketing intern.",
+      "type": "Application Status",
+      "icon": "bell",
+      "mood": "hype",
+      "link": "",
+      "readBy": [],
+      "deletedBy": [],
+      "metadata": {
+       "applicationId": "640000000000000000000091",
+       "jobId": "640000000000000000000092",
+       "eventType": "SHORTLISTED",
+       "screen": "MyApplications",
+       "skipPush": true,
+       "careerOutboxId": "oid3",
+       "pushType": "new_job",
+       "route": "MyApplications",
+       "soundKey": "tdc_push_internship"
+      },
+      "_id": "oid4",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ],
+    "pushlogs": [
+     {
+      "user": "640000000000000000000001",
+      "type": "job",
+      "priority": 0,
+      "title": "You're shortlisted",
+      "body": "Sample Co shortlisted you for Marketing intern.",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t14-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "applicationId": "640000000000000000000091",
+       "jobId": "640000000000000000000092",
+       "eventType": "SHORTLISTED",
+       "screen": "MyApplications"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid1",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "dead_token_cleanup": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[d]",
+      "title": "😊 Dead",
+      "body": "The app was removed",
+      "data": {
+       "type": "System",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "screen": null,
+       "route": null
+      },
+      "sound": "tdc_mood_sorted.wav",
+      "priority": "high",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true
+     }
+    ]
+   ],
+   "writes": {
+    "pushtokenremovals": [
+     {
+      "user": "640000000000000000000004",
+      "platform": "android",
+      "reason": "DeviceNotRegistered",
+      "source": "send",
+      "at": "2026-12-10T08:00:00.000Z",
+      "_id": "oid1",
+      "__v": 0
+     }
+    ],
+    "users": [
+     {
+      "_id": "640000000000000000000004",
+      "pushTokens": []
+     }
+    ]
+   }
+  },
+  "receipts_job": {
+   "expo": [],
+   "writes": {
+    "pushlogs": [
+     {
+      "user": "640000000000000000000003",
+      "type": "daily_drop",
+      "priority": 0,
+      "title": "Daily drop",
+      "body": "Today's drop is live",
+      "mood": "cheeky",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t3-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[c]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid1",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000004",
+      "type": "transactional",
+      "priority": 0,
+      "title": "Admin test",
+      "body": "At night",
+      "mood": "sorted",
+      "dayKey": "2026-12-11",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t4-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[d]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid2",
+      "sentAt": "2026-12-10T20:30:00.000Z",
+      "createdAt": "2026-12-10T20:30:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000002",
+      "type": "app_update",
+      "priority": 0,
+      "title": "app update",
+      "body": "fresh version is out. tap to update.",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t5-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[b]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "single"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid3",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000001",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t6-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid4",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000002",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t7-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[b]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid5",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000003",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t8-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[c]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid6",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000004",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t9-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[d]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid7",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000008",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t10-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[e]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid8",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000001",
+      "type": "nearby_deal",
+      "priority": 0,
+      "title": "Surprise Box ordered",
+      "body": "Bakery box from Sample Cafe: pick up Thu 17:00 to Thu 18:00. Pay PKR 400 at pickup. Order SB-0001.",
+      "mood": "money",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t13-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "surplusOrderId": "640000000000000000000080",
+       "ref": "SB-0001",
+       "eventType": "ORDER_PLACED",
+       "screen": "SurpriseBoxes",
+       "params": {
+        "orderId": "640000000000000000000080"
+       }
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid9",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000001",
+      "type": "job",
+      "priority": 0,
+      "title": "You're shortlisted",
+      "body": "Sample Co shortlisted you for Marketing intern.",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t14-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "applicationId": "640000000000000000000091",
+       "jobId": "640000000000000000000092",
+       "eventType": "SHORTLISTED",
+       "screen": "MyApplications"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid10",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "open_tracking": {
+   "expo": [],
+   "writes": {}
+  },
+  "budget_broadcast_cap": {
+   "expo": [],
+   "writes": {}
+  },
+  "results": {
+   "send_to_user_result": {
+    "sent": true,
+    "count": 1
+   },
+   "gw1": {
+    "sent": true,
+    "logId": "oid1",
+    "tickets": [
+     "t3-0"
+    ],
+    "legacyDevices": 0
+   },
+   "gw2": {
+    "sent": false,
+    "reason": "daily_cap"
+   },
+   "gw3": {
+    "sent": false,
+    "reason": "no_specific_copy"
+   },
+   "gwq": {
+    "sent": false,
+    "reason": "quiet_hours"
+   },
+   "gwq_admin": {
+    "sent": true,
+    "logId": "oid2",
+    "tickets": [
+     "t4-0"
+    ],
+    "legacyDevices": 0
+   },
+   "admin_test_push_status": 200,
+   "admin_test_push_sent": 1,
+   "admin_test_push_students": {
+    "sent": 5,
+    "skipped": 0,
+    "failed": 0
+   },
+   "social_recipients": 4,
+   "social_result": {
+    "students": 4,
+    "devices": 4,
+    "delivered": 4,
+    "failed": 0,
+    "reached": [
+     "640000000000000000000002",
+     "640000000000000000000003",
+     "640000000000000000000004",
+     "640000000000000000000008"
+    ]
+   },
+   "chat": {
+    "sent": [
+     "640000000000000000000002"
+    ],
+    "skipped": {}
+   },
+   "surplus_queued": 3,
+   "career_queued": 2,
+   "career_drained": [
+    {
+     "kind": "event",
+     "event": "640000000000000000000090",
+     "interview": null,
+     "expiresAt": null,
+     "eventType": "SHORTLISTED",
+     "application": "640000000000000000000091",
+     "recipient": "640000000000000000000001",
+     "channel": "push",
+     "key": "640000000000000000000090:640000000000000000000001:push",
+     "payload": {
+      "title": "You're shortlisted",
+      "body": "Sample Co shortlisted you for Marketing intern.",
+      "data": {
+       "applicationId": "640000000000000000000091",
+       "jobId": "640000000000000000000092",
+       "eventType": "SHORTLISTED",
+       "screen": "MyApplications"
+      }
+     },
+     "status": "sent",
+     "attempts": 1,
+     "lastError": "",
+     "sentAt": "2026-12-10T08:00:00.000Z",
+     "_id": "oid3",
+     "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+     "createdAt": "2026-12-10T08:00:00.000Z",
+     "__v": 0
+    },
+    {
+     "kind": "event",
+     "event": "640000000000000000000090",
+     "interview": null,
+     "expiresAt": null,
+     "eventType": "SHORTLISTED",
+     "application": "640000000000000000000091",
+     "recipient": "640000000000000000000001",
+     "channel": "inapp",
+     "key": "640000000000000000000090:640000000000000000000001:inapp",
+     "payload": {
+      "title": "You're shortlisted",
+      "body": "Sample Co shortlisted you for Marketing intern.",
+      "data": {
+       "applicationId": "640000000000000000000091",
+       "jobId": "640000000000000000000092",
+       "eventType": "SHORTLISTED",
+       "screen": "MyApplications"
+      }
+     },
+     "status": "sent",
+     "attempts": 1,
+     "lastError": "",
+     "sentAt": "2026-12-10T08:00:00.000Z",
+     "_id": "oid4",
+     "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+     "createdAt": "2026-12-10T08:00:00.000Z",
+     "__v": 0
+    }
+   ],
+   "dead": {
+    "sent": false,
+    "count": 0
+   },
+   "receipts": {
+    "checked": 10,
+    "ok": 10,
+    "error": 0
+   },
+   "open_status": 200,
+   "budget": [
+    "daily_cap",
+    "daily_cap",
+    "daily_cap",
+    "daily_cap"
+   ]
+  }
+ },
+ "legacy": {
+  "bell_auto_push": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[a]",
+      "title": "🤩 New reward",
+      "body": "A voucher is waiting in My rewards.",
+      "data": {
+       "route": "Rewards",
+       "pushType": "new_offer",
+       "soundKey": "tdc_push_deal",
+       "notificationId": "oid1",
+       "notificationType": "Promotion",
+       "type": "new_offer",
+       "mood": "excited",
+       "link": null,
+       "params": {},
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png",
+       "channelId": "tdc2_tdc_push_deal",
+       "screen": "Rewards"
+      },
+      "sound": "tdc_push_deal.wav",
+      "priority": "high",
+      "channelId": "tdc2_tdc_push_deal",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png"
+      },
+      "mutableContent": true
+     }
+    ]
+   ],
+   "writes": {
+    "notifications": [
+     {
+      "recipient": "640000000000000000000001",
+      "title": "🤩 New reward",
+      "description": "A voucher is waiting in My rewards.",
+      "type": "Promotion",
+      "icon": "bell",
+      "mood": "excited",
+      "link": "",
+      "readBy": [],
+      "deletedBy": [],
+      "metadata": {
+       "route": "Rewards",
+       "pushType": "new_offer",
+       "soundKey": "tdc_push_deal"
+      },
+      "_id": "oid1",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "bell_skip_push": {
+   "expo": [],
+   "writes": {
+    "notifications": [
+     {
+      "recipient": "640000000000000000000001",
+      "title": "🤩 In-app only",
+      "description": "x",
+      "type": "Offer",
+      "icon": "bell",
+      "mood": "excited",
+      "link": "",
+      "readBy": [],
+      "deletedBy": [],
+      "metadata": {
+       "skipPush": true,
+       "pushType": "new_offer",
+       "route": "MyDiscountScreen",
+       "soundKey": "tdc_push_deal"
+      },
+      "_id": "oid1",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "send_to_user": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[b]",
+      "title": "😊 Hello",
+      "body": "A personal push",
+      "data": {
+       "type": "System",
+       "route": "Home",
+       "params": {},
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "screen": "Home"
+      },
+      "sound": "tdc_mood_sorted.wav",
+      "priority": "high",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true
+     }
+    ]
+   ],
+   "writes": {}
+  },
+  "gateway_marketing_day": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[c]",
+      "title": "😜 Daily drop",
+      "body": "Today's drop is live",
+      "sound": "tdc_mood_cheeky.wav",
+      "channelId": "tdc2_tdc_mood_cheeky",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/cheeky.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "daily_drop",
+       "mood": "cheeky",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/cheeky.png",
+       "channelId": "tdc2_tdc_mood_cheeky",
+       "soundKey": "tdc_mood_cheeky",
+       "route": "Home"
+      }
+     }
+    ]
+   ],
+   "writes": {
+    "engagementprofiles": [
+     {
+      "_id": "640000000000000000000102",
+      "user": "640000000000000000000003",
+      "notifPrefs": {},
+      "push": {
+       "sentThisWeek": 1,
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ],
+    "pushlogs": [
+     {
+      "user": "640000000000000000000003",
+      "type": "daily_drop",
+      "priority": 0,
+      "title": "Daily drop",
+      "body": "Today's drop is live",
+      "mood": "cheeky",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t3-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[c]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home"
+      },
+      "_id": "oid1",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "gateway_quiet_hours": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[d]",
+      "title": "😊 Admin test",
+      "body": "At night",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "transactional",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "route": "Home"
+      }
+     }
+    ]
+   ],
+   "writes": {
+    "engagementprofiles": [
+     {
+      "_id": "640000000000000000000103",
+      "user": "640000000000000000000004",
+      "notifPrefs": {},
+      "push": {
+       "lastPushDay": "2026-12-11",
+       "lastPushAt": "2026-12-10T20:30:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T20:30:00.000Z"
+     }
+    ],
+    "pushlogs": [
+     {
+      "user": "640000000000000000000004",
+      "type": "transactional",
+      "priority": 0,
+      "title": "Admin test",
+      "body": "At night",
+      "mood": "sorted",
+      "dayKey": "2026-12-11",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t4-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[d]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home"
+      },
+      "_id": "oid1",
+      "sentAt": "2026-12-10T20:30:00.000Z",
+      "createdAt": "2026-12-10T20:30:00.000Z",
+      "updatedAt": "2026-12-10T20:30:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "admin_test_push_route": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[b]",
+      "title": "😊 app update",
+      "body": "tdc just got better. new features live. update now.",
+      "sound": "tdc_push_default.wav",
+      "channelId": "tdc2_tdc_push_default",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "app_update",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_push_default",
+       "soundKey": "tdc_push_default",
+       "route": "Home",
+       "params": {},
+       "audience": "single"
+      }
+     }
+    ],
+    [
+     {
+      "to": "ExponentPushToken[a]",
+      "title": "😊 To students",
+      "body": "hi",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "transactional",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "route": "Home",
+       "params": {},
+       "audience": "student"
+      }
+     }
+    ],
+    [
+     {
+      "to": "ExponentPushToken[b]",
+      "title": "😊 To students",
+      "body": "hi",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "transactional",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "route": "Home",
+       "params": {},
+       "audience": "student"
+      }
+     }
+    ],
+    [
+     {
+      "to": "ExponentPushToken[c]",
+      "title": "😊 To students",
+      "body": "hi",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "transactional",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "route": "Home",
+       "params": {},
+       "audience": "student"
+      }
+     }
+    ],
+    [
+     {
+      "to": "ExponentPushToken[d]",
+      "title": "😊 To students",
+      "body": "hi",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "transactional",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "route": "Home",
+       "params": {},
+       "audience": "student"
+      }
+     }
+    ],
+    [
+     {
+      "to": "ExponentPushToken[e]",
+      "title": "😊 To students",
+      "body": "hi",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "transactional",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "route": "Home",
+       "params": {},
+       "audience": "student"
+      }
+     }
+    ]
+   ],
+   "writes": {
+    "engagementprofiles": [
+     {
+      "_id": "640000000000000000000100",
+      "user": "640000000000000000000001",
+      "notifPrefs": {},
+      "push": {
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     },
+     {
+      "_id": "640000000000000000000101",
+      "user": "640000000000000000000002",
+      "notifPrefs": {},
+      "push": {
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     },
+     {
+      "_id": "640000000000000000000103",
+      "user": "640000000000000000000004",
+      "notifPrefs": {},
+      "push": {
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     },
+     {
+      "_id": "640000000000000000000105",
+      "user": "640000000000000000000008",
+      "notifPrefs": {},
+      "push": {
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ],
+    "pushlogs": [
+     {
+      "user": "640000000000000000000002",
+      "type": "app_update",
+      "priority": 0,
+      "title": "app update",
+      "body": "tdc just got better. new features live. update now.",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t5-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[b]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "single"
+      },
+      "_id": "oid1",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000001",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t6-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "_id": "oid2",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000002",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t7-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[b]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "_id": "oid3",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000003",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t8-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[c]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "_id": "oid4",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000004",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t9-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[d]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "_id": "oid5",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000008",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t10-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[e]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "_id": "oid6",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "social_push": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[b]",
+      "title": "🤩 someone posted on campus",
+      "body": "A new post",
+      "sound": "tdc_push_message.wav",
+      "channelId": "tdc2_tdc_push_message",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "social_post",
+       "mood": "excited",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png",
+       "channelId": "tdc2_tdc_push_message",
+       "soundKey": "tdc_push_message",
+       "route": "PostDetailScreen",
+       "params": {
+        "postId": "undefined"
+       },
+       "postId": "undefined"
+      }
+     },
+     {
+      "to": "ExponentPushToken[c]",
+      "title": "🤩 someone posted on campus",
+      "body": "A new post",
+      "sound": "tdc_push_message.wav",
+      "channelId": "tdc2_tdc_push_message",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "social_post",
+       "mood": "excited",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png",
+       "channelId": "tdc2_tdc_push_message",
+       "soundKey": "tdc_push_message",
+       "route": "PostDetailScreen",
+       "params": {
+        "postId": "undefined"
+       },
+       "postId": "undefined"
+      }
+     },
+     {
+      "to": "ExponentPushToken[d]",
+      "title": "🤩 someone posted on campus",
+      "body": "A new post",
+      "sound": "tdc_push_message.wav",
+      "channelId": "tdc2_tdc_push_message",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "social_post",
+       "mood": "excited",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png",
+       "channelId": "tdc2_tdc_push_message",
+       "soundKey": "tdc_push_message",
+       "route": "PostDetailScreen",
+       "params": {
+        "postId": "undefined"
+       },
+       "postId": "undefined"
+      }
+     },
+     {
+      "to": "ExponentPushToken[e]",
+      "title": "🤩 someone posted on campus",
+      "body": "A new post",
+      "sound": "tdc_push_message.wav",
+      "channelId": "tdc2_tdc_push_message",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "social_post",
+       "mood": "excited",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png",
+       "channelId": "tdc2_tdc_push_message",
+       "soundKey": "tdc_push_message",
+       "route": "PostDetailScreen",
+       "params": {
+        "postId": "undefined"
+       },
+       "postId": "undefined"
+      }
+     }
+    ]
+   ],
+   "writes": {}
+  },
+  "chat_push": {
+   "expo": [],
+   "writes": {}
+  },
+  "surplus_outbox": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[a]",
+      "title": "🤑 Surprise Box ordered",
+      "body": "Bakery box from Sample Cafe: pick up Thu 17:00 to Thu 18:00. Pay PKR 400 at pickup. Order SB-0001.",
+      "sound": "tdc_push_deal.wav",
+      "channelId": "tdc2_tdc_push_deal",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/money.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "nearby_deal",
+       "mood": "money",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/money.png",
+       "channelId": "tdc2_tdc_push_deal",
+       "soundKey": "tdc_push_deal",
+       "surplusOrderId": "640000000000000000000080",
+       "ref": "SB-0001",
+       "eventType": "ORDER_PLACED",
+       "screen": "SurpriseBoxes",
+       "params": {
+        "orderId": "640000000000000000000080"
+       }
+      }
+     }
+    ]
+   ],
+   "writes": {
+    "notifications": [
+     {
+      "recipient": "640000000000000000000001",
+      "title": "🤩 Surprise Box ordered",
+      "description": "Bakery box from Sample Cafe: pick up Thu 17:00 to Thu 18:00. Pay PKR 400 at pickup. Order SB-0001.",
+      "type": "Offer",
+      "icon": "bell",
+      "mood": "excited",
+      "link": "",
+      "readBy": [],
+      "deletedBy": [],
+      "metadata": {
+       "surplusOrderId": "640000000000000000000080",
+       "ref": "SB-0001",
+       "eventType": "ORDER_PLACED",
+       "screen": "SurpriseBoxes",
+       "params": {
+        "orderId": "640000000000000000000080"
+       },
+       "skipPush": true,
+       "surplusOutboxId": "oid1",
+       "pushType": "new_offer",
+       "route": "SurpriseBoxes",
+       "soundKey": "tdc_push_deal"
+      },
+      "_id": "oid2",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "recipient": "640000000000000000000006",
+      "title": "🤩 New Surprise Box order",
+      "description": "Order SB-0001: 1 x Bakery box, pickup from Thu 17:00.",
+      "type": "Offer",
+      "icon": "bell",
+      "mood": "excited",
+      "link": "",
+      "readBy": [],
+      "deletedBy": [],
+      "metadata": {
+       "surplusOrderId": "640000000000000000000080",
+       "ref": "SB-0001",
+       "eventType": "ORDER_PLACED",
+       "skipPush": true,
+       "surplusOutboxId": "oid3",
+       "pushType": "new_offer",
+       "route": "MyDiscountScreen",
+       "soundKey": "tdc_push_deal"
+      },
+      "_id": "oid4",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ],
+    "pushlogs": [
+     {
+      "user": "640000000000000000000001",
+      "type": "nearby_deal",
+      "priority": 0,
+      "title": "Surprise Box ordered",
+      "body": "Bakery box from Sample Cafe: pick up Thu 17:00 to Thu 18:00. Pay PKR 400 at pickup. Order SB-0001.",
+      "mood": "money",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t12-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "surplusOrderId": "640000000000000000000080",
+       "ref": "SB-0001",
+       "eventType": "ORDER_PLACED",
+       "screen": "SurpriseBoxes",
+       "params": {
+        "orderId": "640000000000000000000080"
+       }
+      },
+      "_id": "oid5",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ],
+    "surplusnotificationoutboxes": [
+     {
+      "kind": "event",
+      "eventType": "ORDER_PLACED",
+      "order": "640000000000000000000080",
+      "recipient": "640000000000000000000001",
+      "channel": "push",
+      "key": "event:640000000000000000000080:ORDER_PLACED:640000000000000000000001:push",
+      "payload": {
+       "title": "Surprise Box ordered",
+       "body": "Bakery box from Sample Cafe: pick up Thu 17:00 to Thu 18:00. Pay PKR 400 at pickup. Order SB-0001.",
+       "data": {
+        "surplusOrderId": "640000000000000000000080",
+        "ref": "SB-0001",
+        "eventType": "ORDER_PLACED",
+        "screen": "SurpriseBoxes",
+        "params": {
+         "orderId": "640000000000000000000080"
+        }
+       }
+      },
+      "expiresAt": null,
+      "status": "sent",
+      "attempts": 1,
+      "lastError": "",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid6",
+      "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "kind": "event",
+      "eventType": "ORDER_PLACED",
+      "order": "640000000000000000000080",
+      "recipient": "640000000000000000000001",
+      "channel": "inapp",
+      "key": "event:640000000000000000000080:ORDER_PLACED:640000000000000000000001:inapp",
+      "payload": {
+       "title": "Surprise Box ordered",
+       "body": "Bakery box from Sample Cafe: pick up Thu 17:00 to Thu 18:00. Pay PKR 400 at pickup. Order SB-0001.",
+       "data": {
+        "surplusOrderId": "640000000000000000000080",
+        "ref": "SB-0001",
+        "eventType": "ORDER_PLACED",
+        "screen": "SurpriseBoxes",
+        "params": {
+         "orderId": "640000000000000000000080"
+        }
+       }
+      },
+      "expiresAt": null,
+      "status": "sent",
+      "attempts": 1,
+      "lastError": "",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid1",
+      "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "kind": "event",
+      "eventType": "ORDER_PLACED",
+      "order": "640000000000000000000080",
+      "recipient": "640000000000000000000006",
+      "channel": "inapp",
+      "key": "event:640000000000000000000080:ORDER_PLACED:640000000000000000000006:inapp",
+      "payload": {
+       "title": "New Surprise Box order",
+       "body": "Order SB-0001: 1 x Bakery box, pickup from Thu 17:00.",
+       "data": {
+        "surplusOrderId": "640000000000000000000080",
+        "ref": "SB-0001",
+        "eventType": "ORDER_PLACED"
+       }
+      },
+      "expiresAt": null,
+      "status": "sent",
+      "attempts": 1,
+      "lastError": "",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid3",
+      "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "career_outbox": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[a]",
+      "title": "😊 You're shortlisted",
+      "body": "Sample Co shortlisted you for Marketing intern.",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "job",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "applicationId": "640000000000000000000091",
+       "jobId": "640000000000000000000092",
+       "eventType": "SHORTLISTED",
+       "screen": "MyApplications"
+      }
+     }
+    ]
+   ],
+   "writes": {
+    "careernotificationoutboxes": [
+     {
+      "kind": "event",
+      "event": "640000000000000000000090",
+      "interview": null,
+      "expiresAt": null,
+      "eventType": "SHORTLISTED",
+      "application": "640000000000000000000091",
+      "recipient": "640000000000000000000001",
+      "channel": "push",
+      "key": "640000000000000000000090:640000000000000000000001:push",
+      "payload": {
+       "title": "You're shortlisted",
+       "body": "Sample Co shortlisted you for Marketing intern.",
+       "data": {
+        "applicationId": "640000000000000000000091",
+        "jobId": "640000000000000000000092",
+        "eventType": "SHORTLISTED",
+        "screen": "MyApplications"
+       }
+      },
+      "status": "sent",
+      "attempts": 1,
+      "lastError": "",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid1",
+      "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "kind": "event",
+      "event": "640000000000000000000090",
+      "interview": null,
+      "expiresAt": null,
+      "eventType": "SHORTLISTED",
+      "application": "640000000000000000000091",
+      "recipient": "640000000000000000000001",
+      "channel": "inapp",
+      "key": "640000000000000000000090:640000000000000000000001:inapp",
+      "payload": {
+       "title": "You're shortlisted",
+       "body": "Sample Co shortlisted you for Marketing intern.",
+       "data": {
+        "applicationId": "640000000000000000000091",
+        "jobId": "640000000000000000000092",
+        "eventType": "SHORTLISTED",
+        "screen": "MyApplications"
+       }
+      },
+      "status": "sent",
+      "attempts": 1,
+      "lastError": "",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid2",
+      "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ],
+    "notifications": [
+     {
+      "recipient": "640000000000000000000001",
+      "title": "😆 You're shortlisted",
+      "description": "Sample Co shortlisted you for Marketing intern.",
+      "type": "Application Status",
+      "icon": "bell",
+      "mood": "hype",
+      "link": "",
+      "readBy": [],
+      "deletedBy": [],
+      "metadata": {
+       "applicationId": "640000000000000000000091",
+       "jobId": "640000000000000000000092",
+       "eventType": "SHORTLISTED",
+       "screen": "MyApplications",
+       "skipPush": true,
+       "careerOutboxId": "oid2",
+       "pushType": "new_job",
+       "route": "MyApplications",
+       "soundKey": "tdc_push_internship"
+      },
+      "_id": "oid3",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ],
+    "pushlogs": [
+     {
+      "user": "640000000000000000000001",
+      "type": "job",
+      "priority": 0,
+      "title": "You're shortlisted",
+      "body": "Sample Co shortlisted you for Marketing intern.",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t13-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "applicationId": "640000000000000000000091",
+       "jobId": "640000000000000000000092",
+       "eventType": "SHORTLISTED",
+       "screen": "MyApplications"
+      },
+      "_id": "oid4",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "dead_token_cleanup": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[d]",
+      "title": "😊 Dead",
+      "body": "The app was removed",
+      "data": {
+       "type": "System",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "screen": null,
+       "route": null
+      },
+      "sound": "tdc_mood_sorted.wav",
+      "priority": "high",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true
+     }
+    ]
+   ],
+   "writes": {
+    "pushtokenremovals": [
+     {
+      "user": "640000000000000000000004",
+      "platform": "android",
+      "reason": "DeviceNotRegistered",
+      "source": "send",
+      "at": "2026-12-10T08:00:00.000Z",
+      "_id": "oid1",
+      "__v": 0
+     }
+    ],
+    "users": [
+     {
+      "_id": "640000000000000000000004",
+      "pushTokens": []
+     }
+    ]
+   }
+  },
+  "receipts_job": {
+   "expo": [],
+   "writes": {
+    "pushlogs": [
+     {
+      "user": "640000000000000000000003",
+      "type": "daily_drop",
+      "priority": 0,
+      "title": "Daily drop",
+      "body": "Today's drop is live",
+      "mood": "cheeky",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t3-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[c]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home"
+      },
+      "_id": "oid1",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000004",
+      "type": "transactional",
+      "priority": 0,
+      "title": "Admin test",
+      "body": "At night",
+      "mood": "sorted",
+      "dayKey": "2026-12-11",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t4-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[d]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home"
+      },
+      "_id": "oid2",
+      "sentAt": "2026-12-10T20:30:00.000Z",
+      "createdAt": "2026-12-10T20:30:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000002",
+      "type": "app_update",
+      "priority": 0,
+      "title": "app update",
+      "body": "tdc just got better. new features live. update now.",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t5-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[b]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "single"
+      },
+      "_id": "oid3",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000001",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t6-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "_id": "oid4",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000002",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t7-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[b]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "_id": "oid5",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000003",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t8-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[c]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "_id": "oid6",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000004",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t9-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[d]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "_id": "oid7",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000008",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t10-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[e]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "_id": "oid8",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000001",
+      "type": "nearby_deal",
+      "priority": 0,
+      "title": "Surprise Box ordered",
+      "body": "Bakery box from Sample Cafe: pick up Thu 17:00 to Thu 18:00. Pay PKR 400 at pickup. Order SB-0001.",
+      "mood": "money",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t12-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "surplusOrderId": "640000000000000000000080",
+       "ref": "SB-0001",
+       "eventType": "ORDER_PLACED",
+       "screen": "SurpriseBoxes",
+       "params": {
+        "orderId": "640000000000000000000080"
+       }
+      },
+      "_id": "oid9",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000001",
+      "type": "job",
+      "priority": 0,
+      "title": "You're shortlisted",
+      "body": "Sample Co shortlisted you for Marketing intern.",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t13-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "applicationId": "640000000000000000000091",
+       "jobId": "640000000000000000000092",
+       "eventType": "SHORTLISTED",
+       "screen": "MyApplications"
+      },
+      "_id": "oid10",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "open_tracking": {
+   "expo": [],
+   "writes": {}
+  },
+  "budget_broadcast_cap": {
+   "expo": [],
+   "writes": {}
+  },
+  "results": {
+   "send_to_user_result": {
+    "sent": true,
+    "count": 1
+   },
+   "gw1": {
+    "sent": true,
+    "logId": "oid1",
+    "tickets": [
+     "t3-0"
+    ],
+    "legacyDevices": 0
+   },
+   "gw2": {
+    "sent": false,
+    "reason": "daily_cap"
+   },
+   "gw3": {
+    "sent": false,
+    "reason": "daily_cap"
+   },
+   "gwq": {
+    "sent": false,
+    "reason": "quiet_hours"
+   },
+   "gwq_admin": {
+    "sent": true,
+    "logId": "oid2",
+    "tickets": [
+     "t4-0"
+    ],
+    "legacyDevices": 0
+   },
+   "admin_test_push_status": 200,
+   "admin_test_push_sent": 1,
+   "admin_test_push_students": {
+    "sent": 5,
+    "skipped": 0,
+    "failed": 0
+   },
+   "social_recipients": 4,
+   "social_result": {
+    "students": 4,
+    "devices": 4,
+    "delivered": 4,
+    "failed": 0,
+    "reached": [
+     "640000000000000000000002",
+     "640000000000000000000003",
+     "640000000000000000000004",
+     "640000000000000000000008"
+    ]
+   },
+   "chat": {
+    "sent": [],
+    "skipped": {
+     "640000000000000000000002": "flag_off"
+    }
+   },
+   "surplus_queued": 3,
+   "career_queued": 2,
+   "career_drained": [
+    {
+     "kind": "event",
+     "event": "640000000000000000000090",
+     "interview": null,
+     "expiresAt": null,
+     "eventType": "SHORTLISTED",
+     "application": "640000000000000000000091",
+     "recipient": "640000000000000000000001",
+     "channel": "push",
+     "key": "640000000000000000000090:640000000000000000000001:push",
+     "payload": {
+      "title": "You're shortlisted",
+      "body": "Sample Co shortlisted you for Marketing intern.",
+      "data": {
+       "applicationId": "640000000000000000000091",
+       "jobId": "640000000000000000000092",
+       "eventType": "SHORTLISTED",
+       "screen": "MyApplications"
+      }
+     },
+     "status": "sent",
+     "attempts": 1,
+     "lastError": "",
+     "sentAt": "2026-12-10T08:00:00.000Z",
+     "_id": "oid3",
+     "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+     "createdAt": "2026-12-10T08:00:00.000Z",
+     "__v": 0
+    },
+    {
+     "kind": "event",
+     "event": "640000000000000000000090",
+     "interview": null,
+     "expiresAt": null,
+     "eventType": "SHORTLISTED",
+     "application": "640000000000000000000091",
+     "recipient": "640000000000000000000001",
+     "channel": "inapp",
+     "key": "640000000000000000000090:640000000000000000000001:inapp",
+     "payload": {
+      "title": "You're shortlisted",
+      "body": "Sample Co shortlisted you for Marketing intern.",
+      "data": {
+       "applicationId": "640000000000000000000091",
+       "jobId": "640000000000000000000092",
+       "eventType": "SHORTLISTED",
+       "screen": "MyApplications"
+      }
+     },
+     "status": "sent",
+     "attempts": 1,
+     "lastError": "",
+     "sentAt": "2026-12-10T08:00:00.000Z",
+     "_id": "oid4",
+     "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+     "createdAt": "2026-12-10T08:00:00.000Z",
+     "__v": 0
+    }
+   ],
+   "dead": {
+    "sent": false,
+    "count": 0
+   },
+   "receipts": {
+    "checked": 10,
+    "ok": 10,
+    "error": 0
+   },
+   "open_status": "no tracked row",
+   "budget": [
+    "daily_cap",
+    "daily_cap",
+    "daily_cap",
+    "daily_cap"
+   ]
+  }
+ },
+ "pilots": {
+  "bell_auto_push": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[a]",
+      "title": "🤩 New reward",
+      "body": "A voucher is waiting in My rewards.",
+      "data": {
+       "route": "Rewards",
+       "pushType": "new_offer",
+       "soundKey": "tdc_push_deal",
+       "notificationId": "oid1",
+       "notificationType": "Promotion",
+       "type": "new_offer",
+       "mood": "excited",
+       "link": null,
+       "params": {},
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png",
+       "channelId": "tdc2_tdc_push_deal",
+       "screen": "Rewards",
+       "pushLogId": "oid2"
+      },
+      "sound": "tdc_push_deal.wav",
+      "priority": "high",
+      "channelId": "tdc2_tdc_push_deal",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png"
+      },
+      "mutableContent": true
+     }
+    ]
+   ],
+   "writes": {
+    "notifications": [
+     {
+      "recipient": "640000000000000000000001",
+      "title": "🤩 New reward",
+      "description": "A voucher is waiting in My rewards.",
+      "type": "Promotion",
+      "icon": "bell",
+      "mood": "excited",
+      "link": "",
+      "readBy": [],
+      "deletedBy": [],
+      "metadata": {
+       "route": "Rewards",
+       "pushType": "new_offer",
+       "soundKey": "tdc_push_deal"
+      },
+      "_id": "oid1",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ],
+    "pushbudgets": [
+     {
+      "user": "640000000000000000000001",
+      "dayKey": "2026-12-10",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "relevant": 0,
+      "broadcast": 1,
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid3"
+     }
+    ],
+    "pushlogs": [
+     {
+      "user": "640000000000000000000001",
+      "type": "new_offer",
+      "priority": 0,
+      "title": "🤩 New reward",
+      "body": "A voucher is waiting in My rewards.",
+      "mood": "excited",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t1-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Rewards"
+      },
+      "tracked": true,
+      "sender": "send",
+      "_id": "oid2",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ]
+   }
+  },
+  "bell_skip_push": {
+   "expo": [],
+   "writes": {
+    "notifications": [
+     {
+      "recipient": "640000000000000000000001",
+      "title": "🤩 In-app only",
+      "description": "x",
+      "type": "Offer",
+      "icon": "bell",
+      "mood": "excited",
+      "link": "",
+      "readBy": [],
+      "deletedBy": [],
+      "metadata": {
+       "skipPush": true,
+       "pushType": "new_offer",
+       "route": "MyDiscountScreen",
+       "soundKey": "tdc_push_deal"
+      },
+      "_id": "oid1",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "send_to_user": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[b]",
+      "title": "😊 Hello",
+      "body": "A personal push",
+      "data": {
+       "type": "System",
+       "route": "Home",
+       "params": {},
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "screen": "Home",
+       "pushLogId": "oid1"
+      },
+      "sound": "tdc_mood_sorted.wav",
+      "priority": "high",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true
+     }
+    ]
+   ],
+   "writes": {
+    "pushlogs": [
+     {
+      "user": "640000000000000000000002",
+      "type": "System",
+      "priority": 0,
+      "title": "😊 Hello",
+      "body": "A personal push",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t2-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[b]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home"
+      },
+      "tracked": true,
+      "sender": "send",
+      "_id": "oid1",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ]
+   }
+  },
+  "gateway_marketing_day": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[c]",
+      "title": "😜 Daily drop",
+      "body": "Today's drop is live",
+      "sound": "tdc_mood_cheeky.wav",
+      "channelId": "tdc2_tdc_mood_cheeky",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/cheeky.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "daily_drop",
+       "mood": "cheeky",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/cheeky.png",
+       "channelId": "tdc2_tdc_mood_cheeky",
+       "soundKey": "tdc_mood_cheeky",
+       "route": "Home",
+       "pushLogId": "oid1"
+      }
+     }
+    ],
+    [
+     {
+      "to": "ExponentPushToken[c]",
+      "title": "😜 Daily drop",
+      "body": "Again",
+      "sound": "tdc_mood_cheeky.wav",
+      "channelId": "tdc2_tdc_mood_cheeky",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/cheeky.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "daily_drop",
+       "mood": "cheeky",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/cheeky.png",
+       "channelId": "tdc2_tdc_mood_cheeky",
+       "soundKey": "tdc_mood_cheeky",
+       "route": "Home",
+       "pushLogId": "oid2"
+      }
+     }
+    ]
+   ],
+   "writes": {
+    "engagementprofiles": [
+     {
+      "_id": "640000000000000000000102",
+      "user": "640000000000000000000003",
+      "notifPrefs": {},
+      "push": {
+       "sentThisWeek": 2,
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ],
+    "pushbudgets": [
+     {
+      "user": "640000000000000000000003",
+      "dayKey": "2026-12-10",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "relevant": 0,
+      "broadcast": 2,
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid3"
+     }
+    ],
+    "pushlogs": [
+     {
+      "user": "640000000000000000000003",
+      "type": "daily_drop",
+      "priority": 0,
+      "title": "Daily drop",
+      "body": "Today's drop is live",
+      "mood": "cheeky",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t3-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[c]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid1",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000003",
+      "type": "daily_drop",
+      "priority": 0,
+      "title": "Daily drop",
+      "body": "Again",
+      "mood": "cheeky",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t4-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[c]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid2",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "gateway_quiet_hours": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[d]",
+      "title": "😊 Admin test",
+      "body": "At night",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "transactional",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "route": "Home",
+       "pushLogId": "oid1"
+      }
+     }
+    ]
+   ],
+   "writes": {
+    "engagementprofiles": [
+     {
+      "_id": "640000000000000000000103",
+      "user": "640000000000000000000004",
+      "notifPrefs": {},
+      "push": {
+       "lastPushDay": "2026-12-11",
+       "lastPushAt": "2026-12-10T20:30:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T20:30:00.000Z"
+     }
+    ],
+    "pushlogs": [
+     {
+      "user": "640000000000000000000004",
+      "type": "transactional",
+      "priority": 0,
+      "title": "Admin test",
+      "body": "At night",
+      "mood": "sorted",
+      "dayKey": "2026-12-11",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t5-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[d]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid1",
+      "sentAt": "2026-12-10T20:30:00.000Z",
+      "createdAt": "2026-12-10T20:30:00.000Z",
+      "updatedAt": "2026-12-10T20:30:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "admin_test_push_route": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[b]",
+      "title": "😊 app update",
+      "body": "fresh version is out. tap to update.",
+      "sound": "tdc_push_default.wav",
+      "channelId": "tdc2_tdc_push_default",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "app_update",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_push_default",
+       "soundKey": "tdc_push_default",
+       "route": "Home",
+       "params": {},
+       "audience": "single",
+       "pushLogId": "oid1"
+      }
+     }
+    ],
+    [
+     {
+      "to": "ExponentPushToken[a]",
+      "title": "😊 To students",
+      "body": "hi",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "transactional",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "route": "Home",
+       "params": {},
+       "audience": "student",
+       "pushLogId": "oid2"
+      }
+     }
+    ],
+    [
+     {
+      "to": "ExponentPushToken[b]",
+      "title": "😊 To students",
+      "body": "hi",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "transactional",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "route": "Home",
+       "params": {},
+       "audience": "student",
+       "pushLogId": "oid3"
+      }
+     }
+    ],
+    [
+     {
+      "to": "ExponentPushToken[c]",
+      "title": "😊 To students",
+      "body": "hi",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "transactional",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "route": "Home",
+       "params": {},
+       "audience": "student",
+       "pushLogId": "oid4"
+      }
+     }
+    ],
+    [
+     {
+      "to": "ExponentPushToken[d]",
+      "title": "😊 To students",
+      "body": "hi",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "transactional",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "route": "Home",
+       "params": {},
+       "audience": "student",
+       "pushLogId": "oid5"
+      }
+     }
+    ],
+    [
+     {
+      "to": "ExponentPushToken[e]",
+      "title": "😊 To students",
+      "body": "hi",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "transactional",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "route": "Home",
+       "params": {},
+       "audience": "student",
+       "pushLogId": "oid6"
+      }
+     }
+    ]
+   ],
+   "writes": {
+    "engagementprofiles": [
+     {
+      "_id": "640000000000000000000100",
+      "user": "640000000000000000000001",
+      "notifPrefs": {},
+      "push": {
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     },
+     {
+      "_id": "640000000000000000000101",
+      "user": "640000000000000000000002",
+      "notifPrefs": {},
+      "push": {
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     },
+     {
+      "_id": "640000000000000000000103",
+      "user": "640000000000000000000004",
+      "notifPrefs": {},
+      "push": {
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     },
+     {
+      "_id": "640000000000000000000105",
+      "user": "640000000000000000000008",
+      "notifPrefs": {},
+      "push": {
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50"
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ],
+    "pushlogs": [
+     {
+      "user": "640000000000000000000002",
+      "type": "app_update",
+      "priority": 0,
+      "title": "app update",
+      "body": "fresh version is out. tap to update.",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t6-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[b]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "single"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid1",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000001",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t7-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid2",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000002",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t8-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[b]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid3",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000003",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t9-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[c]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid4",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000004",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t10-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[d]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid5",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000008",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t11-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[e]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid6",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "social_push": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[b]",
+      "title": "🤩 someone posted on campus",
+      "body": "A new post",
+      "sound": "tdc_push_message.wav",
+      "channelId": "tdc2_tdc_push_message",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "social_post",
+       "mood": "excited",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png",
+       "channelId": "tdc2_tdc_push_message",
+       "soundKey": "tdc_push_message",
+       "route": "PostDetailScreen",
+       "params": {
+        "postId": "undefined"
+       },
+       "postId": "undefined",
+       "pushLogId": "oid1"
+      }
+     },
+     {
+      "to": "ExponentPushToken[d]",
+      "title": "🤩 someone posted on campus",
+      "body": "A new post",
+      "sound": "tdc_push_message.wav",
+      "channelId": "tdc2_tdc_push_message",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "social_post",
+       "mood": "excited",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png",
+       "channelId": "tdc2_tdc_push_message",
+       "soundKey": "tdc_push_message",
+       "route": "PostDetailScreen",
+       "params": {
+        "postId": "undefined"
+       },
+       "postId": "undefined",
+       "pushLogId": "oid2"
+      }
+     },
+     {
+      "to": "ExponentPushToken[e]",
+      "title": "🤩 someone posted on campus",
+      "body": "A new post",
+      "sound": "tdc_push_message.wav",
+      "channelId": "tdc2_tdc_push_message",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "social_post",
+       "mood": "excited",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/excited.png",
+       "channelId": "tdc2_tdc_push_message",
+       "soundKey": "tdc_push_message",
+       "route": "PostDetailScreen",
+       "params": {
+        "postId": "undefined"
+       },
+       "postId": "undefined",
+       "pushLogId": "oid3"
+      }
+     }
+    ]
+   ],
+   "writes": {
+    "pushbudgets": [
+     {
+      "user": "640000000000000000000002",
+      "dayKey": "2026-12-10",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "relevant": 0,
+      "broadcast": 1,
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid4"
+     },
+     {
+      "user": "640000000000000000000004",
+      "dayKey": "2026-12-10",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "relevant": 0,
+      "broadcast": 1,
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid5"
+     },
+     {
+      "user": "640000000000000000000008",
+      "dayKey": "2026-12-10",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "relevant": 0,
+      "broadcast": 1,
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid6"
+     }
+    ],
+    "pushlogs": [
+     {
+      "user": "640000000000000000000002",
+      "type": "social_post",
+      "priority": 0,
+      "title": "🤩 someone posted on campus",
+      "body": "A new post",
+      "mood": "excited",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t12-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[b]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "PostDetailScreen"
+      },
+      "tracked": true,
+      "sender": "send",
+      "_id": "oid1",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     },
+     {
+      "user": "640000000000000000000004",
+      "type": "social_post",
+      "priority": 0,
+      "title": "🤩 someone posted on campus",
+      "body": "A new post",
+      "mood": "excited",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t12-1",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[d]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "PostDetailScreen"
+      },
+      "tracked": true,
+      "sender": "send",
+      "_id": "oid2",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     },
+     {
+      "user": "640000000000000000000008",
+      "type": "social_post",
+      "priority": 0,
+      "title": "🤩 someone posted on campus",
+      "body": "A new post",
+      "mood": "excited",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t12-2",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[e]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "PostDetailScreen"
+      },
+      "tracked": true,
+      "sender": "send",
+      "_id": "oid3",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ]
+   }
+  },
+  "chat_push": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[b]",
+      "title": "a Test 💬",
+      "body": "hey, are you coming?",
+      "data": {
+       "type": "message",
+       "mood": "cheeky",
+       "senderId": "640000000000000000000001",
+       "conversationId": "640000000000000000000060",
+       "route": "MessagesScreen",
+       "params": {
+        "conversationId": "640000000000000000000060"
+       },
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/cheeky.png",
+       "channelId": "tdc2_tdc_push_message",
+       "soundKey": "tdc_push_message",
+       "screen": "MessagesScreen",
+       "pushLogId": "oid1"
+      },
+      "sound": "tdc_push_message.wav",
+      "priority": "high",
+      "channelId": "tdc2_tdc_push_message",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/cheeky.png"
+      },
+      "mutableContent": true
+     }
+    ]
+   ],
+   "writes": {
+    "pushlogs": [
+     {
+      "user": "640000000000000000000002",
+      "type": "message",
+      "priority": 0,
+      "title": "a Test 💬",
+      "body": "hey, are you coming?",
+      "mood": "cheeky",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t13-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[b]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "MessagesScreen"
+      },
+      "tracked": true,
+      "sender": "send",
+      "_id": "oid1",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ]
+   }
+  },
+  "surplus_outbox": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[a]",
+      "title": "🤑 Surprise Box ordered",
+      "body": "Bakery box from Sample Cafe: pick up Thu 17:00 to Thu 18:00. Pay PKR 400 at pickup. Order SB-0001.",
+      "sound": "tdc_push_deal.wav",
+      "channelId": "tdc2_tdc_push_deal",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/money.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "nearby_deal",
+       "mood": "money",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/money.png",
+       "channelId": "tdc2_tdc_push_deal",
+       "soundKey": "tdc_push_deal",
+       "surplusOrderId": "640000000000000000000080",
+       "ref": "SB-0001",
+       "eventType": "ORDER_PLACED",
+       "screen": "SurpriseBoxes",
+       "params": {
+        "orderId": "640000000000000000000080"
+       },
+       "pushLogId": "oid1"
+      }
+     }
+    ]
+   ],
+   "writes": {
+    "notifications": [
+     {
+      "recipient": "640000000000000000000001",
+      "title": "🤩 Surprise Box ordered",
+      "description": "Bakery box from Sample Cafe: pick up Thu 17:00 to Thu 18:00. Pay PKR 400 at pickup. Order SB-0001.",
+      "type": "Offer",
+      "icon": "bell",
+      "mood": "excited",
+      "link": "",
+      "readBy": [],
+      "deletedBy": [],
+      "metadata": {
+       "surplusOrderId": "640000000000000000000080",
+       "ref": "SB-0001",
+       "eventType": "ORDER_PLACED",
+       "screen": "SurpriseBoxes",
+       "params": {
+        "orderId": "640000000000000000000080"
+       },
+       "skipPush": true,
+       "surplusOutboxId": "oid2",
+       "pushType": "new_offer",
+       "route": "SurpriseBoxes",
+       "soundKey": "tdc_push_deal"
+      },
+      "_id": "oid3",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "recipient": "640000000000000000000006",
+      "title": "🤩 New Surprise Box order",
+      "description": "Order SB-0001: 1 x Bakery box, pickup from Thu 17:00.",
+      "type": "Offer",
+      "icon": "bell",
+      "mood": "excited",
+      "link": "",
+      "readBy": [],
+      "deletedBy": [],
+      "metadata": {
+       "surplusOrderId": "640000000000000000000080",
+       "ref": "SB-0001",
+       "eventType": "ORDER_PLACED",
+       "skipPush": true,
+       "surplusOutboxId": "oid4",
+       "pushType": "new_offer",
+       "route": "MyDiscountScreen",
+       "soundKey": "tdc_push_deal"
+      },
+      "_id": "oid5",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ],
+    "pushlogs": [
+     {
+      "user": "640000000000000000000001",
+      "type": "nearby_deal",
+      "priority": 0,
+      "title": "Surprise Box ordered",
+      "body": "Bakery box from Sample Cafe: pick up Thu 17:00 to Thu 18:00. Pay PKR 400 at pickup. Order SB-0001.",
+      "mood": "money",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t14-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "surplusOrderId": "640000000000000000000080",
+       "ref": "SB-0001",
+       "eventType": "ORDER_PLACED",
+       "screen": "SurpriseBoxes",
+       "params": {
+        "orderId": "640000000000000000000080"
+       }
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid1",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ],
+    "surplusnotificationoutboxes": [
+     {
+      "kind": "event",
+      "eventType": "ORDER_PLACED",
+      "order": "640000000000000000000080",
+      "recipient": "640000000000000000000001",
+      "channel": "push",
+      "key": "event:640000000000000000000080:ORDER_PLACED:640000000000000000000001:push",
+      "payload": {
+       "title": "Surprise Box ordered",
+       "body": "Bakery box from Sample Cafe: pick up Thu 17:00 to Thu 18:00. Pay PKR 400 at pickup. Order SB-0001.",
+       "data": {
+        "surplusOrderId": "640000000000000000000080",
+        "ref": "SB-0001",
+        "eventType": "ORDER_PLACED",
+        "screen": "SurpriseBoxes",
+        "params": {
+         "orderId": "640000000000000000000080"
+        }
+       }
+      },
+      "expiresAt": null,
+      "status": "sent",
+      "attempts": 1,
+      "lastError": "",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid6",
+      "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "kind": "event",
+      "eventType": "ORDER_PLACED",
+      "order": "640000000000000000000080",
+      "recipient": "640000000000000000000001",
+      "channel": "inapp",
+      "key": "event:640000000000000000000080:ORDER_PLACED:640000000000000000000001:inapp",
+      "payload": {
+       "title": "Surprise Box ordered",
+       "body": "Bakery box from Sample Cafe: pick up Thu 17:00 to Thu 18:00. Pay PKR 400 at pickup. Order SB-0001.",
+       "data": {
+        "surplusOrderId": "640000000000000000000080",
+        "ref": "SB-0001",
+        "eventType": "ORDER_PLACED",
+        "screen": "SurpriseBoxes",
+        "params": {
+         "orderId": "640000000000000000000080"
+        }
+       }
+      },
+      "expiresAt": null,
+      "status": "sent",
+      "attempts": 1,
+      "lastError": "",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid2",
+      "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "kind": "event",
+      "eventType": "ORDER_PLACED",
+      "order": "640000000000000000000080",
+      "recipient": "640000000000000000000006",
+      "channel": "inapp",
+      "key": "event:640000000000000000000080:ORDER_PLACED:640000000000000000000006:inapp",
+      "payload": {
+       "title": "New Surprise Box order",
+       "body": "Order SB-0001: 1 x Bakery box, pickup from Thu 17:00.",
+       "data": {
+        "surplusOrderId": "640000000000000000000080",
+        "ref": "SB-0001",
+        "eventType": "ORDER_PLACED"
+       }
+      },
+      "expiresAt": null,
+      "status": "sent",
+      "attempts": 1,
+      "lastError": "",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid4",
+      "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "career_outbox": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[a]",
+      "title": "😊 You're shortlisted",
+      "body": "Sample Co shortlisted you for Marketing intern.",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "job",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "applicationId": "640000000000000000000091",
+       "jobId": "640000000000000000000092",
+       "eventType": "SHORTLISTED",
+       "screen": "MyApplications",
+       "pushLogId": "oid1"
+      }
+     }
+    ]
+   ],
+   "writes": {
+    "careernotificationoutboxes": [
+     {
+      "kind": "event",
+      "event": "640000000000000000000090",
+      "interview": null,
+      "expiresAt": null,
+      "eventType": "SHORTLISTED",
+      "application": "640000000000000000000091",
+      "recipient": "640000000000000000000001",
+      "channel": "push",
+      "key": "640000000000000000000090:640000000000000000000001:push",
+      "payload": {
+       "title": "You're shortlisted",
+       "body": "Sample Co shortlisted you for Marketing intern.",
+       "data": {
+        "applicationId": "640000000000000000000091",
+        "jobId": "640000000000000000000092",
+        "eventType": "SHORTLISTED",
+        "screen": "MyApplications"
+       }
+      },
+      "status": "sent",
+      "attempts": 1,
+      "lastError": "",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid2",
+      "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "kind": "event",
+      "event": "640000000000000000000090",
+      "interview": null,
+      "expiresAt": null,
+      "eventType": "SHORTLISTED",
+      "application": "640000000000000000000091",
+      "recipient": "640000000000000000000001",
+      "channel": "inapp",
+      "key": "640000000000000000000090:640000000000000000000001:inapp",
+      "payload": {
+       "title": "You're shortlisted",
+       "body": "Sample Co shortlisted you for Marketing intern.",
+       "data": {
+        "applicationId": "640000000000000000000091",
+        "jobId": "640000000000000000000092",
+        "eventType": "SHORTLISTED",
+        "screen": "MyApplications"
+       }
+      },
+      "status": "sent",
+      "attempts": 1,
+      "lastError": "",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid3",
+      "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ],
+    "notifications": [
+     {
+      "recipient": "640000000000000000000001",
+      "title": "😆 You're shortlisted",
+      "description": "Sample Co shortlisted you for Marketing intern.",
+      "type": "Application Status",
+      "icon": "bell",
+      "mood": "hype",
+      "link": "",
+      "readBy": [],
+      "deletedBy": [],
+      "metadata": {
+       "applicationId": "640000000000000000000091",
+       "jobId": "640000000000000000000092",
+       "eventType": "SHORTLISTED",
+       "screen": "MyApplications",
+       "skipPush": true,
+       "careerOutboxId": "oid3",
+       "pushType": "new_job",
+       "route": "MyApplications",
+       "soundKey": "tdc_push_internship"
+      },
+      "_id": "oid4",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ],
+    "pushlogs": [
+     {
+      "user": "640000000000000000000001",
+      "type": "job",
+      "priority": 0,
+      "title": "You're shortlisted",
+      "body": "Sample Co shortlisted you for Marketing intern.",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t15-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "applicationId": "640000000000000000000091",
+       "jobId": "640000000000000000000092",
+       "eventType": "SHORTLISTED",
+       "screen": "MyApplications"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid1",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "dead_token_cleanup": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[d]",
+      "title": "😊 Dead",
+      "body": "The app was removed",
+      "data": {
+       "type": "System",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "screen": null,
+       "route": null,
+       "pushLogId": "oid1"
+      },
+      "sound": "tdc_mood_sorted.wav",
+      "priority": "high",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true
+     }
+    ]
+   ],
+   "writes": {
+    "pushlogs": [
+     {
+      "user": "640000000000000000000004",
+      "type": "System",
+      "priority": 0,
+      "title": "😊 Dead",
+      "body": "The app was removed",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": null,
+      "receiptStatus": "pending",
+      "receiptError": "DeviceNotRegistered",
+      "tokens": [
+       "ExponentPushToken[d]"
+      ],
+      "status": "failed",
+      "data": {
+       "route": null
+      },
+      "tracked": true,
+      "sender": "send",
+      "_id": "oid1",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ],
+    "pushtokenremovals": [
+     {
+      "user": "640000000000000000000004",
+      "platform": "android",
+      "reason": "DeviceNotRegistered",
+      "source": "send",
+      "at": "2026-12-10T08:00:00.000Z",
+      "_id": "oid2",
+      "__v": 0
+     }
+    ],
+    "users": [
+     {
+      "_id": "640000000000000000000004",
+      "pushTokens": []
+     }
+    ]
+   }
+  },
+  "receipts_job": {
+   "expo": [],
+   "writes": {
+    "pushlogs": [
+     {
+      "user": "640000000000000000000001",
+      "type": "new_offer",
+      "priority": 0,
+      "title": "🤩 New reward",
+      "body": "A voucher is waiting in My rewards.",
+      "mood": "excited",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t1-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Rewards"
+      },
+      "tracked": true,
+      "sender": "send",
+      "_id": "oid1",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     },
+     {
+      "user": "640000000000000000000002",
+      "type": "System",
+      "priority": 0,
+      "title": "😊 Hello",
+      "body": "A personal push",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t2-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[b]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home"
+      },
+      "tracked": true,
+      "sender": "send",
+      "_id": "oid2",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     },
+     {
+      "user": "640000000000000000000003",
+      "type": "daily_drop",
+      "priority": 0,
+      "title": "Daily drop",
+      "body": "Today's drop is live",
+      "mood": "cheeky",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t3-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[c]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid3",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000003",
+      "type": "daily_drop",
+      "priority": 0,
+      "title": "Daily drop",
+      "body": "Again",
+      "mood": "cheeky",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t4-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[c]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid4",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000004",
+      "type": "transactional",
+      "priority": 0,
+      "title": "Admin test",
+      "body": "At night",
+      "mood": "sorted",
+      "dayKey": "2026-12-11",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t5-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[d]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid5",
+      "sentAt": "2026-12-10T20:30:00.000Z",
+      "createdAt": "2026-12-10T20:30:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000002",
+      "type": "app_update",
+      "priority": 0,
+      "title": "app update",
+      "body": "fresh version is out. tap to update.",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t6-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[b]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "single"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid6",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000001",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t7-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid7",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000002",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t8-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[b]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid8",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000003",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t9-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[c]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid9",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000004",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t10-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[d]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid10",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000008",
+      "type": "transactional",
+      "priority": 0,
+      "title": "To students",
+      "body": "hi",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t11-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[e]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Home",
+       "audience": "student"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid11",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000002",
+      "type": "social_post",
+      "priority": 0,
+      "title": "🤩 someone posted on campus",
+      "body": "A new post",
+      "mood": "excited",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t12-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[b]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "PostDetailScreen"
+      },
+      "tracked": true,
+      "sender": "send",
+      "_id": "oid12",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     },
+     {
+      "user": "640000000000000000000004",
+      "type": "social_post",
+      "priority": 0,
+      "title": "🤩 someone posted on campus",
+      "body": "A new post",
+      "mood": "excited",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t12-1",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[d]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "PostDetailScreen"
+      },
+      "tracked": true,
+      "sender": "send",
+      "_id": "oid13",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     },
+     {
+      "user": "640000000000000000000008",
+      "type": "social_post",
+      "priority": 0,
+      "title": "🤩 someone posted on campus",
+      "body": "A new post",
+      "mood": "excited",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t12-2",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[e]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "PostDetailScreen"
+      },
+      "tracked": true,
+      "sender": "send",
+      "_id": "oid14",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     },
+     {
+      "user": "640000000000000000000002",
+      "type": "message",
+      "priority": 0,
+      "title": "a Test 💬",
+      "body": "hey, are you coming?",
+      "mood": "cheeky",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t13-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[b]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "MessagesScreen"
+      },
+      "tracked": true,
+      "sender": "send",
+      "_id": "oid15",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     },
+     {
+      "user": "640000000000000000000001",
+      "type": "nearby_deal",
+      "priority": 0,
+      "title": "Surprise Box ordered",
+      "body": "Bakery box from Sample Cafe: pick up Thu 17:00 to Thu 18:00. Pay PKR 400 at pickup. Order SB-0001.",
+      "mood": "money",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t14-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "surplusOrderId": "640000000000000000000080",
+       "ref": "SB-0001",
+       "eventType": "ORDER_PLACED",
+       "screen": "SurpriseBoxes",
+       "params": {
+        "orderId": "640000000000000000000080"
+       }
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid16",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     },
+     {
+      "user": "640000000000000000000001",
+      "type": "job",
+      "priority": 0,
+      "title": "You're shortlisted",
+      "body": "Sample Co shortlisted you for Marketing intern.",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": null,
+      "ticketId": "t15-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "applicationId": "640000000000000000000091",
+       "jobId": "640000000000000000000092",
+       "eventType": "SHORTLISTED",
+       "screen": "MyApplications"
+      },
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid17",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "open_tracking": {
+   "expo": [],
+   "writes": {
+    "pushlogs": [
+     {
+      "user": "640000000000000000000001",
+      "type": "new_offer",
+      "priority": 0,
+      "title": "🤩 New reward",
+      "body": "A voucher is waiting in My rewards.",
+      "mood": "excited",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": "2026-12-10T08:00:00.000Z",
+      "openedAt": "2026-12-10T08:00:00.000Z",
+      "ticketId": "t1-0",
+      "receiptStatus": "ok",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[a]"
+      ],
+      "status": "sent",
+      "data": {
+       "route": "Rewards"
+      },
+      "tracked": true,
+      "sender": "send",
+      "_id": "oid1",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ]
+   }
+  },
+  "budget_broadcast_cap": {
+   "expo": [
+    [
+     {
+      "to": "ExponentPushToken[e]",
+      "title": "😊 Event 0",
+      "body": "Campus event",
+      "sound": "tdc_mood_sorted.wav",
+      "channelId": "tdc2_tdc_mood_sorted",
+      "priority": "high",
+      "ttl": 86400,
+      "richContent": {
+       "image": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png"
+      },
+      "mutableContent": true,
+      "data": {
+       "v": 1,
+       "type": "new_event",
+       "mood": "sorted",
+       "iconUrl": "https://the-deft-crew-production.up.railway.app/assets/dots/push/sorted.png",
+       "channelId": "tdc2_tdc_mood_sorted",
+       "soundKey": "tdc_mood_sorted",
+       "pushLogId": "oid1"
+      }
+     }
+    ]
+   ],
+   "writes": {
+    "engagementprofiles": [
+     {
+      "_id": "640000000000000000000105",
+      "user": "640000000000000000000008",
+      "notifPrefs": {},
+      "push": {
+       "lastPushDay": "2026-12-10",
+       "lastPushAt": "2026-12-10T08:00:00.000Z",
+       "weekKey": "2026-W50",
+       "sentThisWeek": 1
+      },
+      "updatedAt": "2026-12-10T08:00:00.000Z"
+     }
+    ],
+    "pushbudgets": [
+     {
+      "user": "640000000000000000000008",
+      "dayKey": "2026-12-10",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "relevant": 0,
+      "broadcast": 2,
+      "__v": 0,
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "_id": "oid2"
+     }
+    ],
+    "pushlogs": [
+     {
+      "user": "640000000000000000000008",
+      "type": "new_event",
+      "priority": 0,
+      "title": "Event 0",
+      "body": "Campus event",
+      "mood": "sorted",
+      "dayKey": "2026-12-10",
+      "weekKey": "2026-W50",
+      "deliveredAt": null,
+      "openedAt": null,
+      "ticketId": "t17-0",
+      "receiptStatus": "pending",
+      "receiptError": null,
+      "tokens": [
+       "ExponentPushToken[e]"
+      ],
+      "status": "sent",
+      "tracked": true,
+      "sender": "gateway",
+      "_id": "oid1",
+      "sentAt": "2026-12-10T08:00:00.000Z",
+      "createdAt": "2026-12-10T08:00:00.000Z",
+      "updatedAt": "2026-12-10T08:00:00.000Z",
+      "__v": 0
+     }
+    ]
+   }
+  },
+  "results": {
+   "send_to_user_result": {
+    "sent": true,
+    "count": 1
+   },
+   "gw1": {
+    "sent": true,
+    "logId": "oid1",
+    "tickets": [
+     "t3-0"
+    ],
+    "legacyDevices": 0
+   },
+   "gw2": {
+    "sent": true,
+    "logId": "oid2",
+    "tickets": [
+     "t4-0"
+    ],
+    "legacyDevices": 0
+   },
+   "gw3": {
+    "sent": false,
+    "reason": "no_specific_copy"
+   },
+   "gwq": {
+    "sent": false,
+    "reason": "quiet_hours",
+    "budgetClass": "broadcast"
+   },
+   "gwq_admin": {
+    "sent": true,
+    "logId": "oid3",
+    "tickets": [
+     "t5-0"
+    ],
+    "legacyDevices": 0
+   },
+   "admin_test_push_status": 200,
+   "admin_test_push_sent": 1,
+   "admin_test_push_students": {
+    "sent": 5,
+    "skipped": 0,
+    "failed": 0
+   },
+   "social_recipients": 4,
+   "social_result": {
+    "students": 4,
+    "devices": 3,
+    "delivered": 3,
+    "failed": 0,
+    "reached": [
+     "640000000000000000000002",
+     "640000000000000000000004",
+     "640000000000000000000008"
+    ]
+   },
+   "chat": {
+    "sent": [
+     "640000000000000000000002"
+    ],
+    "skipped": {}
+   },
+   "surplus_queued": 3,
+   "career_queued": 2,
+   "career_drained": [
+    {
+     "kind": "event",
+     "event": "640000000000000000000090",
+     "interview": null,
+     "expiresAt": null,
+     "eventType": "SHORTLISTED",
+     "application": "640000000000000000000091",
+     "recipient": "640000000000000000000001",
+     "channel": "push",
+     "key": "640000000000000000000090:640000000000000000000001:push",
+     "payload": {
+      "title": "You're shortlisted",
+      "body": "Sample Co shortlisted you for Marketing intern.",
+      "data": {
+       "applicationId": "640000000000000000000091",
+       "jobId": "640000000000000000000092",
+       "eventType": "SHORTLISTED",
+       "screen": "MyApplications"
+      }
+     },
+     "status": "sent",
+     "attempts": 1,
+     "lastError": "",
+     "sentAt": "2026-12-10T08:00:00.000Z",
+     "_id": "oid4",
+     "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+     "createdAt": "2026-12-10T08:00:00.000Z",
+     "__v": 0
+    },
+    {
+     "kind": "event",
+     "event": "640000000000000000000090",
+     "interview": null,
+     "expiresAt": null,
+     "eventType": "SHORTLISTED",
+     "application": "640000000000000000000091",
+     "recipient": "640000000000000000000001",
+     "channel": "inapp",
+     "key": "640000000000000000000090:640000000000000000000001:inapp",
+     "payload": {
+      "title": "You're shortlisted",
+      "body": "Sample Co shortlisted you for Marketing intern.",
+      "data": {
+       "applicationId": "640000000000000000000091",
+       "jobId": "640000000000000000000092",
+       "eventType": "SHORTLISTED",
+       "screen": "MyApplications"
+      }
+     },
+     "status": "sent",
+     "attempts": 1,
+     "lastError": "",
+     "sentAt": "2026-12-10T08:00:00.000Z",
+     "_id": "oid5",
+     "nextAttemptAt": "2026-12-10T08:00:00.000Z",
+     "createdAt": "2026-12-10T08:00:00.000Z",
+     "__v": 0
+    }
+   ],
+   "dead": {
+    "sent": false,
+    "count": 0
+   },
+   "receipts": {
+    "checked": 17,
+    "ok": 17,
+    "error": 0
+   },
+   "open_status": 200,
+   "budget": [
+    "sent",
+    "budget_broadcast",
+    "budget_broadcast",
+    "budget_broadcast"
+   ]
+  }
+ }
+}
