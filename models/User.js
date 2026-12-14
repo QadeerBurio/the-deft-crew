@@ -215,6 +215,9 @@ city: {
     // P5b (flag cityCheck): when the student confirmed or changed their city (POST /api/me/city). Unset = never
     // asked (an old account may still have the old "Karachi" default). Optional: old apps ignore it.
     cityConfirmedAt: { type: Date },
+    // push targeting (flag pushTargeting): the profile's "add your university / city" card. "not now" sets dismissedAt
+    // and counts; it asks once more 30 days after the first, then never (routes/meAudiencePrompt.routes.js)
+    audiencePrompt: { type: new mongoose.Schema({ dismissedAt: Date, dismissals: Number }, { _id: false }), default: undefined, select: false },
     // --- STUDENT SPECIFICS ---
     rollNo: { type: String },
     phone: { type: String },

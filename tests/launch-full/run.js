@@ -18,7 +18,8 @@ const RESUME_FIX = ["resumeV2", "resumeCoach", "resumeSpeak", "resumeTemplatesV2
 const KEEP_OFF = ["launchLinks", "resumePublicPage", "confessionShare", "confessionsVoting", "accountStatusEnforce", "socketTokenRequired", "adminRbacEnforce", "adminSessionsV1", "referralVerifyGate",
   "admissionsV1", // feat/admissions: off until the owner turns it on (not part of the launch switch)
   "eventPaidV1", // Event Creator 3b: paid organizer events (the student's flag shows the dispute button), off until the owner turns it on
-  "resumeCoachV3"]; // resume coach v3: off until the server and app branches are both merged
+  "resumeCoachV3", // resume coach v3: off until the server and app branches are both merged
+  "pushTargeting"]; // push targeting: off until the owner turns it on (not part of the launch switch)
 
 (async () => {
   F.setBuiltInDefaults(true); // production: role defaults with no row are on (opt-in switches excepted)

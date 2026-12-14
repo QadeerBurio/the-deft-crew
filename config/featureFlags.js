@@ -185,6 +185,10 @@ const FLAGS = {
   resumeFeedback: { default: false, client: true, grant: { roles: ["student"], label: "Resume feedback" } },
   // P3d: the finish moment (celebration, download / share link / matching jobs, the resume-ready card)
   resumeFinish: { default: false, client: true, grant: { roles: ["student"], label: "Resume finish moment" } },
+  // push targeting (services/push/): admins see the audience tools (count, saved audiences; later campaigns), students
+  // the "add your university / city" card in the profile. Off (the default) = every push path exactly as before
+  // (tests/push-flag-off). Not in launchV2.
+  pushTargeting: { default: false, client: true, grant: { roles: ["admin", "student"], label: "Push targeting" } },
   // P3d: the "verified by tdc" line (verified student, ambassador / founder credentials): off on each resume until added
   resumeVerified: { default: false, client: true, grant: { roles: ["student"], label: "Resume verified-by-tdc line" } },
   // P3d: the public resume page (gettdc.pk/r/<link>): off on each resume until the student turns it on; the page also

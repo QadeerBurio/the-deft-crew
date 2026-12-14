@@ -217,6 +217,7 @@ app.use("/api/webhooks", require("./routes/webhook.routes"));
 // Now register all other routes
 app.use("/api/auth", require("./routes/auth.routes"));
 app.use("/api/me", require("./routes/meCity.routes")); // P5b: "is your city right?" (flag cityCheck; 404 otherwise)
+app.use("/api/me", require("./routes/meAudiencePrompt.routes")); // push targeting: "add your university / city" (flag pushTargeting; 404 otherwise)
 app.use("/api/universities", require("./routes/university.routes"));
 app.use("/api/admissions", require("./routes/admissions.routes")); // feat/admissions: the app's admissions tracker (flag admissionsV1; 404 otherwise)
 app.use("/api/organizer", require("./routes/organizer.routes")); // Event Creator Portal, Phase 1 (flag eventCreatorV1; 404 otherwise)
@@ -276,6 +277,7 @@ app.use('/api/chat/upload', require('./routes/chatUpload.routes'));
 app.use('/api/engagement', require('./routes/engagement.routes'));
 // 🆕 admin engagement
 app.use('/api/admin/engagement', require('./routes/adminEngagement.routes'));
+app.use('/api/admin/push', require('./routes/adminPush.routes')); // push targeting: audiences (flag pushTargeting; 404 otherwise)
 app.use('/api/rewards', require('./routes/rewards.routes'));
 app.use('/api/loyalty', require('./routes/loyalty.routes')); // brand loyalty (FLAG_LOYALTY_V2)
 app.use('/api/career/ratings', require('./routes/careerRatings.routes')); // mutual ratings, before /api/career (FLAG_CAREER_RATINGS)
