@@ -44,12 +44,14 @@ const summarize = (value) => (value == null ? null : scrub(value, 0));
 const pick = (obj, keys) => (obj ? summarize(Object.fromEntries(keys.filter((k) => obj[k] !== undefined).map((k) => [k, obj[k]]))) : null);
 
 function clean(entry) {
-  const admin = entry.adminId || entry.admin;
-  if (!isId(admin)) throw new Error("admin action log: an admin id is required");
+  const script = entry.actor === "script"; // a reviewed script's write: no admin id, logged as "script"
+  const admin = script ? null : entry.adminId || entry.admin;
+  if (!script && !isId(admin)) throw new Error("admin action log: an admin id is required");
   if (!entry.action) throw new Error("admin action log: an action is required");
   if (!entry.targetType || entry.targetId == null || entry.targetId === "") throw new Error("admin action log: a target is required");
   return {
     admin,
+    ...(script ? { actor: "script" } : {}),
     action: String(entry.action).slice(0, 80),
     targetType: String(entry.targetType).slice(0, 60),
     targetId: String(entry.targetId).slice(0, 64),

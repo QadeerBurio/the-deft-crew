@@ -24,7 +24,6 @@ const auth = require("../middleware/auth.middleware");
 const User = require("../models/User");
 const University = require("../models/University");
 const unis = require("../services/universities");
-const log = require("../services/adminActionLog");
 
 const router = express.Router();
 const isId = (v) => mongoose.Types.ObjectId.isValid(String(v || ""));
@@ -50,47 +49,16 @@ const handle = (fn) => (req, res) => fn(req, res).catch((err) => {
   fail(req, res, 500, "SERVER_ERROR", "Something went wrong");
 });
 
-const clean = (s, max = 150) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
-const cleanAliases = (a) => (Array.isArray(a) ? a : String(a || "").split(",")).map((x) => clean(x, 150)).filter(Boolean).slice(0, 60);
-const FIELDS = ["name", "shortName", "city", "aliases", "status", "rejectReason", "mergedInto", "country", "officialDomains"];
-// "https://www.Unibo.it/admissions" → "unibo.it"; "www." dropped; anything that isn't a domain → refused
-const cleanDomain = (d) => String(d || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "").replace(/\.$/, "");
-function cleanDomains(list) {
-  const out = [];
-  for (const raw of (Array.isArray(list) ? list : String(list || "").split(/[\s,;]+/)).filter((x) => String(x).trim())) {
-    const d = cleanDomain(raw);
-    if (!/^([a-z0-9-]+\.)+[a-z]{2,}$/.test(d)) throw Object.assign(new Error(`"${String(raw).slice(0, 60)}" isn't a web domain (e.g. unibo.it)`), { status: 400, code: "DOMAIN_INVALID" });
-    if (!out.includes(d)) out.push(d);
-  }
-  return out.slice(0, 20);
-}
-const snap = (u) => (u ? log.pick(u.toObject ? u.toObject() : u, FIELDS) : null);
+const admin = require("../services/universityAdmin"); // the same writes the university-map script uses
+const { snap, applyFields, load } = admin;
+const who = (req) => ({ admin: req.userId, requestId: req.id });
 const row = (u, counts) => ({
   id: String(u._id), name: u.name, shortName: u.shortName || "", city: u.city || "", province: u.province || "", aliases: u.aliases || [],
   country: u.country || "PK", officialDomains: u.officialDomains || [],
   status: u.status || "unmatched", source: u.source || "signup", students: counts.get(String(u._id)) || 0,
   rejectReason: u.rejectReason || "", mergedInto: u.mergedInto ? String(u.mergedInto) : null, requestedAt: u.createdAt || null,
 });
-const audit = (req, action, u, before, after, reason = "") => log.record({ admin: req.userId, action, targetType: "University", targetId: String(u._id), before, after, reason, requestId: req.id });
-
-function applyFields(u, body) {
-  if (body.name !== undefined) { const n = clean(body.name); if (n.length < 3) throw Object.assign(new Error("Name is too short"), { status: 400, code: "NAME_REQUIRED" }); u.name = n; u.key = unis.keyOf(n); }
-  if (body.shortName !== undefined) u.shortName = clean(body.shortName, 30);
-  if (body.city !== undefined) u.city = clean(body.city, 80);
-  if (body.aliases !== undefined) u.aliases = cleanAliases(body.aliases);
-  if (body.country !== undefined) {
-    const c = clean(body.country, 60).toUpperCase();
-    if (c && !/^[A-Z]{2}$/.test(c)) throw Object.assign(new Error("Country must be a 2-letter code like IT (blank = Pakistan)"), { status: 400, code: "COUNTRY_INVALID" });
-    u.country = c === "PK" ? "" : c;
-  }
-  if (body.officialDomains !== undefined) u.officialDomains = cleanDomains(body.officialDomains);
-}
-const load = async (id) => {
-  if (!isId(id)) throw Object.assign(new Error("University not found"), { status: 404, code: "NOT_FOUND" });
-  const u = await University.findById(id);
-  if (!u) throw Object.assign(new Error("University not found"), { status: 404, code: "NOT_FOUND" });
-  return u;
-};
+const audit = (req, action, u, before, after, reason = "") => admin.audit(who(req), action, u, before, after, reason);
 
 router.get("/", handle(async (req, res) => {
   const q = unis.keyOf(req.query.search || "");
@@ -148,21 +116,13 @@ for (const [path, status, action] of [["hide", "hidden", "university.hide"], ["s
     if (status === "approved" && !u.city) return fail(req, res, 400, "CITY_REQUIRED", "Add the city first (edit)");
     u.status = status;
     await u.save();
-    await audit(req, action, u, before, snap(u), clean(req.body?.reason, 500));
+    await audit(req, action, u, before, snap(u), admin.clean(req.body?.reason, 500));
     unis.bust();
     ok(req, res, row(u, await unis.countsFor([u._id])));
   }));
 }
 
-async function mergeAndLog(req, fromId, toId, action, reason = "") {
-  const from = await load(fromId);
-  const to = await load(toId);
-  const before = { from: snap(from), to: snap(to) };
-  const r = await unis.merge(from._id, to._id);
-  await audit(req, action, from, before, { from: snap(await load(from._id)), to: snap(await load(to._id)), moved: r.moved }, reason);
-  return r;
-}
-router.post("/merge", handle(async (req, res) => ok(req, res, await mergeAndLog(req, req.body?.fromId, req.body?.toId, "university.merge"))));
+router.post("/merge", handle(async (req, res) => ok(req, res, await admin.mergeAndLog(who(req), req.body?.fromId, req.body?.toId, "university.merge"))));
 
 router.get("/unmatched", handle(async (req, res) => ok(req, res, await unis.unmatched())));
 router.get("/unmatched/summary", handle(async (req, res) => ok(req, res, await unis.unmatchedSummary())));
@@ -177,11 +137,7 @@ router.post("/unmatched/match-bulk", handle(async (req, res) => {
     try {
       if (seen.has(id)) throw Object.assign(new Error("Listed twice"), { status: 400, code: "DUPLICATE" });
       seen.add(id);
-      const u = await load(id);
-      if (u.status) throw Object.assign(new Error("This name is already on the list"), { status: 409, code: "NOT_UNMATCHED" });
-      const to = await load(it?.toId);
-      if (to.status !== "approved") throw Object.assign(new Error("Match to a university that is on the list"), { status: 400, code: "TARGET_NOT_LISTED" });
-      const r = await mergeAndLog(req, u._id, to._id, "university.match", `bulk match (${items.length} selected)`);
+      const r = await admin.matchUnmatched(who(req), id, it?.toId, { reason: `bulk match (${items.length} selected)` });
       out.matched += 1;
       out.students += r.moved.students || 0;
       out.results.push({ id, to: r.to, moved: r.moved });
@@ -192,26 +148,9 @@ router.post("/unmatched/match-bulk", handle(async (req, res) => {
   }
   ok(req, res, out);
 }));
-router.post("/unmatched/:id/match", handle(async (req, res) => {
-  const u = await load(req.params.id);
-  if (u.status) return fail(req, res, 409, "NOT_UNMATCHED", "This name is already on the list");
-  const to = await load(req.body?.toId);
-  if (to.status !== "approved") return fail(req, res, 400, "TARGET_NOT_LISTED", "Match to a university that is on the list");
-  ok(req, res, await mergeAndLog(req, u._id, to._id, "university.match"));
-}));
+router.post("/unmatched/:id/match", handle(async (req, res) => ok(req, res, await admin.matchUnmatched(who(req), req.params.id, req.body?.toId))));
 router.post("/unmatched/:id/add", handle(async (req, res) => {
-  const u = await load(req.params.id);
-  if (u.status) return fail(req, res, 409, "NOT_UNMATCHED", "This name is already on the list");
-  const before = snap(u);
-  applyFields(u, req.body || {});
-  if (!u.city) return fail(req, res, 400, "CITY_REQUIRED", "Add the city");
-  u.status = "approved";
-  u.source = u.source || "signup";
-  if (!u.key) u.key = unis.keyOf(u.name);
-  await u.save();
-  await User.updateMany({ university: u._id }, { $set: { universityName: u.name } });
-  await audit(req, "university.add_unmatched", u, before, snap(u));
-  unis.bust();
+  const u = await admin.addUnmatched(who(req), req.params.id, req.body || {});
   ok(req, res, row(u, await unis.countsFor([u._id])));
 }));
 
