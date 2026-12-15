@@ -66,6 +66,11 @@ const FLAGS = {
   // with the flag gets them only when their effective city is the author's (a listing has no city of its own); an
   // author with no city, or a student with none: as before. Confessions unchanged. Off: as before.
   placePushSocial: { default: false, client: false },
+  // push targeting phase 3: "new event near you", a NEW push (services/events/newEventPush.js), per student: when an
+  // event goes live (admin create, an organizer's first publish, moderated to approved, a CSV import) it is announced
+  // once, to students with the flag in its city (else its university's city; a campus-only event: that university's
+  // students only), at most one event push per student per day, budget "relevant". Off (the default): no push at all.
+  placePushEvents: { default: false, client: false },
   // AI Resume Studio (routes/careerResume.routes.js, services/resumeStudio/). Off = the old resume
   // routes behave exactly as before. The employer needs it too to see an attached snapshot, e.g.
   // FLAG_RESUME_STUDIO_V2="ids:<test student id>,<test employer id>". Per user only (/api/app/flags/me).

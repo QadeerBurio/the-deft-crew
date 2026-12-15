@@ -117,6 +117,8 @@ async function publish(draftId, admin) {
     });
     await audit({ workspaceId: workspace._id, actorId: admin, actorKind: "admin", action: "event.students_notified", draftId: draft._id, eventId, meta: { changed: moved, students: notice.students } });
   }
+  // placePushEvents (off: nothing): the first publish announces the event; a re-publish (an edit) never does
+  if (!republish) require("./newEventPush").onLiveLater(eventId);
   return { eventId: String(eventId), republished: republish, changed, notice };
 }
 
