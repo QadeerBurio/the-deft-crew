@@ -2,11 +2,16 @@
 //   clean(raw)                     → the filters, checked (a TypeError with a plain message for a bad value: 400)
 //   userQuery(filters, { now })    → one Mongo filter on User (built with find / distinct / count only, no aggregate)
 //   count(filters, { category, now }) → { total, reachable, reachableByProject: { d14cdf3a, noProject },
-//                                        notReachable: { noToken, otherProject, pushOff, categoryOff, overCap } }
+//                                        notReachable: { noToken, otherProject, pushOff, categoryOff, overCap },
+//                                        untyped? (only with universityTypes): { students, universities } }
 // Filters (every one optional; empty = every active student):
 //   cities[]           the effective city (services/place/city.js): the account's city, else its university's city;
 //                      whole name, any case, aliases ("isb" = "Islamabad"); a student with no place at all is not in it
 //   universityIds[]    the matched university (User.university), with the directory rows merged into it
+//   universityTypes[]  university / college / school (University.type, feat/university-type): students whose
+//                      university has that type, with the rows merged into it. A university whose type isn't set
+//                      is in no type: count() then says how many such students the filters leave out
+//                      (untyped: { students, universities }) so the portal can warn
 //   userTypes[]        student (default) / brand / traveler
 //   genders[]          Male / Female          years[]   User.academicLevel ("1st year" …)
 //   verified           true: status Verified; false: not yet
@@ -28,6 +33,7 @@ const { dayKey, weekKey } = require("../../utils/karachiTime");
 const D14 = "d14cdf3a-2494-4d4f-bee0-90f862bf3389";
 const DAY = 24 * 60 * 60 * 1000;
 const USER_TYPES = ["student", "brand", "traveler"];
+const UNIVERSITY_TYPES = ["university", "college", "school"];
 const GENDERS = ["Male", "Female"];
 const YEARS = ["Metric / O-levels", "Intermediate / A-levels", "1st year", "2nd year", "3rd year", "4th year", "5th year"];
 // a campaign category → the student's notification switch (EngagementProfile.notifPrefs; missing = on). Phase 4 adds
@@ -65,13 +71,14 @@ function bool(raw, name) {
 /** the filters, checked; unknown keys are refused (a typo must not widen the audience) */
 function clean(raw = {}) {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw bad("filters must be an object.");
-  const known = ["cities", "universityIds", "userTypes", "genders", "years", "verified", "crewLevels", "activeWithinDays", "inactiveForDays",
+  const known = ["cities", "universityIds", "universityTypes", "userTypes", "genders", "years", "verified", "crewLevels", "activeWithinDays", "inactiveForDays",
     "newWithinDays", "claimed", "hasEventTicket", "appliedToJob", "excludeGroupIds", "excludePushedToday"];
   const unknown = Object.keys(raw).filter((k) => !known.includes(k));
   if (unknown.length) throw bad(`unknown filter: ${unknown[0].slice(0, 40)}`);
   const f = {
     cities: list(raw.cities, "cities", { check: (v) => typeof v === "string" && CITY_RE.test(v) }),
     universityIds: list(raw.universityIds, "universityIds", { max: 200, check: isId }),
+    universityTypes: list(raw.universityTypes, "universityTypes", { max: 3, check: (v) => UNIVERSITY_TYPES.includes(v) }),
     userTypes: list(raw.userTypes, "userTypes", { max: 3, check: (v) => USER_TYPES.includes(v) }),
     genders: list(raw.genders, "genders", { max: 2, check: (v) => GENDERS.includes(v) }),
     years: list(raw.years, "years", { max: YEARS.length, check: (v) => YEARS.includes(v) }),
@@ -117,6 +124,12 @@ async function userQuery(filters = {}, { now = new Date() } = {}) {
     const University = model("University", "University");
     const merged = await University.distinct("_id", { mergedInto: { $in: ids(f.universityIds) } });
     and.push({ university: { $in: ids([...f.universityIds, ...merged]) } });
+  }
+  if (f.universityTypes) {
+    const University = model("University", "University");
+    const typed = await University.distinct("_id", { type: { $in: f.universityTypes }, mergedInto: null });
+    const merged = typed.length ? await University.distinct("_id", { mergedInto: { $in: ids(typed) } }) : [];
+    and.push({ university: { $in: ids([...typed, ...merged]) } });
   }
   if (f.genders) and.push({ gender: { $in: f.genders } });
   if (f.years) and.push({ academicLevel: { $in: f.years } });
@@ -223,7 +236,23 @@ async function count(filters = {}, { category = null, campaign = false, now = ne
     }
     if (page.length < batch) break;
   }
+  if (filters.universityTypes) out.untyped = await untyped(filters, { now });
   return out;
 }
 
-module.exports = { clean, userQuery, count, projectOf, groupFilter, CATEGORIES, CAMPAIGN_CATEGORIES, YEARS, USER_TYPES, D14, _test: { overCap, pushOff, categoryOff } };
+// with a type filter: the students the other filters would reach but whose university's type isn't set yet
+// (they're in no type, so the type filter leaves them out); counts only
+async function untyped(filters, { now }) {
+  const University = model("University", "University");
+  const unis = await University.find({ status: { $in: ["approved", "pending", "hidden"] } }).select("_id type mergedInto").lean();
+  const blank = unis.filter((u) => !u.mergedInto && !u.type).map((u) => u._id);
+  if (!blank.length) return { students: 0, universities: 0 };
+  const merged = await University.distinct("_id", { mergedInto: { $in: ids(blank) } });
+  const { universityTypes, ...rest } = filters;
+  const q = await userQuery(rest, { now });
+  const students = await model("User", "User").countDocuments({ $and: [q, { university: { $in: ids([...blank, ...merged]) } }] });
+  const withStudents = students ? (await model("User", "User").distinct("university", { $and: [q, { university: { $in: ids(blank) } }] })).length : 0;
+  return { students, universities: withStudents };
+}
+
+module.exports = { clean, userQuery, count, projectOf, groupFilter, CATEGORIES, CAMPAIGN_CATEGORIES, YEARS, USER_TYPES, UNIVERSITY_TYPES, D14, _test: { overCap, pushOff, categoryOff } };

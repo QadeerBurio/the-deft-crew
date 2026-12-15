@@ -1,6 +1,7 @@
 // routes/adminPush.routes.js — push targeting (flag pushTargeting, on for the admin account; off: 404 as if absent).
 // Mounted at /api/admin/push. Every route needs an admin and the push.send permission (Phase A map below).
 //   POST   /audience/count { filters, category? } → { total, reachable, reachableByProject, notReachable }
+//                                    (+ untyped: { students, universities } when filters.universityTypes is set)
 //                                                   (services/push/audience; at most 30 a minute per admin)
 //   GET    /audiences                 saved audiences, newest first
 //   POST   /audiences { name, filters }
