@@ -75,9 +75,10 @@ const day = (n) => new RealDate(NOW + n * 864e5 + 5 * 3600e3).toISOString().slic
 
   console.log("── options and count");
   r = await asBrand("GET", "/options");
-  check("options: cities from the university list (aliases folded: ICT → Islamabad), approved universities only, the active offer, may ask now",
+  check("options: cities from the university list (aliases folded: ICT → Islamabad), approved universities only, the active offer with its template preview, may ask now",
     r.status === 200 && JSON.stringify(r.json.cities) === JSON.stringify(["Islamabad", "Lahore"]) && r.json.universities.length === 2 && !r.json.universities.some((u) => u.name === "Hidden University")
-    && r.json.approved === true && r.json.offers.length === 1 && r.json.offers[0]._id === String(OFFER) && r.json.nextAt === null && r.json.floor === 50, JSON.stringify(r.json));
+    && r.json.approved === true && r.json.offers.length === 1 && r.json.offers[0]._id === String(OFFER)
+    && r.json.offers[0].template.title === "Sample Cafe: 20% off" && r.json.offers[0].template.body === "Two for one coffee. Open tdc to claim it." && r.json.nextAt === null && r.json.floor === 50, JSON.stringify(r.json));
   r = await asBrand("POST", "/count", { cities: ["Lahore"] });
   check("count Lahore: 60 (the effective city: a Lahore university with no own city, the alias 'lhr'; not the student with no place)", r.status === 200 && r.json.reachable === 60 && r.json.under === null, JSON.stringify(r.json));
   r = await asBrand("POST", "/count", { universityIds: [String(UNI_B)] });

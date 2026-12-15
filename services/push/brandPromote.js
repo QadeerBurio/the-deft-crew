@@ -6,7 +6,7 @@
 // counts only (sent, opened, claims of that offer within 72 h of each student's push), with the same floor.
 // Nothing a brand gets ever names or identifies a student.
 //   options()                            cities (from the university list) and approved universities (id, name)
-//   eligibility(brandId, now)            { approved, offers: [{ _id, title, discount }], nextAt }
+//   eligibility(brandId, now)            { approved, offers: [{ _id, title, discount, template: { title, body } }], nextAt }
 //   count({ cities, universityIds })     { reachable: n | null, under: 50 | null }
 //   create(brandId, input, now)          → the request (brand view)
 //   listForBrand(brandId)                → [brand view, with results once sent]
@@ -35,10 +35,12 @@ async function activeOffers(brandId) {
 }
 
 async function eligibility(brandId, now = new Date()) {
-  const brand = await model("User").findOne({ _id: brandId, role: "brand" }).select("brandApprovalStatus").lean();
+  const brand = await model("User").findOne({ _id: brandId, role: "brand" }).select("brandApprovalStatus brandName name").lean();
   const claim = await model("BrandPromoteClaim").findOne({ brand: brandId }).lean();
   const nextAt = claim?.lastAt && +new Date(claim.lastAt) + WINDOW_MS > +now ? new Date(+new Date(claim.lastAt) + WINDOW_MS) : null;
-  return { approved: brand?.brandApprovalStatus === "approved", offers: await activeOffers(brandId), nextAt };
+  // each offer with the exact text the push would carry (the fixed template), for the brand's preview
+  const offers = (await activeOffers(brandId)).map((o) => ({ ...o, template: template(brand?.brandName || brand?.name, { title: o.title, discountPercentage: o.discount }) }));
+  return { approved: brand?.brandApprovalStatus === "approved", offers, nextAt };
 }
 
 function audienceOf(input = {}) {
