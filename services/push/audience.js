@@ -35,11 +35,10 @@ const CATEGORY_PREF = { deals: "deals", jobs: "jobsScholarships", social: "socia
 // phase 2: a campaign's category is the student's own "what tdc sends you" switch of the same name
 const CAMPAIGN_CATEGORIES = ["dealsNearMe", "myCampus", "events", "rewards", "tdcNews"];
 const CATEGORIES = Object.keys(CATEGORY_PREF);
-const CITY_RE = /^[A-Za-z][A-Za-z .'-]{1,59}$/;
+const { CITY_RE, exactCityRegex, strictCityRegex } = require("../place/city"); // one city rule for every place push
 
 const isId = (v) => mongoose.isObjectIdOrHexString(v) && /^[a-f0-9]{24}$/i.test(String(v));
 const oid = (v) => new mongoose.Types.ObjectId(String(v));
-const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const bad = (m) => Object.assign(new TypeError(m), { status: 400 });
 
 function list(raw, name, { max = 50, check }) {
@@ -102,7 +101,7 @@ function groupFilter(g) {
   const and = [];
   if ((a.universities || []).length) and.push({ university: { $in: ids(a.universities) } }, { status: "Verified" });
   if ((a.genders || []).length) and.push({ gender: { $in: a.genders } });
-  if ((a.cities || []).length) and.push({ city: { $in: a.cities.map((c) => new RegExp(`^${esc(c)}$`, "i")) } });
+  if ((a.cities || []).length) and.push({ city: { $in: a.cities.map(strictCityRegex) } });
   return and.length ? { $and: and } : {}; // a rule with nothing in it: everyone
 }
 
@@ -112,7 +111,7 @@ async function userQuery(filters = {}, { now = new Date() } = {}) {
     { role: { $in: f.userTypes || ["student"] } },
     { accountStatus: { $nin: ["suspended", "banned", "deactivated"] } },
   ];
-  if (f.cities) and.push({ city: { $in: f.cities.map((c) => new RegExp(`^\\s*${esc(c)}\\s*$`, "i")) } });
+  if (f.cities) and.push({ city: { $in: f.cities.map(exactCityRegex) } });
   if (f.universityIds) {
     const University = model("University", "University");
     const merged = await University.distinct("_id", { mergedInto: { $in: ids(f.universityIds) } });
