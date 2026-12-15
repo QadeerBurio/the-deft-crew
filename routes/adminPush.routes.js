@@ -140,6 +140,7 @@ const campView = (c) => ({
   audienceSnapshot: c.audienceSnapshot || null, reachableAtSubmit: c.reachableAtSubmit ?? null,
   deepLink: c.deepLink || { route: "Home", params: {} }, alsoInbox: !!c.alsoInbox,
   approval: c.approval || {}, scheduleAt: c.scheduleAt || null, scheduleAtKarachi: camp.karachi(c.scheduleAt),
+  source: c.source || "admin", brandRequest: c.brandRequest || null,
   createdBy: c.createdBy, updatedBy: c.updatedBy || null, createdAt: c.createdAt, updatedAt: c.updatedAt,
   startedAt: c.startedAt || null, finishedAt: c.finishedAt || null, pausedAt: c.pausedAt || null, cancelledAt: c.cancelledAt || null,
   waitUntil: c.waitUntil || null, counts: c.counts || {}, batches: c.cursor?.batches || 0,
@@ -373,6 +374,50 @@ router.get("/campaigns/:id/results.csv", flagOn, async (req, res) => {
   } catch (err) { fail(res, err); }
 });
 
+
+// ── Phase 3: brand promote requests (flag brandPromoteV1 for brands; these admin routes with pushTargeting) ──
+// They show in push campaigns as "brand request"; a super admin (push.approve) approves (a normal campaign, source
+// "brand_request"), edits (text, cities / universities, date) or declines with a reason.
+const promote = require("../services/push/brandPromote");
+const promoteFail = (res, err) => {
+  const s = err?.status;
+  if ([400, 404, 409].includes(s) || err instanceof TypeError) return res.status(s || 400).json({ error: err.message, message: err.message });
+  return fail(res, err);
+};
+const approver = async (req, res) => {
+  const user = await User.findById(String(req.userId)).select("role adminAccess").lean();
+  if (require("../services/adminAccess").has(user, "push.approve")) return true;
+  res.status(403).json({ error: "ADMIN_PERMISSION_REQUIRED", permission: "push.approve", message: "you don't have access to this. ask a super admin." });
+  return false;
+};
+router.get("/brand-requests", flagOn, async (req, res) => {
+  try { res.set("Cache-Control", "no-store").json({ items: await promote.listForAdmin() }); } catch (err) { promoteFail(res, err); }
+});
+router.put("/brand-requests/:id", flagOn, async (req, res) => {
+  try {
+    if (!(await approver(req, res))) return;
+    const r = await promote.edit(req.params.id, req.body || {}, req.userId);
+    await recordSafe("push.brand_request.edited", randomUUID(), { actor: req.userId, subject: { kind: "BrandPromoteRequest", id: r._id } });
+    res.json(r);
+  } catch (err) { promoteFail(res, err); }
+});
+router.post("/brand-requests/:id/approve", flagOn, async (req, res) => {
+  try {
+    if (!(await approver(req, res))) return;
+    const r = await promote.approve(req.params.id, req.userId);
+    await recordSafe("push.brand_request.approved", randomUUID(), { actor: req.userId, subject: { kind: "BrandPromoteRequest", id: r.request._id }, data: { campaignId: r.campaignId } });
+    res.json(r);
+  } catch (err) { promoteFail(res, err); }
+});
+router.post("/brand-requests/:id/decline", flagOn, async (req, res) => {
+  try {
+    if (!(await approver(req, res))) return;
+    const r = await promote.decline(req.params.id, req.body?.reason, req.userId);
+    await recordSafe("push.brand_request.declined", randomUUID(), { actor: req.userId, subject: { kind: "BrandPromoteRequest", id: r._id } });
+    res.json(r);
+  } catch (err) { promoteFail(res, err); }
+});
+
 // Phase A: the permission each admin route needs (middleware/adminAccess.js; shadow mode until adminRbacEnforce)
 require("../middleware/adminAccess").applyPermissions(router, {
   "POST /audience/count": "push.send",
@@ -398,6 +443,10 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "POST /campaigns/:id/cancel": "push.send",
   "GET /campaigns/:id/results": "push.send",
   "GET /campaigns/:id/results.csv": "push.send",
+  "GET /brand-requests": "push.send",
+  "PUT /brand-requests/:id": "push.approve",
+  "POST /brand-requests/:id/approve": "push.approve",
+  "POST /brand-requests/:id/decline": "push.approve",
 }, "adminPush.routes.js");
 
 module.exports = router;
