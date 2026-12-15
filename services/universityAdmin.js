@@ -7,6 +7,12 @@
 // who: { admin: <admin user id>, requestId } from a route, or { actor: "script" } from a script (logged as "script").
 // Errors carry { status, code } (the routes turn them into replies).
 const University = require("../models/University");
+// every model this path uses (services/universities looks User up by name; merge moves Offer / Confession; the log
+// writes AdminActionLog): registered here, because a script runs without the server's startup that loads them all
+require("../models/User");
+require("../models/Offer");
+require("../models/Confession");
+require("../models/AdminActionLog");
 const unis = require("./universities");
 const log = require("./adminActionLog");
 
