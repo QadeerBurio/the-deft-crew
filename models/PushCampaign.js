@@ -38,6 +38,9 @@ const schema = new mongoose.Schema(
     scheduleAt: { type: Date, default: null },
 
     createdBy: { type: id, ref: "User", required: true },
+    // phase 3: "admin" (made in the push tools) or "brand_request" (an approved brand promote request, below)
+    source: { type: String, enum: ["admin", "brand_request"], default: "admin" },
+    brandRequest: { type: id, ref: "BrandPromoteRequest", default: null },
     updatedBy: { type: id, ref: "User", default: null },
     startedAt: { type: Date, default: null },
     finishedAt: { type: Date, default: null },
