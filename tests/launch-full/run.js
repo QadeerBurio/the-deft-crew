@@ -30,7 +30,7 @@ const KEEP_OFF = ["launchLinks", "resumePublicPage", "confessionShare", "confess
   const launchOff = F.LAUNCH_V2.filter((f) => fl[f] !== true);
   check(`a student with no settings: launchV2 and all ${F.LAUNCH_V2.length} launch flags ON`, fl.launchV2 === true && F.LAUNCH_V2.length === 38 && launchOff.length === 0, launchOff.join(","));
   check("…the resume full fix is part of it (all 9 resume flags ON)", RESUME_FIX.every((f) => F.LAUNCH_V2.includes(f) && fl[f] === true), RESUME_FIX.filter((f) => fl[f] !== true).join(","));
-  const studentDefaults = F.ROLE_DEFAULTS.student.filter((f) => !["launchLinks"].includes(f) && F.FLAGS[f]?.client);
+  const studentDefaults = F.ROLE_DEFAULTS.student.filter((f) => !["launchLinks"].includes(f) && !F.isPushDefault(f, "student") && F.FLAGS[f]?.client); // push defaults: off at deploy (opt-in)
   const sdOff = studentDefaults.filter((f) => fl[f] !== true);
   check(`…every other student default ON too (${studentDefaults.filter((f) => f !== "launchV2").join(", ")})`, sdOff.length === 0, sdOff.join(","));
   const clientFlags = Object.keys(F.FLAGS).filter((f) => F.FLAGS[f].client && F.FLAGS[f].grant?.roles?.includes("student"));
