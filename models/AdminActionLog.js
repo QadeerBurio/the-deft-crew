@@ -7,7 +7,9 @@ const mongoose = require("mongoose");
 
 const adminActionLogSchema = new mongoose.Schema(
   {
-    admin: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    admin: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: function () { return !this.actor; } },
+    // a write made by a reviewed script, not by an admin in the portal (e.g. scripts/university-map-apply.js)
+    actor: { type: String, enum: ["script"], default: undefined },
     action: { type: String, required: true, trim: true, maxlength: 80 }, // e.g. "loyalty.program.update"
     targetType: { type: String, required: true, trim: true, maxlength: 60 }, // e.g. "LoyaltyProgram"
     targetId: { type: String, required: true, trim: true, maxlength: 64 },

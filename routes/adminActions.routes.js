@@ -29,9 +29,9 @@ async function requireAdmin(req, res, next) {
   }
 }
 
-const adminNames = async (ids) => new Map((await User.find({ _id: { $in: [...new Set(ids.map(String))] }, role: "admin" }).select("name").lean()).map((u) => [String(u._id), u.name || "admin"]));
+const adminNames = async (ids) => new Map((await User.find({ _id: { $in: [...new Set(ids.filter(Boolean).map(String))] }, role: "admin" }).select("name").lean()).map((u) => [String(u._id), u.name || "admin"]));
 const view = (r, names) => ({
-  id: String(r._id), at: r.at, admin: { id: String(r.admin), name: names.get(String(r.admin)) || "admin" },
+  id: String(r._id), at: r.at, admin: r.actor === "script" ? { id: null, name: "script" } : { id: String(r.admin), name: names.get(String(r.admin)) || "admin" },
   action: r.action, targetType: r.targetType, targetId: r.targetId, before: r.before ?? null, after: r.after ?? null, reason: r.reason || "",
 });
 
@@ -55,7 +55,7 @@ router.get("/facets", auth, requireAdmin, async (req, res) => {
     const names = await adminNames(admins);
     ok(req, res, {
       actions: actions.sort(), targetTypes: targetTypes.sort(),
-      admins: admins.map((id) => ({ id: String(id), name: names.get(String(id)) || "admin" })).sort((a, b) => a.name.localeCompare(b.name)),
+      admins: admins.filter(Boolean).map((id) => ({ id: String(id), name: names.get(String(id)) || "admin" })).sort((a, b) => a.name.localeCompare(b.name)),
     });
   } catch (err) {
     console.error("[admin-actions]", err);
