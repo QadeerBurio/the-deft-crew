@@ -1,11 +1,13 @@
 // routes/adminUniversities.routes.js — /api/admin/universities: the admin's university list (admins only, checked
 // against the database). Every change is logged in AdminActionLog (action "university.*").
-//   GET    /?search=&city=&status=&country=   every entry (approved / hidden / unmatched) with student counts;
+//   GET    /?search=&city=&status=&country=&type=   every entry (approved / hidden / unmatched) with student counts;
 //                                    country=PK: Pakistan (blank country too), any other code: that country (feat/admissions)
+//                                    type=university|college|school, or none (not set yet) (feat/university-type)
 //   GET    /countries                the countries in the list, [{ code, count }] (PK includes blank)
 //   GET    /cities                   cities in the list (filter); also tells the portal the page is available
-//   POST   /                         { name, shortName?, city, aliases?, country?, officialDomains? }  add (approved)
-//   PATCH  /:id                      { name?, shortName?, city?, aliases?, country?, officialDomains? } edit
+//   POST   /                         { name, shortName?, city, aliases?, country?, officialDomains?, type? }  add (approved)
+//   PATCH  /:id                      { name?, shortName?, city?, aliases?, country?, officialDomains?, type? } edit
+//                                    type: university | college | school, blank = not set; anything else 400 TYPE_INVALID
 //                                    country: ISO code, blank / PK = Pakistan; a foreign university never shows at
 //                                    signup; officialDomains: its own web domains (admissions links must be on them)
 //   POST   /:id/hide | /:id/show
@@ -54,7 +56,7 @@ const { snap, applyFields, load } = admin;
 const who = (req) => ({ admin: req.userId, requestId: req.id });
 const row = (u, counts) => ({
   id: String(u._id), name: u.name, shortName: u.shortName || "", city: u.city || "", province: u.province || "", aliases: u.aliases || [],
-  country: u.country || "PK", officialDomains: u.officialDomains || [],
+  country: u.country || "PK", officialDomains: u.officialDomains || [], type: u.type || "",
   status: u.status || "unmatched", source: u.source || "signup", students: counts.get(String(u._id)) || 0,
   rejectReason: u.rejectReason || "", mergedInto: u.mergedInto ? String(u.mergedInto) : null, requestedAt: u.createdAt || null,
 });
@@ -72,6 +74,9 @@ router.get("/", handle(async (req, res) => {
     if (filter.$or) { filter.$and = [{ $or: filter.$or }, unis.LOCAL]; delete filter.$or; } else Object.assign(filter, unis.LOCAL);
   } else if (/^[A-Z]{2}$/.test(country)) filter.country = country;
   let list = await University.find(filter).lean();
+  const type = String(req.query.type || "").toLowerCase();
+  if (type === "none") list = list.filter((u) => !u.type);
+  else if (admin.TYPES.includes(type)) list = list.filter((u) => u.type === type);
   if (q) list = list.filter((u) => [u.name, u.shortName, ...(u.aliases || [])].some((x) => unis.keyOf(x).includes(q)) || unis.keyOf(u.city).startsWith(q));
   const counts = await unis.countsFor(list.map((u) => u._id));
   const order = { unmatched: 0, approved: 1, pending: 2, hidden: 3 };

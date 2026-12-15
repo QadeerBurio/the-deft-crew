@@ -19,7 +19,9 @@ const log = require("./adminActionLog");
 const err = (status, code, message) => Object.assign(new Error(message), { status, code });
 const clean = (s, max = 150) => String(s ?? "").replace(/\s+/g, " ").trim().slice(0, max);
 const cleanAliases = (a) => (Array.isArray(a) ? a : String(a || "").split(",")).map((x) => clean(x, 150)).filter(Boolean).slice(0, 60);
-const FIELDS = ["name", "shortName", "city", "aliases", "status", "rejectReason", "mergedInto", "country", "officialDomains"];
+const FIELDS = ["name", "shortName", "city", "aliases", "status", "rejectReason", "mergedInto", "country", "officialDomains", "type"];
+// feat/university-type: blank = not set
+const TYPES = ["university", "college", "school"];
 // "https://www.Unibo.it/admissions" → "unibo.it"; "www." dropped; anything that isn't a domain → refused
 const cleanDomain = (d) => String(d || "").trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "").replace(/^www\./, "").replace(/\.$/, "");
 function cleanDomains(list) {
@@ -50,6 +52,11 @@ function applyFields(u, body) {
     u.country = c === "PK" ? "" : c;
   }
   if (body.officialDomains !== undefined) u.officialDomains = cleanDomains(body.officialDomains);
+  if (body.type !== undefined && body.type !== null) {
+    const t = clean(body.type, 20).toLowerCase();
+    if (t && !TYPES.includes(t)) throw err(400, "TYPE_INVALID", "Type must be university, college or school (blank = not set)");
+    u.type = t;
+  }
 }
 async function load(id) {
   if (!isId(id)) throw err(404, "NOT_FOUND", "University not found");
@@ -94,4 +101,4 @@ async function addUnmatched(who, id, body = {}, { reason = "" } = {}) {
   return u;
 }
 
-module.exports = { FIELDS, snap, applyFields, load, audit, mergeAndLog, matchUnmatched, addUnmatched, clean };
+module.exports = { FIELDS, TYPES, snap, applyFields, load, audit, mergeAndLog, matchUnmatched, addUnmatched, clean };
