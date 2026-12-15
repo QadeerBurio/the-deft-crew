@@ -25,7 +25,8 @@
 //     2. the account's own row (FeatureAccess): enabled true = forced on, enabled false = forced OFF. An admin "off"
 //        beats the student default and the Railway rules
 //     3. the default for the account's role: ON for the features ROLE_DEFAULTS lists (student, brand, employee), unless
-//        a FeatureDefault row turns it off for that role; admins and travelers have none
+//        a FeatureDefault row turns it off for that role; travelers have none. The push flags (PUSH_DEFAULTS): a role
+//        switch only turns ON; off = not set, so the Railway rules decide (no row = on; admins: pushTargeting only)
 //     4. the Railway rules (ids, %, roles)
 //     5. otherwise off (the flag's built-in default)
 //   The role is checked against the account itself, not just the role a caller passes: every non-student account's
@@ -52,25 +53,25 @@ const FLAGS = {
   // students whose effective city (own → university → none: services/place/city.js) is the brand's own city or one of
   // its active branches' cities, and students with no city at all; an online-only brand or one with no city goes to
   // everyone. Off (the default): everyone, as before. Approval, 7 days per brand: always.
-  newOfferPushV2: { default: false, client: false },
+  newOfferPushV2: { default: false, client: false, grant: { roles: ["brand"], label: "New-offer push to my cities" } },
   // push targeting phase 3: the daily drop by place (the 19:00 push and the admin "publish now"), per student: a student
   // with the flag gets a drop only when their effective city is the place of its content (an offer: the brand's and its
   // branches' cities; an event: its city, else its university's; a job: its city, Remote = everyone; anything else:
   // everyone); a student with no city still gets it (services/place/places.js). Off (the default): exactly as before.
-  placePushDrops: { default: false, client: false },
+  placePushDrops: { default: false, client: false, grant: { roles: ["student"], label: "Daily drop by place" } },
   // push targeting phase 3: job alerts by place (services/career/jobAlerts.js), per student: an on-site / hybrid job
   // alerts a student with the flag only when their effective city is the job's city (citySlug, else the one city its
   // location names); Remote, or no known city: no place filter; a student with no city still gets it. Off: as before.
-  placePushJobs: { default: false, client: false },
+  placePushJobs: { default: false, client: false, grant: { roles: ["student"], label: "Job alerts by place" } },
   // push targeting phase 3: new posts and skillshare listings by place (services/socialPush.js), per student: a student
   // with the flag gets them only when their effective city is the author's (a listing has no city of its own); an
   // author with no city, or a student with none: as before. Confessions unchanged. Off: as before.
-  placePushSocial: { default: false, client: false },
+  placePushSocial: { default: false, client: false, grant: { roles: ["student"], label: "Posts and listings by place" } },
   // push targeting phase 3: "new event near you", a NEW push (services/events/newEventPush.js), per student: when an
   // event goes live (admin create, an organizer's first publish, moderated to approved; never a CSV import) it is announced
   // once, to students with the flag in its city (else its university's city; a campus-only event: that university's
   // students only), at most one event push per student per day, budget "relevant". Off (the default): no push at all.
-  placePushEvents: { default: false, client: false },
+  placePushEvents: { default: false, client: false, grant: { roles: ["student"], label: "New event near you" } },
   // AI Resume Studio (routes/careerResume.routes.js, services/resumeStudio/). Off = the old resume
   // routes behave exactly as before. The employer needs it too to see an attached snapshot, e.g.
   // FLAG_RESUME_STUDIO_V2="ids:<test student id>,<test employer id>". Per user only (/api/app/flags/me).
@@ -293,6 +294,17 @@ const LAUNCH_NEVER = Object.freeze(["confessionsVoting", "accountStatusEnforce",
 // opt-in role defaults: listed in ROLE_DEFAULTS (so admins get the "all students" switch) but no row = off.
 // r10: launchV2 left this list (owner: on by default for students); launchLinks stays opt-in until gettdc.pk is on Vercel.
 const OPT_IN_DEFAULTS = new Set(["launchLinks"]);
+// push defaults (owner, 15 Dec 2026): every push flag has a role switch on the portal Features page. The switch only
+// turns a role ON: switched off (a row with enabled: false, or no row) the role has no default and the Railway rules
+// decide exactly as before (FLAG_PUSH_TARGETING=roles:admin, ids lists, %). So with every switch off the behaviour is
+// identical to before these switches existed; the kill switch and an account's own row still come first.
+//   no row: ON for every role listed (owner, 15 Dec 2026: all push defaults on at deploy); a switch turned off = not set
+const PUSH_DEFAULTS = Object.freeze({
+  admin: ["pushTargeting"],
+  student: ["pushTargeting", "pushReachV1", "placePushDrops", "placePushJobs", "placePushSocial", "placePushEvents"],
+  brand: ["newOfferPushV2", "brandPromoteV1"],
+});
+const isPushDefault = (flag, role) => !!(PUSH_DEFAULTS[role] || []).includes(flag);
 
 const JOBS = {
   eventIngestion: "events/scheduler: hourly Karachi event import, plus one pass 10s after start",
@@ -411,11 +423,13 @@ const adminAccessCounts = () => Object.fromEntries(Object.keys(FLAGS).filter((k)
 const forcedOffCounts = () => Object.fromEntries(Object.keys(FLAGS).filter((k) => FLAGS[k].grant).map((k) => [k, [...(adminAccess.get(k)?.values() || [])].filter((v) => v === false).length]));
 
 // role defaults: every listed feature is ON for every account of the role, unless an admin turned that role's
-// default off (FeatureDefault row enabled: false). No row = on. Roles not listed (admin, traveler) get none.
+// default off (FeatureDefault row enabled: false). No row = on. Travelers get none; admins only the push one.
+// The push flags (PUSH_DEFAULTS above) work differently: on or "not set" (Railway decides), see there.
 const ROLE_DEFAULTS = {
-  student: ["resumeStudioV2", "careerRatings", "loyaltyV2", "careerTimeline", "careerMatching", "surplusBoxes", "launchV2", "launchLinks"],
-  brand: ["loyaltyV2", "surplusBoxes"],
+  student: ["resumeStudioV2", "careerRatings", "loyaltyV2", "careerTimeline", "careerMatching", "surplusBoxes", "launchV2", "launchLinks", "resumeCoachV3", ...PUSH_DEFAULTS.student],
+  brand: ["loyaltyV2", "surplusBoxes", ...PUSH_DEFAULTS.brand],
   employee: ["careerTimeline", "careerMatching", "careerRatings", "employerFirstHireFree"],
+  admin: [...PUSH_DEFAULTS.admin],
 };
 const DEFAULT_ROLES = Object.keys(ROLE_DEFAULTS);
 /** may this role have a default for this flag? (listed above, and a role the flag can be granted to) */
@@ -452,6 +466,11 @@ function setBuiltInDefaults(on) { builtInDefaults = !!on; }
 function roleDefaultOf(flag, role) {
   if (!defaultable(flag, role)) return null;
   const k = rdKey(role, flag);
+  if (isPushDefault(flag, role)) {
+    // push: on, or not set (Railway decides); a row turned off is "not set", never a forced off for the whole role
+    if (roleDefaults.has(k)) return roleDefaults.get(k) === true ? true : null;
+    return builtInDefaults ? true : null; // no row = on
+  }
   if (roleDefaults.has(k)) return roleDefaults.get(k);
   if (OPT_IN_DEFAULTS.has(flag)) return null; // opt-in switches (launchLinks): no row = not set (Railway decides: off)
   return builtInDefaults ? true : null; // no row = on
@@ -647,5 +666,5 @@ module.exports = {
   forcedOffCounts, describeForcedOff, STUDENT_DEFAULTABLE, setDefaults, applyDefault, studentDefaultOf, describeDefaults,
   ROLE_DEFAULTS, DEFAULT_ROLES, DEFAULTABLE_FLAGS, defaultable, roleDefaultOf, roleDefaultSet, setBuiltInDefaults,
   setNonStudentIds, setAccountRoles, markAccountRole, accountRoleOf, isNonStudentListLoaded: () => accountRolesLoaded,
-  LAUNCH_V2, LAUNCH_LINKS, LAUNCH_NEVER,
+  LAUNCH_V2, LAUNCH_LINKS, LAUNCH_NEVER, PUSH_DEFAULTS, isPushDefault,
 };

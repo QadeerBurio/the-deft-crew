@@ -26,7 +26,7 @@ const env = (name) => `FLAG_${name.replace(/([A-Z])/g, "_$1").toUpperCase()}`;
 
   console.log("-- r10: on by default for every student");
   check("launchV2 is a student role default (on), launchLinks is not (opt-in)", F.ROLE_DEFAULTS.student.includes("launchV2") && F.roleDefaultOf("launchV2", "student") === true && F.roleDefaultOf("launchLinks", "student") === null);
-  check("…the startup line shows it", /student \{[^}]*launchV2 on[^}]*launchLinks not set\}/.test(F.describeDefaults()), F.describeDefaults());
+  check("…the startup line shows it", /student \{[^}]*launchV2 on[^}]*launchLinks not set[,}]/.test(F.describeDefaults()), F.describeDefaults());
   let fl = await flagsOf(S);
   const notOn = F.LAUNCH_V2.filter((f) => fl[f] !== true);
   check("a student with no settings: GET /api/app/flags/me has launchV2 and all 38 launch flags on", fl.launchV2 === true && notOn.length === 0, notOn.join(","));

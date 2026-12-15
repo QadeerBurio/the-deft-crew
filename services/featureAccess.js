@@ -162,9 +162,10 @@ async function setAccess({ adminId, accountId, flag, enabled, state, reason, req
 
 // the default of a flag for every account of a role (student, brand, employee): on / off, with a reason; the row, the
 // admin log entry (same transaction), the in-memory copy. Only the role / flag pairs config/featureFlags.js
-// ROLE_DEFAULTS lists. No row means on, so turning a default on without a row changes nothing.
+// ROLE_DEFAULTS lists. No row means on, so turning a default on without a row changes nothing. The push flags
+// (flags.PUSH_DEFAULTS): on, or off = "not set" (the Railway rules decide, as before the switch existed).
 async function setDefault({ adminId, flag, role = "student", enabled, reason, requestId }) {
-  if (!flags.DEFAULT_ROLES.includes(role)) throw new FeatureAccessError(400, "BAD_ROLE", "Defaults can be set for students, brands and employers");
+  if (!flags.DEFAULT_ROLES.includes(role)) throw new FeatureAccessError(400, "BAD_ROLE", "Defaults can be set for students, brands, employers and admins (push targeting)");
   if (!flags.defaultable(flag, role)) throw new FeatureAccessError(400, "BAD_FLAG", "This feature has no default for that role");
   if (typeof enabled !== "boolean") throw new FeatureAccessError(400, "BAD_ENABLED", "enabled must be true or false");
   const why = reasonOf(reason);
@@ -297,7 +298,8 @@ async function flagsOverview() {
     // the default per role this flag has one for: { enabled, set (an admin row) or the built-in on, reason, setAt, setBy }
     const defaults = Object.fromEntries(flags.DEFAULT_ROLES.filter((r) => flags.defaultable(flag, r)).map((r) => {
       const rr = byKey.get(`${r}:${flag}`);
-      return [r, { enabled: flags.roleDefaultOf(flag, r), set: !!rr, reason: rr?.reason || null, setAt: rr?.setAt || null, setBy: who(rr) }];
+      // push: true when off means "not set: Railway decides" (never a forced off for the whole role)
+      return [r, { enabled: flags.roleDefaultOf(flag, r), set: !!rr, reason: rr?.reason || null, setAt: rr?.setAt || null, setBy: who(rr), push: flags.isPushDefault(flag, r) }];
     }));
     return {
       ...flagInfo(flag),
