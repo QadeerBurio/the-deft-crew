@@ -3,6 +3,9 @@
 //   GET    /?search=&city=&status=&country=&type=   every entry (approved / hidden / unmatched) with student counts;
 //                                    country=PK: Pakistan (blank country too), any other code: that country (feat/admissions)
 //                                    type=university|college|school, or none (not set yet) (feat/university-type)
+//                                    feat/universities-pages (all optional; without page: the whole list, as before):
+//                                    page (from 1) + limit (default 50, at most 100) → { rows, total, page, limit, pages }
+//                                    sort=students: most students first (then name); merged=0: leave out merged-away entries
 //   GET    /countries                the countries in the list, [{ code, count }] (PK includes blank)
 //   GET    /cities                   cities in the list (filter); also tells the portal the page is available
 //   POST   /                         { name, shortName?, city, aliases?, country?, officialDomains?, type? }  add (approved)
@@ -15,6 +18,8 @@
 //   POST   /merge                    { fromId, toId }  every student / offer / confession moves, the old name becomes an alias
 //   GET    /unmatched                old typed names students have that aren't on the list, with counts, a suggestion with a
 //                                    confidence (high / medium / low / none) and alternatives; high first. Read only.
+//                                    ?page=&limit= (feat/universities-pages) → { rows, total, page, limit, pages,
+//                                    groups: { high, review, none } } (the group sizes over every page)
 //   GET    /unmatched/summary        { unmatched, students, matchedToday }
 //   POST   /unmatched/:id/match      { toId }  = merge into that university
 //   POST   /unmatched/match-bulk     { items: [{ id, toId }] } (up to 200)  each one merged and logged on its own;
@@ -61,8 +66,19 @@ const row = (u, counts) => ({
   rejectReason: u.rejectReason || "", mergedInto: u.mergedInto ? String(u.mergedInto) : null, requestedAt: u.createdAt || null,
 });
 const audit = (req, action, u, before, after, reason = "") => admin.audit(who(req), action, u, before, after, reason);
+// ?page=&limit= → { page, limit } or null (no page: the whole list, as before). A bad value: 400.
+function paging(q) {
+  if (q.page === undefined || q.page === "") return null;
+  const page = Number(q.page);
+  const limit = q.limit === undefined || q.limit === "" ? 50 : Number(q.limit);
+  if (!Number.isInteger(page) || page < 1 || page > 100000) throw Object.assign(new Error("page must be a whole number from 1"), { status: 400, code: "PAGE_INVALID" });
+  if (!Number.isInteger(limit) || limit < 1) throw Object.assign(new Error("limit must be a whole number from 1 to 100"), { status: 400, code: "LIMIT_INVALID" });
+  return { page, limit: Math.min(limit, 100) };
+}
+const pageOf = (list, p, extra = {}) => ({ rows: list.slice((p.page - 1) * p.limit, p.page * p.limit), total: list.length, page: p.page, limit: p.limit, pages: Math.max(1, Math.ceil(list.length / p.limit)), ...extra });
 
 router.get("/", handle(async (req, res) => {
+  const p = paging(req.query);
   const q = unis.keyOf(req.query.search || "");
   const filter = {};
   const status = String(req.query.status || "");
@@ -77,10 +93,13 @@ router.get("/", handle(async (req, res) => {
   const type = String(req.query.type || "").toLowerCase();
   if (type === "none") list = list.filter((u) => !u.type);
   else if (admin.TYPES.includes(type)) list = list.filter((u) => u.type === type);
+  if (String(req.query.merged) === "0") list = list.filter((u) => !u.mergedInto);
   if (q) list = list.filter((u) => [u.name, u.shortName, ...(u.aliases || [])].some((x) => unis.keyOf(x).includes(q)) || unis.keyOf(u.city).startsWith(q));
   const counts = await unis.countsFor(list.map((u) => u._id));
   const order = { unmatched: 0, approved: 1, pending: 2, hidden: 3 };
-  ok(req, res, list.map((u) => row(u, counts)).sort((a, b) => order[a.status] - order[b.status] || b.students - a.students || a.name.localeCompare(b.name)));
+  const byStudents = req.query.sort === "students";
+  const rows = list.map((u) => row(u, counts)).sort((a, b) => (byStudents ? 0 : order[a.status] - order[b.status]) || b.students - a.students || a.name.localeCompare(b.name));
+  ok(req, res, p ? pageOf(rows, p) : rows);
 }));
 
 router.get("/countries", handle(async (req, res) => {
@@ -129,7 +148,16 @@ for (const [path, status, action] of [["hide", "hidden", "university.hide"], ["s
 
 router.post("/merge", handle(async (req, res) => ok(req, res, await admin.mergeAndLog(who(req), req.body?.fromId, req.body?.toId, "university.merge"))));
 
-router.get("/unmatched", handle(async (req, res) => ok(req, res, await unis.unmatched())));
+router.get("/unmatched", handle(async (req, res) => {
+  const p = paging(req.query);
+  const list = await unis.unmatched();
+  if (!p) return ok(req, res, list);
+  // the portal's three groups: high (with a suggestion), check these (medium / low with one), no match
+  const group = (r) => (r.suggestion && r.confidence === "high" ? "high" : r.suggestion && ["medium", "low"].includes(r.confidence) ? "review" : "none");
+  const groups = { high: 0, review: 0, none: 0 };
+  for (const r of list) groups[group(r)] += 1;
+  ok(req, res, pageOf(list, p, { groups }));
+}));
 router.get("/unmatched/summary", handle(async (req, res) => ok(req, res, await unis.unmatchedSummary())));
 router.post("/unmatched/match-bulk", handle(async (req, res) => {
   const items = Array.isArray(req.body?.items) ? req.body.items : [];
