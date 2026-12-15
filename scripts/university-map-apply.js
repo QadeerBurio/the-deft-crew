@@ -64,15 +64,20 @@ function plan(rows) {
 
 const keptSeparate = (...names) => { for (const n of names) for (const [label, re] of KEEP_SEPARATE) if (re.test(n || "")) return label; return null; };
 // the service's own refusals are plain words; anything else: its kind only (a database error can name the server)
-const writeError = (e) => (e?.status ? `refused: ${e.message}` : e?.code === 11000 ? "refused: that name is taken" : `failed (${e?.name || "Error"})`);
+// a model that isn't loaded: its name only (mongoose's message names the model, nothing else)
+const missingModel = (e) => (/model "([A-Za-z0-9_]{1,60})"/.exec(String(e?.message || "")) || [])[1] || "?";
+const writeError = (e) => (e?.status ? `refused: ${e.message}`
+  : e?.code === 11000 ? "refused: that name is taken"
+    : e?.name === "MissingSchemaError" ? `failed (MissingSchemaError: the model "${missingModel(e)}" isn't loaded)`
+      : `failed (${e?.name || "Error"})`);
 const students_ = (n) => `${n} student${n === 1 ? "" : "s"}`;
 const escapeRe = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // run({ csvText, apply, log }) → the report; the database must be connected (main() or a test's fake)
 async function run({ csvText, apply = false, log = console.log } = {}) {
+  const admin = require("../services/universityAdmin"); // first: it registers every model this path uses
   const University = require("../models/University");
   const unis = require("../services/universities");
-  const admin = require("../services/universityAdmin");
   const rows = plan(parseCsv(csvText));
   const report = { apply, rows: [], done: { add: 0, match: 0, students: 0 }, would: { add: 0, match: 0, students: 0 }, already: 0, skipped: [] };
   const planned = new Map(); // dry run: the names the ADD rows above would create
@@ -149,8 +154,7 @@ async function run({ csvText, apply = false, log = console.log } = {}) {
   return report;
 }
 
-async function main() {
-  const args = process.argv.slice(2);
+async function main(args = process.argv.slice(2)) {
   const apply = args.includes("--apply");
   const i = args.indexOf("--csv");
   const file = path.resolve(i >= 0 && args[i + 1] ? args[i + 1] : path.join(__dirname, "..", "reports", "university-map.csv"));
@@ -162,4 +166,4 @@ async function main() {
 }
 
 if (require.main === module) main().catch((e) => { console.error(`failed: ${writeError(e)}`); process.exit(1); });
-module.exports = { run, parseCsv, plan, KEEP_SEPARATE, REASON };
+module.exports = { main, run, parseCsv, plan, writeError, KEEP_SEPARATE, REASON };
