@@ -87,6 +87,9 @@ const at = (iso) => { NOW = RealDate.parse(iso); };
 process.env.JWT_SECRET = "test-only";
 process.env.SURPLUS_CODE_SECRET = "test-only-surplus-secret-0123456789abcdef";
 if (mode === "legacy") reqS("./config/featureFlags").applyDefault("launchV2", "student", false);
+// every push switch off (owner, 15 Dec 2026: on at deploy, each can be switched off on the Features page): off = the
+// Railway rules decide, exactly as before the switches existed, so the golden file stays as recorded
+{ const F = reqS("./config/featureFlags"); for (const [role, list] of Object.entries(F.PUSH_DEFAULTS)) for (const flag of list) F.applyDefault(flag, role, false); }
 
 const expo = { requests: [], dead: new Set() };
 class Expo {

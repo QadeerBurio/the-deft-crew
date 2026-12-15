@@ -26,7 +26,7 @@
 //        beats the student default and the Railway rules
 //     3. the default for the account's role: ON for the features ROLE_DEFAULTS lists (student, brand, employee), unless
 //        a FeatureDefault row turns it off for that role; travelers have none. The push flags (PUSH_DEFAULTS): a role
-//        switch only turns ON; off = not set, so the Railway rules decide (admins: pushTargeting only, on)
+//        switch only turns ON; off = not set, so the Railway rules decide (no row = on; admins: pushTargeting only)
 //     4. the Railway rules (ids, %, roles)
 //     5. otherwise off (the flag's built-in default)
 //   The role is checked against the account itself, not just the role a caller passes: every non-student account's
@@ -298,13 +298,12 @@ const OPT_IN_DEFAULTS = new Set(["launchLinks"]);
 // turns a role ON: switched off (a row with enabled: false, or no row) the role has no default and the Railway rules
 // decide exactly as before (FLAG_PUSH_TARGETING=roles:admin, ids lists, %). So with every switch off the behaviour is
 // identical to before these switches existed; the kill switch and an account's own row still come first.
-//   no row: off (opt-in), except pushTargeting for admins: on (the admin tools; Railway had roles:admin for them)
+//   no row: ON for every role listed (owner, 15 Dec 2026: all push defaults on at deploy); a switch turned off = not set
 const PUSH_DEFAULTS = Object.freeze({
   admin: ["pushTargeting"],
   student: ["pushTargeting", "pushReachV1", "placePushDrops", "placePushJobs", "placePushSocial", "placePushEvents"],
   brand: ["newOfferPushV2", "brandPromoteV1"],
 });
-const PUSH_DEFAULT_ON = new Set(["admin:pushTargeting"]); // role:flag with no row = on
 const isPushDefault = (flag, role) => !!(PUSH_DEFAULTS[role] || []).includes(flag);
 
 const JOBS = {
@@ -427,7 +426,7 @@ const forcedOffCounts = () => Object.fromEntries(Object.keys(FLAGS).filter((k) =
 // default off (FeatureDefault row enabled: false). No row = on. Travelers get none; admins only the push one.
 // The push flags (PUSH_DEFAULTS above) work differently: on or "not set" (Railway decides), see there.
 const ROLE_DEFAULTS = {
-  student: ["resumeStudioV2", "careerRatings", "loyaltyV2", "careerTimeline", "careerMatching", "surplusBoxes", "launchV2", "launchLinks", ...PUSH_DEFAULTS.student],
+  student: ["resumeStudioV2", "careerRatings", "loyaltyV2", "careerTimeline", "careerMatching", "surplusBoxes", "launchV2", "launchLinks", "resumeCoachV3", ...PUSH_DEFAULTS.student],
   brand: ["loyaltyV2", "surplusBoxes", ...PUSH_DEFAULTS.brand],
   employee: ["careerTimeline", "careerMatching", "careerRatings", "employerFirstHireFree"],
   admin: [...PUSH_DEFAULTS.admin],
@@ -470,7 +469,7 @@ function roleDefaultOf(flag, role) {
   if (isPushDefault(flag, role)) {
     // push: on, or not set (Railway decides); a row turned off is "not set", never a forced off for the whole role
     if (roleDefaults.has(k)) return roleDefaults.get(k) === true ? true : null;
-    return builtInDefaults && PUSH_DEFAULT_ON.has(k) ? true : null;
+    return builtInDefaults ? true : null; // no row = on
   }
   if (roleDefaults.has(k)) return roleDefaults.get(k);
   if (OPT_IN_DEFAULTS.has(flag)) return null; // opt-in switches (launchLinks): no row = not set (Railway decides: off)
