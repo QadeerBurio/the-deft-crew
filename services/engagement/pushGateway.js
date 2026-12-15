@@ -244,8 +244,14 @@ async function sendDailyDropPush(drop) {
     .limit(5000)
     .lean();
 
+  // placePushDrops (phase 3, default off): a student with the flag gets the drop only in its place
+  const places = require('../place/places');
+  const placed = await places.placeSkips('placePushDrops', () => places.dropPlace(drop), profiles.map((p) => p.user));
+  if (placed) console.log(places.placeLog('drop_publish_now', placed));
+
   let sent = 0;
   for (const p of profiles) {
+    if (placed && placed.skip.has(String(p.user))) continue;
     try {
       const result = await sendFromCopy(
         p.user,
@@ -445,26 +451,13 @@ async function broadcastToRole(role, { copyKey, title, body, mood = 'sorted', da
 //   only for an approved brand (brandApprovalStatus "approved"): an offer from any other brand sends nothing
 //   once per brand per 7 days (models/BrandOfferPush): a new offer inside 7 days of the brand's last one sends nothing;
 //   the approval push happens once per brand. A send that reached nobody (quiet hours, caps) gives the window back.
-//   newOfferPushV2 (per brand, default off) on: only students in the brand's cities (its own and its active branches',
-//   services/push/audience.js); an online-only brand or one with no city: everyone, as before
+//   newOfferPushV2 (per brand, default off) on: only students whose effective city (own → university → none,
+//   services/place/city.js) is one of the brand's cities (its own and its active branches', services/place/places.js,
+//   aliases included), and every student with no city at all; an online-only brand or one with no city: everyone
 //   unchanged: the copy, the pref (deals), params { brand: { _id }, offerId }, the gateway's budget, quiet hours, caps
 // Returns counts only.
 const NEW_OFFER_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
-
-/** the cities a brand's students are in: its own and its active branches' (none for an online-only brand) */
-async function brandCities(brand) {
-  if (brand.isOnline && !brand.isInStore) return [];
-  const Branch = require('../../models/Branch');
-  const raw = [brand.city, ...(await Branch.distinct('city', { brand: brand._id, isActive: { $ne: false } }))];
-  const audience = require('../push/audience');
-  const seen = new Map();
-  for (const c of raw) {
-    const name = String(c || '').trim().replace(/\s+/g, ' ');
-    if (!name || seen.has(name.toLowerCase())) continue;
-    try { audience.clean({ cities: [name] }); seen.set(name.toLowerCase(), name); } catch (e) { /* not a city name */ }
-  }
-  return [...seen.values()];
-}
+const { brandCities } = require('../place/places');
 
 async function broadcastNewOffer(offer, { trigger = 'offer', now = new Date() } = {}) {
   if (!offer || !offer._id) return { sent: 0, total: 0, reason: 'no_offer' };
@@ -494,8 +487,11 @@ async function broadcastNewOffer(offer, { trigger = 'offer', now = new Date() } 
   if (require('../../config/featureFlags').isEnabled('newOfferPushV2', { id: String(brand._id), role: 'brand' })) {
     const cities = await brandCities(brand);
     if (cities.length) {
-      const audience = require('../push/audience');
-      query = { $and: [await audience.userQuery(audience.clean({ cities }), { now }), { 'pushTokens.0': { $exists: true } }] };
+      const { effectiveCityFilter } = require('../place/city');
+      query = { $and: [
+        { role: 'student', 'pushTokens.0': { $exists: true }, accountStatus: { $nin: ['suspended', 'banned', 'deactivated'] } },
+        await effectiveCityFilter(cities),
+      ] };
       scope = 'city';
     }
   }

@@ -49,9 +49,15 @@ const FLAGS = {
   // writing DomainEvent records (services/domainEvents.js); off = recordOnce() writes nothing
   domainEvents: { default: true, client: false },
   // the new-offer push to the brand's cities only (services/engagement/pushGateway.broadcastNewOffer), per brand:
-  // students in the brand's own city and its active branches' cities; an online-only brand or one with no city goes to
+  // students whose effective city (own → university → none: services/place/city.js) is the brand's own city or one of
+  // its active branches' cities, and students with no city at all; an online-only brand or one with no city goes to
   // everyone. Off (the default): everyone, as before. Approval, 7 days per brand: always.
   newOfferPushV2: { default: false, client: false },
+  // push targeting phase 3: the daily drop by place (the 19:00 push and the admin "publish now"), per student: a student
+  // with the flag gets a drop only when their effective city is the place of its content (an offer: the brand's and its
+  // branches' cities; an event: its city, else its university's; a job: its city, Remote = everyone; anything else:
+  // everyone); a student with no city still gets it (services/place/places.js). Off (the default): exactly as before.
+  placePushDrops: { default: false, client: false },
   // AI Resume Studio (routes/careerResume.routes.js, services/resumeStudio/). Off = the old resume
   // routes behave exactly as before. The employer needs it too to see an attached snapshot, e.g.
   // FLAG_RESUME_STUDIO_V2="ids:<test student id>,<test employer id>". Per user only (/api/app/flags/me).

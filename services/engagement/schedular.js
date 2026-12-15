@@ -69,8 +69,14 @@ function start() {
         const { resolveTargetAsync } = require('./drops');
         const target = await resolveTargetAsync(drop.contentRef, drop.type).catch(() => null);
 
+        // placePushDrops (phase 3, default off): a student with the flag gets the drop only in its place
+        const places = require('../place/places');
+        const placed = await places.placeSkips('placePushDrops', () => places.dropPlace(drop), candidates.map((c) => c.user));
+        if (placed) console.log(places.placeLog('drop_publish', placed));
+
         let sent = 0;
         for (const c of candidates) {
+          if (placed && placed.skip.has(String(c.user))) continue;
           const r = await pushGateway
             .sendFromCopy(c.user, 'daily_drop', 'dailyDrop', { title: drop.title }, {
               route: target?.route || 'Home',
