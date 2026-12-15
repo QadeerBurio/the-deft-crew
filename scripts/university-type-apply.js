@@ -2,9 +2,9 @@
 // (feat/university-type). Never overwrites a type that is set; never touches "sector".
 // Which type, in this order (the first that applies wins):
 //   1. the owner's decisions (DECISIONS below), by exact name (case, accents, "&" and punctuation ignored)
-//   2. name rules: "University", or "Institute of … Technology / Sciences" → university; "School" → school
+//   2. on the HEC seed list (source "seed": HEC's recognised, degree-awarding list) → university
+//   3. name rules: "University", or "Institute of … Technology / Sciences" → university; "School" → school
 //      "College" with neither → left blank and listed for the owner
-//      (a "School" from the HEC list, source "seed", follows the rule but is listed too: those award degrees)
 //   anything else → left blank
 // Only entries on the list (approved, pending, or hidden but not merged away); typed names nobody has matched yet
 // (unmatched) and merged-away entries are left alone. The rows the university map added (reports/university-map.csv,
@@ -31,6 +31,8 @@ const DECISIONS = [
   ["Dow International Medical College", "university"],
   ["Jinnah Medical & Dental College", "university"],
   ["Ziauddin Medical College", "university"],
+  ["KASBIT", "university"],
+  ["SZABIST Islamabad Campus", "university"],
   ["Nixor College", "college"],
   ["Cedar College", "college"],
   ["Alpha College", "college"],
@@ -60,6 +62,9 @@ function byName(name) {
   return { type: "", why: "no rule" };
 }
 
+// on the HEC seed list (scripts/seed-universities.js, source "seed"): every one awards degrees
+const HEC = { type: "university", why: "on the HEC seed list" };
+
 const csvCell = (v) => (/[",\n\r]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
 const toCsv = (rows) => ["name,current,proposed,why", ...rows.map((r) => [r.name, r.current, r.proposed, r.why].map(csvCell).join(","))].join("\n") + "\n";
 
@@ -69,7 +74,7 @@ async function run({ apply = false, mapCsvText = null, log = console.log } = {})
   const University = require("../models/University");
   const all = await University.find({}).lean();
   const onList = all.filter((u) => u.status && !u.mergedInto);
-  const report = { apply, rows: [], set: { university: 0, college: 0, school: 0 }, kept: [], check: [], hecSchool: [], missing: [], ambiguous: [], mapBlank: [], skipped: { unmatched: 0, merged: 0 } };
+  const report = { apply, rows: [], set: { university: 0, college: 0, school: 0 }, kept: [], check: [], missing: [], ambiguous: [], mapBlank: [], skipped: { unmatched: 0, merged: 0 } };
   report.skipped.unmatched = all.filter((u) => !u.status && !u.mergedInto).length;
   report.skipped.merged = all.filter((u) => u.mergedInto).length;
 
@@ -85,7 +90,7 @@ async function run({ apply = false, mapCsvText = null, log = console.log } = {})
   // 2. every entry on the list: decision, else name rule; never overwrite
   for (const u of [...onList].sort((a, b) => a.name.localeCompare(b.name))) {
     const current = u.type || "";
-    const p = decided.get(String(u._id)) || byName(u.name);
+    const p = decided.get(String(u._id)) || (u.source === "seed" ? HEC : byName(u.name));
     const row = { id: String(u._id), name: u.name, current, proposed: "", why: p.why };
     if (current) {
       row.proposed = current;
@@ -94,7 +99,6 @@ async function run({ apply = false, mapCsvText = null, log = console.log } = {})
     } else {
       row.proposed = p.type;
       if (p.check) report.check.push(u.name);
-      if (p.type === "school" && u.source === "seed" && !decided.has(String(u._id))) { report.hecSchool.push(u.name); row.why += " (on the HEC list: check)"; }
     }
     row.change = !current && !!p.type;
     report.rows.push(row);
@@ -133,7 +137,6 @@ async function run({ apply = false, mapCsvText = null, log = console.log } = {})
   log(`${apply ? "written" : "would set"}: ${total} (${n.university} university, ${n.college} college, ${n.school} school); ${report.rows.filter((r) => r.current).length} already set, kept; ${report.rows.filter((r) => !r.current && !r.proposed).length} left blank${apply ? "" : " — nothing written (add --apply to write)"}`);
   const list = (title, names) => { if (names.length) { log(`${title} (${names.length}):`); names.forEach((x) => log(`  ${x}`)); } };
   list('"College" only, left blank: set these yourself', report.check);
-  list('"School" on the HEC degree list: set to school by the rule, check these', report.hecSchool);
   list("from the university map, still blank", report.mapBlank);
   list("decided, but no entry with that name on the list", report.missing);
   list("decided, but more than one entry has that name: left blank", report.ambiguous);

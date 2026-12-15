@@ -73,7 +73,7 @@ const U = {
   tabani: E("Tabani’s School & College"), // a curly apostrophe: still the owner's "college"
   cityschool: E("The City School"),
   roots: E("Roots Millennium Schools and Colleges", { city: "Islamabad" }),
-  tmuc: E("The Millennium Universal College (TMUC)"),
+  tmuc: E("The Millennium Universal College (TMUC)", { source: "seed" }), // a decision beats the HEC rule
   alpha: E("Alpha College", { type: "school" }), // set already: kept, never overwritten
   cedar1: E("Cedar College"), cedar2: E("Cedar College.", { status: "pending" }), // two entries, one decision: ambiguous
   uni: E("Sample University of Karachi", { sector: "Private" }),
@@ -84,6 +84,8 @@ const U = {
   hecSchool: E("Lahore School of Economics", { city: "Lahore", source: "seed" }),
   college: E("Sample College Lahore", { city: "Lahore" }),
   academy: E("Plain Name Academy"),
+  seedCollege: E("Sample Seed College", { source: "seed" }), // HEC before the name rules: university, not "College only"
+  seedPlain: E("Sample Seed Academy", { source: "seed" }),
   hidden: E("Hidden Sample University", { status: "hidden" }),
   kasbit: E("KASBIT"),
   szabist: E("SZABIST Islamabad Campus", { city: "Islamabad" }),
@@ -159,35 +161,41 @@ const MAP = ["typed_name,target,note",
   check("name rules: University / Institute of IT / Institute of Medical Sciences / hidden University → university; Grammar School → school",
     ["uni", "inst", "sciences", "hidden"].every((k) => row(U[k].name).proposed === "university") && row(U.grammar.name).proposed === "school");
   check("'College' only (Sample College Lahore): blank, listed for the owner", row(U.college.name).proposed === "" && r.check.includes(U.college.name) && !r.check.includes("nixor college"));
-  check("a 'School' from the HEC list: school by the rule, but listed", row(U.hecSchool.name).proposed === "school" && r.hecSchool.includes(U.hecSchool.name) && /HEC list/.test(row(U.hecSchool.name).why) && !r.hecSchool.includes(U.grammar.name));
-  check("no rule (Plain Name Academy, Institute of Business Administration, KASBIT): blank", ["academy", "iba", "kasbit", "szabist"].every((k) => row(U[k].name).proposed === ""));
+  console.log("── order: decision, then the HEC seed list, then the name rules");
+  check("decision beats HEC: TMUC (on the HEC list) → college, the owner's decision", row(U.tmuc.name).proposed === "college" && row(U.tmuc.name).why === "owner's decision");
+  check("HEC beats 'School': Lahore School of Economics (HEC) → university", row(U.hecSchool.name).proposed === "university" && row(U.hecSchool.name).why === "on the HEC seed list");
+  check("HEC beats 'College only': Sample Seed College (HEC) → university, not on the owner's list", row(U.seedCollege.name).proposed === "university" && !r.check.includes(U.seedCollege.name));
+  check("HEC with no name rule: Institute of Business Administration, Sample Seed Academy → university", row(U.iba.name).proposed === "university" && row(U.seedPlain.name).proposed === "university" && row(U.iba.name).why === "on the HEC seed list");
+  check("not on the HEC list: the name rules (Sample Grammar School → school, Sample College Lahore → blank)", row(U.grammar.name).proposed === "school" && row(U.grammar.name).why === 'name rule: "School"' && row(U.college.name).proposed === "");
+  check("no rule (Plain Name Academy, not on the HEC list): blank", row(U.academy.name).proposed === "" && row(U.academy.name).why === "no rule");
+  check("decisions: KASBIT and SZABIST Islamabad Campus → university", ["kasbit", "szabist"].every((k) => row(U[k].name).proposed === "university" && row(U[k].name).why === "owner's decision"));
   check("unmatched and merged-away entries: left alone, not in the review", !row("typed sample university").name && !row("Merged Sample University").name && r.skipped.unmatched === 1 && r.skipped.merged === 1);
-  check("map ADD rows still blank: KASBIT, SZABIST Islamabad Campus, Ghost Add College (not on the list)", JSON.stringify(r.mapBlank) === JSON.stringify(["KASBIT", "SZABIST Islamabad Campus", "Ghost Add College (not on the list)"]), JSON.stringify(r.mapBlank));
-  check("summary: 'would set: 12 (5 university, 3 college, 4 school)' and 'nothing written'", /would set: 12 \(5 university, 3 college, 4 school\); 2 already set, kept; \d+ left blank — nothing written/.test(text), text.split("\n").filter((l) => /would set: \d/.test(l)).join(""));
+  check("map ADD rows still blank: only Ghost Add College (not on the list); KASBIT / SZABIST are decided now", JSON.stringify(r.mapBlank) === JSON.stringify(["Ghost Add College (not on the list)"]), JSON.stringify(r.mapBlank));
+  check("summary: 'would set: 17 (11 university, 3 college, 3 school)' and 'nothing written'", /would set: 17 \(11 university, 3 college, 3 school\); 2 already set, kept; \d+ left blank — nothing written/.test(text), text.split("\n").filter((l) => /would set: \d/.test(l)).join(""));
   const csv = script.toCsv(r.rows);
   check("review CSV: name,current,proposed,why; quoted where needed; no ids", csv.startsWith("name,current,proposed,why\n") && csv.includes('"Tabani’s School & College",,college') === false && csv.includes("Tabani’s School & College,,college,owner's decision") && csv.includes('Sample College Lahore,,,"""College"" only: left blank for the owner"') && !/\b[a-f0-9]{24}\b/.test(csv), csv.split("\n").slice(0, 4).join(" / "));
 
   console.log("── --apply: only blank types, through the portal's code");
   ({ r, text } = await runScript(true)); allOutput.push(text);
-  check("types set", typeOf("liaquat") === "university" && typeOf("nixor") === "college" && typeOf("cityschool") === "school" && typeOf("uni") === "university" && typeOf("grammar") === "school" && typeOf("hidden") === "university" && typeOf("hecSchool") === "school");
+  check("types set", typeOf("liaquat") === "university" && typeOf("nixor") === "college" && typeOf("cityschool") === "school" && typeOf("uni") === "university" && typeOf("grammar") === "school" && typeOf("hidden") === "university" && typeOf("hecSchool") === "university" && typeOf("kasbit") === "university" && typeOf("tmuc") === "college");
   check("never overwritten: Alpha College still school, Already Set University still college", typeOf("alpha") === "school" && typeOf("kept") === "college");
-  check("blank stays blank: Sample College Lahore, Cedar College (both), KASBIT, Plain Name Academy", ["college", "cedar1", "cedar2", "kasbit", "academy"].every((k) => typeOf(k) === ""));
+  check("blank stays blank: Sample College Lahore, Cedar College (both), Plain Name Academy", ["college", "cedar1", "cedar2", "academy"].every((k) => typeOf(k) === ""));
   check("unmatched and merged-away entries untouched", !byName("typed sample university").type && !byName("Merged Sample University").type);
   check("sector never touched", byName(U.uni.name).sector === "Private" && rows("University").filter((u) => u.sector).length === 1);
   const logs = rows("AdminActionLog", (l) => l.actor === "script");
-  check("one 'university.edit' log row per entry set (12), actor script, no admin, the owner's reason, after.type", logs.length === 12 && logs.every((l) => l.action === "university.edit" && !l.admin && l.reason === "owner-approved university types" && l.after?.type && !l.before?.type), JSON.stringify(logs.slice(0, 2)));
-  check("summary: written 12", /written: 12 \(5 university, 3 college, 4 school\); 2 already set, kept/.test(text), text.split("\n").filter((l) => /written/.test(l)).join(""));
+  check("one 'university.edit' log row per entry set (17), actor script, no admin, the owner's reason, after.type", logs.length === 17 && logs.every((l) => l.action === "university.edit" && !l.admin && l.reason === "owner-approved university types" && l.after?.type && !l.before?.type), JSON.stringify(logs.slice(0, 2)));
+  check("summary: written 17", /written: 17 \(11 university, 3 college, 3 school\); 2 already set, kept/.test(text), text.split("\n").filter((l) => /written/.test(l)).join(""));
 
   console.log("── idempotent");
   const after = snapshot();
   ({ r, text } = await runScript(true)); allOutput.push(text);
-  check("second --apply: nothing written, no new log rows", snapshot() === after && /written: 0 \(0 university, 0 college, 0 school\); 14 already set, kept/.test(text), text.split("\n").filter((l) => /written/.test(l)).join(""));
+  check("second --apply: nothing written, no new log rows", snapshot() === after && /written: 0 \(0 university, 0 college, 0 school\); 19 already set, kept/.test(text), text.split("\n").filter((l) => /written/.test(l)).join(""));
 
   console.log("── the admin pages");
   res = await call("GET", `/api/admin/actions?targetType=University&targetId=${U.liaquat._id}`, { tok });
   check("admin log: the script's row shows 'script' and the reason", res.status === 200 && (res.json?.data?.rows || []).some((x) => x.admin?.name === "script" && x.reason === "owner-approved university types"), JSON.stringify(res.json?.data?.rows?.[0]));
   res = await call("GET", "/api/admin/universities?type=school", { tok });
-  check("?type=school after the run", res.status === 200 && res.json.data.map((x) => x.name).sort().join("|") === ["Alpha College", "Lahore School of Economics", "Roots Millennium Schools and Colleges", "Sample Grammar School", "The City School"].join("|"), JSON.stringify(res.json?.data?.map((x) => x.name)));
+  check("?type=school after the run", res.status === 200 && res.json.data.map((x) => x.name).sort().join("|") === ["Alpha College", "Roots Millennium Schools and Colleges", "Sample Grammar School", "The City School"].join("|"), JSON.stringify(res.json?.data?.map((x) => x.name)));
 
   console.log("── output: counts and university names only");
   const all = allOutput.join("\n");
@@ -204,7 +212,7 @@ const MAP = ["typed_name,target,note",
   const cText = (x) => (x.out || []).join("\n");
   check("alone: no model registered first, no error", Array.isArray(c.modelsBefore) && c.modelsBefore.length === 0 && !c.crashed && !c.threw && !(c.err || []).length, c.crashed || c.threw || (c.err || []).join(" | "));
   check("alone dry run: nothing written, review CSV written with every entry on the list", c.types && Object.values(c.types).every((t) => !t) && /^name,current,proposed,why\n/.test(c.review || "") && (c.review || "").trim().split("\n").length === 4 && /Nixor College,,college,owner's decision/.test(c.review), c.review);
-  check("alone dry run: says where the review is; lists KASBIT from the map", /review: .*review\.csv \(3 rows\)/.test(cText(c)) && /from the university map, still blank \(1\):\n\s+KASBIT \(not on the list\)/.test(cText(c)), cText(c));
+  check("alone dry run: says where the review is; KASBIT (decided, not in this database) listed", /review: .*review\.csv \(3 rows\)/.test(cText(c)) && /decided, but no entry with that name on the list \(\d+\):[\s\S]*\n\s+KASBIT\n/.test(cText(c)) && !/from the university map, still blank/.test(cText(c)), cText(c));
   check("alone output: no id", !c.ids.some((i) => cText(c).includes(i) || (c.review || "").includes(i)));
   c = runChild("apply");
   check("alone --apply: set, logged (2 rows), sector kept; the second run writes nothing", !c.crashed && !c.threw && c.types["Nixor College"] === "college" && c.types["Sample University Lahore"] === "university" && c.types["Sample College Quetta"] === "" && c.types["typed sample school"] === "" && c.logs.length === 2 && c.logs.every((l) => l.actor === "script") && c.sectors["Nixor College"] === "Private" && /written: 0 /.test(cText(c).split("=== run")[2] || ""), JSON.stringify({ t: c.types, l: c.logs, e: c.crashed || c.threw }));
