@@ -62,6 +62,10 @@ const FLAGS = {
   // alerts a student with the flag only when their effective city is the job's city (citySlug, else the one city its
   // location names); Remote, or no known city: no place filter; a student with no city still gets it. Off: as before.
   placePushJobs: { default: false, client: false },
+  // push targeting phase 3: new posts and skillshare listings by place (services/socialPush.js), per student: a student
+  // with the flag gets them only when their effective city is the author's (a listing has no city of its own); an
+  // author with no city, or a student with none: as before. Confessions unchanged. Off: as before.
+  placePushSocial: { default: false, client: false },
   // AI Resume Studio (routes/careerResume.routes.js, services/resumeStudio/). Off = the old resume
   // routes behave exactly as before. The employer needs it too to see an attached snapshot, e.g.
   // FLAG_RESUME_STUDIO_V2="ids:<test student id>,<test employer id>". Per user only (/api/app/flags/me).

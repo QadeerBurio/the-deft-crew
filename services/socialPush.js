@@ -1,6 +1,7 @@
 // services/socialPush.js
 // A push to students for every new post, confession and skillshare listing.
 //   posts, listings → every student          confessions → students of the author's university only
+//   (placePushSocial, phase 3, default off: posts and listings → a student with the flag only in the author's city)
 // Recipients: role student, a push token, the matching notification switch not off (no profile =
 // on), never an author of the items. Sent in bulk (Expo chunks of 100 via sendAllSafe), not one
 // student at a time like the engagement gateway; dead tokens are removed by handleTickets.
@@ -323,10 +324,21 @@ async function flush(groupId, { now = clock() } = {}) {
     }
     // never an author of anything in the group
     const authors = [...new Set((group.items || []).map((i) => String(i.authorId)))];
-    const everyone = await findRecipients(group.kind, {
+    let everyone = await findRecipients(group.kind, {
       universityId: group.kind === "confession" ? group.scope : null,
       excludeUserIds: authors,
     });
+    // placePushSocial (phase 3, default off, per student): a post or a listing reaches a student with the flag only in
+    // its author's effective city (services/place/places.js); students with no city, and every student when the author
+    // has none, as before. Confessions: unchanged (their author's university). The daily ceiling below still applies.
+    if (group.kind !== "confession") {
+      const places = require("./place/places");
+      const placed = await places.placeSkips("placePushSocial", () => places.socialPlace(items), everyone.map((u) => u._id));
+      if (placed) {
+        console.log(places.placeLog(`social_${group.kind}`, placed));
+        everyone = everyone.filter((u) => !placed.skip.has(String(u._id)));
+      }
+    }
     const day = dayKey(now);
     const students = await underCeiling(everyone, day);
     const result = await sendToStudents(group.kind, items, students);

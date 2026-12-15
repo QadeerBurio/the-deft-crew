@@ -76,6 +76,30 @@ async function dropPlace(drop) {
 }
 
 /**
+ * The place of a social push (posts and skillshare listings; never confessions): each item's author's effective city
+ * (own → university). Listings have no city of their own (models/Listing.js), so a listing is its author's place too.
+ * One item with no place (an author with no city) → everyone; a group of items → every item's city.
+ */
+async function socialPlace(items) {
+  const ids = [...new Set((items || []).map((i) => String(i.authorId)).filter(isId))];
+  if (!ids.length) return { place: "everyone", cities: [] };
+  const authors = await model("User").find({ _id: { $in: ids } }).select("city university").lean();
+  if (authors.length < ids.length) return { place: "everyone", cities: [] };
+  const uniIds = authors.map((a) => a.university).filter(Boolean);
+  const unis = uniIds.length ? await model("University").find({ _id: { $in: uniIds } }).select("city").lean() : [];
+  const uniCity = new Map(unis.map((u) => [String(u._id), u.city]));
+  const { effectiveCity } = require("./city");
+  const found = [];
+  for (const a of authors) {
+    const e = effectiveCity(a, uniCity.get(String(a.university)) || "");
+    if (!e.city) return { place: "everyone", cities: [] };
+    found.push(e.city);
+  }
+  const c = cities(found);
+  return { place: c.length ? "author" : "everyone", cities: c };
+}
+
+/**
  * Which of these students a place push skips (contentOf: { place, cities }, or a function giving it). Per student: the flag on for them (pilot ids, or on) and their effective
  * city (own → university → none) not one of the content's cities; a student with no effective city is never skipped,
  * nor is anyone when the content has no place. The flag configured nowhere: null, and nothing is read (today's path).
@@ -98,4 +122,4 @@ async function placeSkips(flag, contentOf, userIds) {
 /** the log line for a place push: counts only (never a person or a city) */
 const placeLog = (what, p) => `[place] ${what}: place=${p.place} cities=${p.cities} pilot=${p.pilot} skipped=${p.skipped}`;
 
-module.exports = { brandCities, eventCities, jobCities, dropPlace, cities, placeSkips, placeLog };
+module.exports = { brandCities, eventCities, jobCities, dropPlace, socialPlace, cities, placeSkips, placeLog };
