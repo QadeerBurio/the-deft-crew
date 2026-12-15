@@ -20,7 +20,8 @@ const KEEP_OFF = ["launchLinks", "resumePublicPage", "confessionShare", "confess
   "eventPaidV1", // Event Creator 3b: paid organizer events (the student's flag shows the dispute button), off until the owner turns it on
   "resumeCoachV3", // resume coach v3: off until the server and app branches are both merged
   "pushTargeting", // push targeting: off until the owner turns it on (not part of the launch switch)
-  "pushReachV1"]; // push reach: off until the owner turns it on (not part of the launch switch)
+  "pushReachV1", // push reach: off until the owner turns it on (not part of the launch switch)
+  "metaSheetEarlyV1"]; // Meta consent sheet A/B test: opt-in, off at deploy until the owner turns it on
 
 (async () => {
   F.setBuiltInDefaults(true); // production: role defaults with no row are on (opt-in switches excepted)
@@ -30,7 +31,7 @@ const KEEP_OFF = ["launchLinks", "resumePublicPage", "confessionShare", "confess
   const launchOff = F.LAUNCH_V2.filter((f) => fl[f] !== true);
   check(`a student with no settings: launchV2 and all ${F.LAUNCH_V2.length} launch flags ON`, fl.launchV2 === true && F.LAUNCH_V2.length === 38 && launchOff.length === 0, launchOff.join(","));
   check("…the resume full fix is part of it (all 9 resume flags ON)", RESUME_FIX.every((f) => F.LAUNCH_V2.includes(f) && fl[f] === true), RESUME_FIX.filter((f) => fl[f] !== true).join(","));
-  const studentDefaults = F.ROLE_DEFAULTS.student.filter((f) => !["launchLinks"].includes(f) && F.FLAGS[f]?.client);
+  const studentDefaults = F.ROLE_DEFAULTS.student.filter((f) => !["launchLinks", "metaSheetEarlyV1"].includes(f) && F.FLAGS[f]?.client);
   const sdOff = studentDefaults.filter((f) => fl[f] !== true);
   check(`…every other student default ON too (${studentDefaults.filter((f) => f !== "launchV2").join(", ")})`, sdOff.length === 0, sdOff.join(","));
   const clientFlags = Object.keys(F.FLAGS).filter((f) => F.FLAGS[f].client && F.FLAGS[f].grant?.roles?.includes("student"));
