@@ -442,6 +442,7 @@ router.post('/create', auth, requireEventsAdmin, async (req, res) => {
 
     const event = await newEvent.save();
     res.status(201).json(event);
+    require('../services/events/newEventPush').onLiveLater(event._id); // placePushEvents (off: nothing)
   } catch (err) {
     console.error('Event creation error:', err);
     res.status(400).json({ message: 'Event creation failed', error: err.message });
@@ -1670,6 +1671,7 @@ router.patch('/admin/moderate/:id', auth, isAdmin, async (req, res) => {
     const event = await Event.findById(req.params.id);
     if (!event) return res.status(404).json({ message: 'Event not found' });
 
+    const wasApproved = event.status == null || event.status === 'approved';
     if (status) event.status = status;
     if (verified !== undefined) event.verified = verified;
     if (featured !== undefined) event.featured = featured;
@@ -1677,6 +1679,8 @@ router.patch('/admin/moderate/:id', auth, isAdmin, async (req, res) => {
 
     await event.save();
     res.json({ message: 'Event moderation status updated', event });
+    // placePushEvents (off: nothing): an event moderated to approved goes live (once per event: an earlier push stays)
+    if (!wasApproved && event.status === 'approved') require('../services/events/newEventPush').onLiveLater(event._id);
   } catch (err) {
     console.error('Moderation error:', err);
     res.status(500).json({ message: 'Moderation update failed' });

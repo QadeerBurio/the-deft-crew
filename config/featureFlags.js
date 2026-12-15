@@ -66,6 +66,11 @@ const FLAGS = {
   // with the flag gets them only when their effective city is the author's (a listing has no city of its own); an
   // author with no city, or a student with none: as before. Confessions unchanged. Off: as before.
   placePushSocial: { default: false, client: false },
+  // push targeting phase 3: "new event near you", a NEW push (services/events/newEventPush.js), per student: when an
+  // event goes live (admin create, an organizer's first publish, moderated to approved; never a CSV import) it is announced
+  // once, to students with the flag in its city (else its university's city; a campus-only event: that university's
+  // students only), at most one event push per student per day, budget "relevant". Off (the default): no push at all.
+  placePushEvents: { default: false, client: false },
   // AI Resume Studio (routes/careerResume.routes.js, services/resumeStudio/). Off = the old resume
   // routes behave exactly as before. The employer needs it too to see an attached snapshot, e.g.
   // FLAG_RESUME_STUDIO_V2="ids:<test student id>,<test employer id>". Per user only (/api/app/flags/me).
@@ -302,6 +307,7 @@ const JOBS = {
   organizerDigest: "events/organizerEmails: daily at 20:00 Karachi, the opt-in registration summary e-mail to organizers (eventTeamV1)",
   organizerDocRetention: "organizer verification documents: once at start, dates the ones uploaded before the 180-day rule (undecided: upload + 180 days)",
   storeImport: "storeStats/importer: daily at 02:00 Karachi, Google Play installs CSVs + App Store analytics into StoreStat (not connected until the variables are set)",
+  deferredPushes: "push/deferred.tick: every minute, pushes held over quiet hours (a new event, a brand approval's new-offer push) are checked again and sent once from 09:00 Karachi (idle when none are due)",
 };
 
 const envName = (prefix, name) => `${prefix}_${name.replace(/([a-z0-9])([A-Z])/g, "$1_$2").toUpperCase()}`;

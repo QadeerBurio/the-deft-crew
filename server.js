@@ -113,6 +113,10 @@ connectDB().then(() => {
   if (jobEnabled("pushCampaigns")) {
     require("./services/push/campaignJob").start();
   }
+  // push targeting phase 3 (JOB_DEFERRED_PUSHES): pushes held over quiet hours go from 09:00, once (idle when none)
+  if (jobEnabled("deferredPushes")) {
+    require("./services/push/deferred").start();
+  }
 
   // owner (10 Dec 2026): an organizer's verification document goes 180 days after upload when the application is never
   // decided (models/OrganizerVerificationDocument.js); the ones uploaded before the rule are dated once here
