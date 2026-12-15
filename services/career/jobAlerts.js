@@ -2,7 +2,8 @@
 // "A new job that matches your skills" (FLAG_CAREER_MATCHING). When an internal job goes live (posted active, or
 // switched on), students in the matching pilot whose resume shows evidence for 70%+ of its listed skills, with no
 // mandatory criterion "not met", get one CareerJobAlert: at most one a day per student, never twice for the same job.
-// The skill-evidence matcher only (services/career/matchingService.js): never name, university or city.
+// The skill-evidence matcher only (services/career/matchingService.js): never name, university or city. With
+// placePushJobs on for a student (phase 3, default off), the job's city is a filter on top (never part of the score).
 // Delivered through the pushGateway as an ordinary push with pref "jobsScholarships" (daily / weekly caps, quiet
 // hours, the existing opt-out); a sent push also leaves an in-app note; a tap opens the job. Quiet hours wait for
 // 09:00 if the job is still open then. External (imported) jobs, and jobs posted by employers outside the pilot,
@@ -58,8 +59,21 @@ async function onJobLive(jobOrId, { now = new Date(), drainNow = true } = {}) {
     if (job.isExternal) return { queued: 0, reason: "external job" };
     if (!(await posterInPilot(job))) return { queued: 0, reason: "poster outside the pilot" };
     if (!(job.skills || []).length) return { queued: 0, reason: "the job lists no skills" };
-    const students = (await User.find({ role: "student", "pushTokens.0": { $exists: true } }).select("_id").limit(MAX_STUDENTS).lean()).filter((s) => pilotStudent(s._id));
+    let students = (await User.find({ role: "student", "pushTokens.0": { $exists: true } }).select("_id").limit(MAX_STUDENTS).lean()).filter((s) => pilotStudent(s._id));
     if (!students.length) return { queued: 0, reason: "no pilot students" };
+    // placePushJobs (phase 3, default off, per student): an on-site / hybrid job alerts a student with the flag only when
+    // their effective city (own → university → none) is the job's city; a student with no city, and every student for
+    // a Remote job or one with no known city, as before (services/place/places.js). Logged as counts only.
+    const places = require("../place/places");
+    const placed = await places.placeSkips("placePushJobs", () => {
+      const cities = places.jobCities(job);
+      return { place: cities.length ? "job" : "everyone", cities };
+    }, students.map((s) => s._id));
+    if (placed) {
+      console.log(places.placeLog("job_alert", placed));
+      students = students.filter((s) => !placed.skip.has(String(s._id)));
+      if (!students.length) return { queued: 0, reason: "no students in the job's city" };
+    }
     const ids = students.map((s) => s._id);
     const [already, applied, resumes] = await Promise.all([
       CareerJobAlert.find({ job: job._id, student: { $in: ids } }).select("student").lean(),
