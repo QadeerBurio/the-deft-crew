@@ -4,7 +4,9 @@
 //   event's city, else its university's city (aliases); students with no city too; students outside the pilot never
 //   campus-only (audience "university"): that university's students only, whatever their city
 //   once per event (two calls at once: one send; again later: nothing); at most one event push per student per day
-//   pending / rejected / cancelled / expired / already over: nothing; quiet hours: nobody, the event is free again
+//   pending / rejected / cancelled / expired / already over: nothing
+//   quiet hours: held (services/push/deferred.js) and sent the next 09:xx, once; cancelled / expired / over by then:
+//   dropped; the same event held twice: one row, one send; a runner stopped mid-send: taken up again, never sent twice
 //   triggers: the admin create route, moderation to approved (a round-trip never resends), an organizer's first
 //   publish (a re-publish doesn't), a CSV import; an edit (PUT) never sends
 //   the push: type new_event, budget "relevant", the "events" switch, copy "<name>" / "<date> · <city>", a tap opens
@@ -69,7 +71,7 @@ const ev = (extra = {}) => {
   fake.seed(EV, [e]);
   return e;
 };
-const settle = async (said, n) => { for (let i = 0; i < 100 && said.filter((s) => s.startsWith("[event-push]")).length <= n; i++) await new Promise((r) => setTimeout(r, 20)); await new Promise((r) => setTimeout(r, 50)); };
+const settle = async (said, n) => { for (let i = 0; i < 300 && said.filter((s) => s.startsWith("[event-push]")).length <= n; i++) await new Promise((r) => setTimeout(r, 20)); await new Promise((r) => setTimeout(r, 50)); };
 
 (async () => {
   const server = start();
@@ -134,9 +136,44 @@ const settle = async (said, n) => { for (let i = 0; i < 100 && said.filter((s) =
   NOW += 13 * 3600e3; // 02:00 Karachi
   e = ev();
   r = await push.onLive(e._id);
-  check("quiet hours: nobody, and the event is free again", r.sent === 0 && logs().length === 0 && !(fake.STORE.get(coll("EventNewPush")) || []).some((x) => String(x.event) === String(e._id)), JSON.stringify(r));
+  check("quiet hours: nobody now, held for the morning (no once-per-event claim yet)", r.reason === "deferred" && logs().length === 0 && !(fake.STORE.get(coll("EventNewPush")) || []).some((x) => String(x.event) === String(e._id)), JSON.stringify(r));
+  const deferred = reqS("./services/push/deferred");
+  const rows = () => fake.STORE.get(coll("DeferredPush")) || [];
+  const rowOf = (id) => rows().find((x) => String(x.ref) === String(id));
+  check("…one row: kind + id and a time only (no student)", rows().length === 1 && rowOf(e._id).kind === "new_event" && rowOf(e._id).status === "pending"
+    && new RealDate(rowOf(e._id).dueAt).toISOString().endsWith("04:00:00.000Z") && !/user|student/i.test(Object.keys(rowOf(e._id)).join(",")), JSON.stringify(rowOf(e._id)));
+  r = await push.onLive(e._id);
+  check("…the same event again at night (duplicate): still one row", r.reason === "deferred" && rows().length === 1);
+  const cancelledLater = ev({ title: "Cancelled later" });
+  await push.onLive(cancelledLater._id);
+  const overLater = ev({ title: "Over by morning", startAt: new Date(NOW - 3600e3), endAt: new Date(NOW + 3600e3) });
+  await push.onLive(overLater._id);
+  fake.STORE.get(EV).find((x) => String(x._id) === String(cancelledLater._id)).status = "cancelled";
+  let t = await deferred.tick();
+  check("the job at night: idle", t.idle === true && logs().length === 0);
+  NOW = RealDate.parse(new RealDate(rowOf(e._id).dueAt).toISOString()) - 60e3; // 08:59
+  t = await deferred.tick();
+  check("08:59: still idle", t.idle === true && logs().length === 0);
+  NOW += 4 * 60e3; // 09:03
+  t = await deferred.tick();
+  check("09:03: the held event goes once, to its place", same(reached(), ["lahore", "lhr", "noCity", "noUni", "uniLahore"]) && logs().filter((l) => l.data?.eventId === String(e._id)).length === 5 && rowOf(e._id).status === "sent", `${JSON.stringify(t)} ${reached().join(",")}`);
+  check("…cancelled overnight: dropped, nothing sent", rowOf(cancelledLater._id).status === "dropped" && rowOf(cancelledLater._id).result.reason === "not_approved" && !logs().some((l) => l.data?.eventId === String(cancelledLater._id)));
+  check("…over by morning: dropped", rowOf(overLater._id).status === "dropped" && rowOf(overLater._id).result.reason === "over");
+  check("…the job's log lines are counts only", said.filter((x) => x.startsWith("[deferred-push]")).every((x) => /^\[deferred-push\] new_event: sent=\d+ total=\d+ reason=[a-z_-]+$/.test(x)), said.filter((x) => x.startsWith("[deferred-push]")).join(" | "));
+  t = await deferred.tick();
+  check("the next minute: nothing left (idle)", t.idle === true);
+  // a runner stopped mid-send: the row stays "sending"; after its lock it is taken up again, and the event's own claim
+  // stops a second send
+  const row = rowOf(e._id); row.status = "sending"; row.lockedUntil = new Date(NOW + 60e3);
+  t = await deferred.tick();
+  check("restart: a row still locked by another runner is left alone", t.idle === true && rowOf(e._id).status === "sending");
+  NOW += deferred.LOCK_MS + 120e3;
+  const before = logs().length;
+  t = await deferred.tick();
+  check("restart: after its lock it is taken up again, and never sent twice (the once-per-event claim)", logs().length === before && rowOf(e._id).status === "dropped" && rowOf(e._id).result.reason === "already_pushed", JSON.stringify(rowOf(e._id)));
 
   console.log("── triggers");
+  day += 1; // past the morning the held event was sent on
   fresh();
   let n = lines();
   res = await call("POST", "/api/events/create", { body: { title: "Route event", organizer: "Sample Org", type: "Workshop", description: "x", city: "lhr", date: "22 Dec 2026", location: "Hall" }, tok: tok(ADMIN, "admin") });
@@ -166,7 +203,10 @@ const settle = async (said, n) => { for (let i = 0; i < 100 && said.filter((s) =
   const pub = fs.readFileSync(path.join(SERVER, "services", "events", "organizerPublish.js"), "utf8");
   check("organizer publish: only the first publish (not a re-publish) triggers it", /if \(!republish\) require\("\.\/newEventPush"\)\.onLiveLater\(eventId\);/.test(pub));
   const csv = fs.readFileSync(path.join(SERVER, "services", "events", "csvImporter.js"), "utf8");
-  check("CSV import: each new event triggers it", /insertedEvents\.push\(savedEvent\);\s*\n\s*require\('\.\/newEventPush'\)\.onLiveLater\(savedEvent\._id\)/.test(csv.replace(/\r/g, "")));
+  check("CSV import: never an event push (owner)", !/newEventPush/.test(csv));
+  const imp = reqS("./services/events/csvImporter");
+  const fn = imp.importEvents || imp.importFromCsv || imp.importCsv || Object.values(imp).find((x) => typeof x === "function");
+  check("…(the importer module has no push trigger at all)", typeof fn === "function" && !/newEventPush|onLive/.test(String(fn)));
   const upd = fs.readFileSync(path.join(SERVER, "routes", "event.routes.js"), "utf8");
   check("the event routes call it only from create and moderate", (upd.match(/newEventPush/g) || []).length === 2);
 

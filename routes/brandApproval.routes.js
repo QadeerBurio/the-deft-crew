@@ -235,6 +235,13 @@ async function setStatus(brand, status, reason, req) {
       try {
         const offer = await require("../models/Offer").findOne({ brand: brand._id, status: { $ne: "archived" } }).sort({ createdAt: -1 }).lean();
         if (!offer) return;
+        // quiet hours (23:00–09:00): held for the next 09:00 and checked again then (still approved, an offer still
+        // active), sent once (services/push/deferred.js)
+        if (require("../utils/karachiTime").isQuietHour(new Date())) {
+          await require("../services/push/deferred").defer("new_offer_approval", brand._id);
+          console.log("[brand-approval] new-offer push: deferred to the morning");
+          return;
+        }
         const r = await require("../services/engagement/pushGateway").broadcastNewOffer(offer, { trigger: "approval" });
         console.log("[brand-approval] new-offer push:", JSON.stringify({ sent: r.sent, total: r.total, reason: r.reason || null, scope: r.scope || null }));
       } catch (e) {

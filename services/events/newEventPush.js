@@ -9,16 +9,18 @@
 //   per day  at most one event push per student per Karachi day (models/EventPushDay, unique student + day)
 //   how      the engagement gateway: type new_event, budget class "relevant", the student's "events" switch, quiet
 //            hours and caps as usual; a tap opens the event (Events, { openEventId }: the app's existing link)
+//   night    an event that goes live in quiet hours (23:00–09:00) is held for the next 09:00 (services/push/deferred.js)
+//            and checked again then: cancelled, expired or over by morning → nothing
 //   copy     "<event name>" / "<date> · <city>" (the city left out when there is none)
 //   never    a pending / rejected / cancelled / expired event, an event already over, or with the flag set nowhere (then
 //            nothing is read or written at all)
 // Triggers (after the reply, never blocking it): an admin creating an event, an organizer draft published the first
-// time, an admin moderating an event to approved, a CSV import (each new event). Logs counts only.
+// time, an admin moderating an event to approved. Never a CSV import (owner, 15 Dec 2026). Logs counts only.
 //   onLive(eventOrId, { now })   → { sent, total, scope, reason? }
 //   onLiveLater(eventOrId)       the same in setImmediate (never throws)
 const mongoose = require("mongoose");
 const flags = require("../../config/featureFlags");
-const { dayKey } = require("../../utils/karachiTime");
+const { dayKey, isQuietHour } = require("../../utils/karachiTime");
 
 const FLAG = "placePushEvents";
 const MAX = 10000;
@@ -34,12 +36,19 @@ function live(event, now) {
   return null;
 }
 
-async function onLive(eventOrId, { now = new Date() } = {}) {
+async function onLive(eventOrId, { now = new Date(), deferred = false } = {}) {
   if (!flags.pilotConfigured(FLAG)) return { sent: 0, total: 0, reason: "flag_off" };
   const id = eventOrId && eventOrId._id && !(eventOrId instanceof mongoose.Types.ObjectId) ? eventOrId._id : eventOrId;
   const event = await evModel().findById(id).lean();
   const bad = live(event, now);
   if (bad) return { sent: 0, total: 0, reason: bad };
+  // quiet hours: held for the next 09:00 (services/push/deferred.js: checked again then, sent once)
+  if (isQuietHour(now)) {
+    if (deferred) return { sent: 0, total: 0, reason: "quiet_hours" };
+    await require("../push/deferred").defer("new_event", event._id, { now });
+    console.log("[event-push] new event: deferred to the morning");
+    return { sent: 0, total: 0, reason: "deferred" };
+  }
 
   const EventNewPush = model("EventNewPush");
   try { await EventNewPush.create({ event: event._id, at: now }); } catch (e) {

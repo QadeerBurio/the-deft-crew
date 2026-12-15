@@ -290,7 +290,6 @@ async function importEventsToDatabase(filePathOrBuffer, originalFilename = '') {
       const savedEvent = await newEvent.save();
       added++;
       insertedEvents.push(savedEvent);
-      require('./newEventPush').onLiveLater(savedEvent._id); // placePushEvents (off: nothing); one a day per student
     } catch (err) {
       // the same row twice in one file, or another import saving it at the same moment: already there, skipped
       if (err && err.code === 11000) { skipped++; continue; }
