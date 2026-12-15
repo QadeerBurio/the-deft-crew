@@ -71,11 +71,6 @@ const FLAGS = {
   // once, to students with the flag in its city (else its university's city; a campus-only event: that university's
   // students only), at most one event push per student per day, budget "relevant". Off (the default): no push at all.
   placePushEvents: { default: false, client: false },
-  // push targeting phase 3: "promote my offer" (routes/brandPromote.routes.js, services/push/brandPromote.js), per brand:
-  // an approved brand with an active offer asks for one push (a fixed template, cities / universities, a date; one per
-  // 14 days); a super admin approves (a normal PushCampaign, source "brand_request") or declines with a reason; the brand
-  // sees counts only (floor 50; claims within 72 h). Off (the default): /api/brand/promote 404, nothing else changes.
-  brandPromoteV1: { default: false, client: true, grant: { roles: ["brand"], label: "Promote my offer" } },
   // AI Resume Studio (routes/careerResume.routes.js, services/resumeStudio/). Off = the old resume
   // routes behave exactly as before. The employer needs it too to see an attached snapshot, e.g.
   // FLAG_RESUME_STUDIO_V2="ids:<test student id>,<test employer id>". Per user only (/api/app/flags/me).
@@ -222,6 +217,11 @@ const FLAGS = {
   // another account on the phone) and takes the app's "token fetch failed" report. Off (the default) = as before
   // (tests/push-flag-off). Not in launchV2.
   pushReachV1: { default: false, client: true, grant: { roles: ["student"], label: "Push reach" } },
+  // push targeting phase 3: "promote my offer" (routes/brandPromote.routes.js, services/push/brandPromote.js), per brand:
+  // an approved brand with an active offer asks for one push (a fixed template, cities / universities, a date; one per
+  // 14 days); a super admin approves (a normal PushCampaign, source "brand_request") or declines with a reason; the brand
+  // sees counts only (floor 50; claims within 72 h). Off (the default): /api/brand/promote 404, nothing else changes.
+  brandPromoteV1: { default: false, client: true, grant: { roles: ["brand"], label: "Promote my offer" } },
   // P3d: the "verified by tdc" line (verified student, ambassador / founder credentials): off on each resume until added
   resumeVerified: { default: false, client: true, grant: { roles: ["student"], label: "Resume verified-by-tdc line" } },
   // P3d: the public resume page (gettdc.pk/r/<link>): off on each resume until the student turns it on; the page also
