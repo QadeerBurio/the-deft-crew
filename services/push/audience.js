@@ -4,7 +4,8 @@
 //   count(filters, { category, now }) → { total, reachable, reachableByProject: { d14cdf3a, noProject },
 //                                        notReachable: { noToken, otherProject, pushOff, categoryOff, overCap } }
 // Filters (every one optional; empty = every active student):
-//   cities[]           the account's city, whole name, any case ("lahore" = "Lahore")
+//   cities[]           the effective city (services/place/city.js): the account's city, else its university's city;
+//                      whole name, any case, aliases ("isb" = "Islamabad"); a student with no place at all is not in it
 //   universityIds[]    the matched university (User.university), with the directory rows merged into it
 //   userTypes[]        student (default) / brand / traveler
 //   genders[]          Male / Female          years[]   User.academicLevel ("1st year" …)
@@ -35,7 +36,7 @@ const CATEGORY_PREF = { deals: "deals", jobs: "jobsScholarships", social: "socia
 // phase 2: a campaign's category is the student's own "what tdc sends you" switch of the same name
 const CAMPAIGN_CATEGORIES = ["dealsNearMe", "myCampus", "events", "rewards", "tdcNews"];
 const CATEGORIES = Object.keys(CATEGORY_PREF);
-const { CITY_RE, exactCityRegex, strictCityRegex } = require("../place/city"); // one city rule for every place push
+const { CITY_RE, strictCityRegex, effectiveCityFilter } = require("../place/city"); // one city rule for every place push
 
 const isId = (v) => mongoose.isObjectIdOrHexString(v) && /^[a-f0-9]{24}$/i.test(String(v));
 const oid = (v) => new mongoose.Types.ObjectId(String(v));
@@ -111,7 +112,7 @@ async function userQuery(filters = {}, { now = new Date() } = {}) {
     { role: { $in: f.userTypes || ["student"] } },
     { accountStatus: { $nin: ["suspended", "banned", "deactivated"] } },
   ];
-  if (f.cities) and.push({ city: { $in: f.cities.map(exactCityRegex) } });
+  if (f.cities) and.push((await effectiveCityFilter(f.cities, { noPlace: false })) || { _id: { $in: [] } });
   if (f.universityIds) {
     const University = model("University", "University");
     const merged = await University.distinct("_id", { mergedInto: { $in: ids(f.universityIds) } });

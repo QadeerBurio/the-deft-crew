@@ -103,6 +103,20 @@ const PERSONAL = /Stu (lahore|multan|quetta|sukkur)|Admin (Creator|Legacy|Super|
   check("…and read back", r.json.tdcNews === false && r.json.deals === true);
   r = await call("POST", "/api/admin/push/audience/count", { tok: T.C, body: { filters: { cities: ["Lahore"] }, category: "dealsNearMe", campaign: true } });
   check("the live count: the category switched off is not reachable", r.status === 200 && r.json.total === 8 && r.json.reachable === 6 && r.json.notReachable.noToken === 1 && r.json.notReachable.categoryOff === 1, JSON.stringify(r.json));
+  {
+    // the effective city, the same for the live count and for the job's send query: a student with no own city at a
+    // Lahore university and one who wrote "lhr" are in; one with no place at all is not
+    const extra = [user(oid(), "student", "Stu lahore uni", { city: "", university: UNI, pushTokens: pt() }), user(oid(), "student", "Stu lahore alias", { city: "lhr", pushTokens: pt() }),
+      user(oid(), "student", "Stu lahore none", { city: "", pushTokens: pt() })];
+    fake.seed(coll("User"), extra);
+    r = await call("POST", "/api/admin/push/audience/count", { tok: T.C, body: { filters: { cities: ["Lahore"] }, category: "dealsNearMe", campaign: true } });
+    const sendQ = await reqS("./services/push/audience").userQuery({ cities: ["Lahore"] });
+    const sendIds = (await reqS("./models/User").find(sendQ).select("_id").lean()).map((u) => String(u._id));
+    check("the effective city: count 10 / reachable 8, and the job's query takes the same two (not the student with no place)",
+      r.json.total === 10 && r.json.reachable === 8 && sendIds.length === 10 && sendIds.includes(String(extra[0]._id)) && sendIds.includes(String(extra[1]._id)) && !sendIds.includes(String(extra[2]._id)), JSON.stringify({ total: r.json.total, reachable: r.json.reachable, n: sendIds.length }));
+    const gone = new Set(extra.map((u) => String(u._id)));
+    fake.STORE.set(coll("User"), fake.STORE.get(coll("User")).filter((u) => !gone.has(String(u._id))));
+  }
 
   console.log("── drafts");
   r = await call("GET", `${B}/deep-links`, { tok: T.C });

@@ -13,6 +13,8 @@
 // student with no effective city at all ("else everyone").
 //   effectiveCity(user, uniCity)      → { city, source: "own" | "university" | "none" } (canonicalCity applied)
 //   effectiveCityFilter(cities)       → a User filter for those students (reads University for the university part)
+//   effectiveCityFilter(cities, { noPlace: false })  the same without the students who have no place at all
+//                                       (a push campaign's city filter: that city only)
 // The aliases and the effective city are used only by the place flags (off by default); the surprise-box and push
 // audience rules above are exactly what they were before this file (tests/place-core).
 const mongoose = require("mongoose");
@@ -69,7 +71,7 @@ const BLANK = { $or: [{ city: { $exists: false } }, { city: null }, { city: /^\s
  * Students whose effective city is one of `cities`, or who have none. Only the city part: the caller adds the role,
  * tokens and the rest. Nothing (no city given) → null (the caller sends to everyone, as before).
  */
-async function effectiveCityFilter(cities, { University = null } = {}) {
+async function effectiveCityFilter(cities, { University = null, noPlace = true } = {}) {
   const wanted = new Set((cities || []).map((c) => canonicalCity(c).toLowerCase()).filter(Boolean));
   const res = [...new Set([...wanted].flatMap(spellings))].map(cityRegex);
   if (!res.length) return null;
@@ -87,7 +89,7 @@ async function effectiveCityFilter(cities, { University = null } = {}) {
     $or: [
       { city: { $in: res } },
       { $and: [BLANK, { university: { $in: unisIn } }] },
-      { $and: [BLANK, { university: { $nin: unisWithCity } }] },
+      ...(noPlace ? [{ $and: [BLANK, { university: { $nin: unisWithCity } }] }] : []),
     ],
   };
 }

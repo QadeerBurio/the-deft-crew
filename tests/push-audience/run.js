@@ -101,6 +101,17 @@ const ACTIVE_STUDENTS = Object.keys(S).length; // the plain student + all of S b
   const total = async (f) => (await count(f)).json?.total;
   check("no filter: every active student (the suspended one and the brand left out)", (await total({})) === ACTIVE_STUDENTS, String(await total({})));
   check("cities: any case ('Lahore' finds 'lahore' and 'Lahore')", (await total({ cities: ["Lahore"] })) === 2);
+  {
+    // the effective city: own city (aliases too), else the university's city; no place at all: not in a city filter
+    const extra = [s("lhrAlias", { city: "lhr", university: UNI2 }), s("uniOnly", { city: "", university: UNI }), s("nowhere", { city: "", university: null }),
+      s("otherOwn", { city: "Karachi", university: UNI })];
+    fake.seed(coll("User"), extra);
+    check("cities: the effective city (an alias of Lahore, a Lahore university with no own city); own city elsewhere and no place at all: out",
+      (await total({ cities: ["Lahore"] })) === 4, String(await total({ cities: ["Lahore"] })));
+    check("…a city filter never takes the students with no place (Quetta: nobody)", (await total({ cities: ["Quetta"] })) === 0);
+    const gone = new Set(extra.map((u) => String(u._id)));
+    fake.STORE.set(coll("User"), fake.STORE.get(coll("User")).filter((u) => !gone.has(String(u._id))));
+  }
   check("universityIds: the university and the rows merged into it", (await total({ universityIds: [String(UNI)] })) === 2);
   check("userTypes: brand", (await total({ userTypes: ["brand"] })) === 1);
   check("genders: Male", (await total({ genders: ["Male"] })) === 1);

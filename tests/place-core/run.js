@@ -69,8 +69,11 @@ const TYPED = ["Karachi", " karachi ", "Karachi, Pakistan", "Karāchi", "KARACHI
   const audience = reqS("./services/push/audience");
   const found = async (q) => (await reqS("./models/User").find(q).select("_id").lean()).map((u) => Object.keys(S).find((k) => String(S[k]) === String(u._id))).filter(Boolean).sort();
   const aq = await audience.userQuery(audience.clean({ cities: ["lahore"] }));
-  check("push audience 'lahore': exactly as before (own city, any case, spaces; no comma form, no alias, no university city)",
-    JSON.stringify(await found(aq)) === JSON.stringify(["lahore", "lahoreSpaced"]), JSON.stringify(await found(aq)));
+  check("push audience 'lahore': the effective city (own city any case / spaces / ', Punjab' / alias, else the university's city); own city elsewhere and no place at all: out",
+    JSON.stringify(await found(aq)) === JSON.stringify(["lahore", "lahoreComma", "lahoreSpaced", "lhr", "uniLahore"]), JSON.stringify(await found(aq)));
+  const isbQ = await audience.userQuery(audience.clean({ cities: ["Islamabad"] }));
+  check("push audience 'Islamabad': aliases both ways (Isb, a university in 'ICT'), own city over the university's; no place: out",
+    JSON.stringify(await found(isbQ)) === JSON.stringify(["isb", "islamabad", "uniIsb"]), JSON.stringify(await found(isbQ)));
   const gq = audience.groupFilter({ kind: "rule", audience: { cities: ["Lahore"] } });
   check("saved group 'Lahore': exactly as before (the same letters only)", JSON.stringify(await found({ role: "student", ...gq })) === JSON.stringify(["lahore"]), JSON.stringify(await found(gq)));
   const sq = { role: "student", city: surplus.cityFilter(surplus.cityName("Lahore")) };

@@ -48,10 +48,12 @@ fake.seed(coll("Offer"), [{ _id: OFFER, brand: BRAND, title: "Two for one coffee
   { _id: OTHER, brand: PENDING, title: "Pending deal", discountPercentage: 15, status: "active", createdAt: new Date() }]);
 // 60 students in Lahore (university A), 10 at university B
 const LAHORE = []; const CAPITAL = [];
-for (let i = 0; i < 60; i++) { const id = oid(); LAHORE.push(id); fake.seed(coll("User"), [user(id, "student", `Stu Lahore ${i}`, { city: "Lahore", university: UNI_A, pushTokens: pt(), email: `l${i}@test.local`, phone: `0300000${String(i).padStart(4, "0")}` })]); }
+// the effective city: #58 has no own city (a Lahore university), #59 writes "lhr"; NOWHERE has no place at all
+for (let i = 0; i < 60; i++) { const id = oid(); LAHORE.push(id); fake.seed(coll("User"), [user(id, "student", `Stu Lahore ${i}`, { city: i === 58 ? "" : i === 59 ? "lhr" : "Lahore", university: UNI_A, pushTokens: pt(), email: `l${i}@test.local`, phone: `0300000${String(i).padStart(4, "0")}` })]); }
 for (let i = 0; i < 10; i++) { const id = oid(); CAPITAL.push(id); fake.seed(coll("User"), [user(id, "student", `Stu Capital ${i}`, { city: "Islamabad", university: UNI_B, pushTokens: pt() })]); }
-fake.seed(coll("EngagementProfile"), [...LAHORE, ...CAPITAL].map((u) => ({ _id: oid(), user: u, notifPrefs: {}, push: {} })));
-const STUDENT_IDS = [...LAHORE, ...CAPITAL].map(String);
+const NOWHERE = oid(); fake.seed(coll("User"), [user(NOWHERE, "student", "Stu Nowhere", { city: "", university: null, pushTokens: pt() })]);
+fake.seed(coll("EngagementProfile"), [...LAHORE, ...CAPITAL, NOWHERE].map((u) => ({ _id: oid(), user: u, notifPrefs: {}, push: {} })));
+const STUDENT_IDS = [...LAHORE, ...CAPITAL, NOWHERE].map(String);
 
 const T = { race: tok(RACE, "brand"), brand: tok(BRAND, "brand"), pending: tok(PENDING, "brand"), off: tok(OFF, "brand"), nooffer: tok(NOOFFER, "brand"), super: tok(SUPER, "admin"), member: tok(MEMBER, "admin"), student: tok(LAHORE[0], "student") };
 const brandSaid = [];
@@ -77,7 +79,7 @@ const day = (n) => new RealDate(NOW + n * 864e5 + 5 * 3600e3).toISOString().slic
     r.status === 200 && JSON.stringify(r.json.cities) === JSON.stringify(["Islamabad", "Lahore"]) && r.json.universities.length === 2 && !r.json.universities.some((u) => u.name === "Hidden University")
     && r.json.approved === true && r.json.offers.length === 1 && r.json.offers[0]._id === String(OFFER) && r.json.nextAt === null && r.json.floor === 50, JSON.stringify(r.json));
   r = await asBrand("POST", "/count", { cities: ["Lahore"] });
-  check("count Lahore: 60", r.status === 200 && r.json.reachable === 60 && r.json.under === null, JSON.stringify(r.json));
+  check("count Lahore: 60 (the effective city: a Lahore university with no own city, the alias 'lhr'; not the student with no place)", r.status === 200 && r.json.reachable === 60 && r.json.under === null, JSON.stringify(r.json));
   r = await asBrand("POST", "/count", { universityIds: [String(UNI_B)] });
   check("count a university of 10: 'under 50', no number", r.status === 200 && r.json.reachable === null && r.json.under === 50, JSON.stringify(r.json));
   r = await asBrand("POST", "/count", {});
@@ -152,6 +154,8 @@ const day = (n) => new RealDate(NOW + n * 864e5 + 5 * 3600e3).toISOString().slic
   for (let i = 0; i < 5; i++) await job.tick();
   const c2 = (fake.STORE.get(coll("PushCampaign")) || []).find((c) => String(c._id) === String(camp._id));
   check("the campaign job sent it to the 60 Lahore students", c2.status === "sent" && c2.counts.sent === 60, JSON.stringify({ status: c2.status, counts: c2.counts }));
+  const got = new Set(fake.STORE.get(coll("PushLog")).filter((l) => String(l.campaign) === String(camp._id)).map((l) => String(l.user)));
+  check("…including the student with only a Lahore university and the one who wrote 'lhr'; not the one with no place", got.has(String(LAHORE[58])) && got.has(String(LAHORE[59])) && !got.has(String(NOWHERE)));
   // 10 opened, 7 claimed the offer within 72 h, 2 after 72 h, 3 claimed another brand's offer
   const logs = fake.STORE.get(coll("PushLog")).filter((l) => String(l.campaign) === String(camp._id));
   logs.slice(0, 10).forEach((l) => { l.openedAt = new Date(NOW + 3600e3); });
