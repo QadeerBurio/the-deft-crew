@@ -155,7 +155,9 @@ const cleanupFile = async (file) => {
 // AUTH MIDDLEWARE
 // ==========================================
 // named authMiddleware: applyPermissions (middleware/adminAccess.js) puts the admin check right after a function named auth…
-const makeAuthMiddleware = ({ allowLocked = false } = {}) => async function authMiddleware(req, res, next) {
+// allowLockedScreen (feat/account-suspension, GET /me): a suspended account on a client with the suspended screen gets
+// through with req.suspension set; an older client gets the 401 as before (it signs out).
+const makeAuthMiddleware = ({ allowLocked = false, allowLockedScreen = false } = {}) => async function authMiddleware(req, res, next) {
   try {
     const token = req.headers.authorization?.split(" ")[1];
     if (!token) {
@@ -167,7 +169,8 @@ const makeAuthMiddleware = ({ allowLocked = false } = {}) => async function auth
     req.userRole = decoded.role;
     // suspended / banned accounts (P0-6, flag accountStatusEnforce), as in middleware/auth.middleware.js
     const lock = allowLocked ? { locked: false } : await accountStatus.lockOfId(decoded.id);
-    if (lock.locked) return res.status(401).json(accountStatus.lockBody(lock));
+    if (lock.locked && allowLockedScreen && accountStatus.wantsScreen(req)) req.suspension = lock;
+    else if (lock.locked) return res.status(accountStatus.lockStatus(req, 401)).json(accountStatus.lockBody(lock, req));
     // Phase A (adminSessionsV1): an admin token needs a live session, as in middleware/auth.middleware.js
     const session = await require("../services/adminSessions").checkToken(decoded);
     if (!session.ok) return res.status(401).json({ code: session.code, message: session.message });
@@ -181,6 +184,15 @@ const makeAuthMiddleware = ({ allowLocked = false } = {}) => async function auth
 const authMiddleware = makeAuthMiddleware();
 // only for DELETE /delete-account: a suspended or banned account may still delete itself (owner, 10 Dec 2026)
 const authMiddlewareAllowLocked = makeAuthMiddleware({ allowLocked: true });
+// only for GET /me: the suspended screen reads the account and its suspension (feat/account-suspension)
+const authMiddlewareMe = makeAuthMiddleware({ allowLockedScreen: true });
+// a locked account's lock with its reason code (User.suspension is select: false, so the login reply never carries it)
+async function lockWithCode(user) {
+  const held = accountStatus.lockOf(user);
+  if (!held.locked) return held;
+  const s = await User.findById(user._id).select("+suspension").lean();
+  return accountStatus.lockOf({ ...(user.toObject ? user.toObject() : user), suspension: s?.suspension ? { code: s.suspension.code } : undefined });
+}
 
 // Admin check against the database (the role in a token can be out of date). Phase A: an admin with this permission
 // (services/adminAccess.js; shadow mode until adminRbacEnforce).
@@ -481,7 +493,12 @@ router.post("/login", async (req, res) => {
 
     // suspended / banned (only while the accountStatusEnforce flag is on; admins never), after the password check so a
     // wrong password never reveals an account's status
-    const held = accountStatus.lockOf(user);
+    const held = await lockWithCode(user);
+    // feat/account-suspension: a client with the suspended screen signs in and shows it (its requests then get 403
+    // ACCOUNT_SUSPENDED, except the allowed ones); older clients get the 403 and no token, as before
+    if (held.locked && accountStatus.wantsScreen(req)) {
+      return res.json({ token: signToken(user), user: require("../utils/safeRecord").safeRecord(user.toObject()), suspension: accountStatus.lockBody(held, req) });
+    }
     if (held.locked) return res.status(403).json(accountStatus.lockBody(held));
 
     // Signed up but never confirmed the email: send a code, app opens the code screen
@@ -579,16 +596,16 @@ router.post("/signup/verify-otp", async (req, res) => {
     const user = await User.findById(userId).populate("university");
     if (!user) return res.status(404).json({ message: "Account not found." });
 
-    const sendLogin = () => {
-      const lock = accountStatus.lockOf(user); // plan P0-6, as in /login
-      if (lock.locked) return res.status(403).json(accountStatus.lockBody(lock));
+    const sendLogin = async () => {
+      const lock = await lockWithCode(user); // plan P0-6, as in /login
+      if (lock.locked && !accountStatus.wantsScreen(req)) return res.status(403).json(accountStatus.lockBody(lock));
       // owner (after P3b): the safe shape (no password, codes, push tokens, secrets, ID-card pictures)
       const userObj = require("../utils/safeRecord").safeRecord(user.toObject());
-      return res.json({ success: true, token: signToken(user), user: userObj });
+      return res.json({ success: true, token: signToken(user), user: userObj, ...(lock.locked ? { suspension: accountStatus.lockBody(lock, req) } : {}) });
     };
 
     // already confirmed (e.g. double tap): just sign in
-    if (user.emailVerified !== false) return sendLogin();
+    if (user.emailVerified !== false) return await sendLogin();
 
     const record = await OtpCode.findOne({ user: userId, purpose: SIGNUP_PURPOSE }).sort({ createdAt: -1 });
     if (!record) {
@@ -631,7 +648,7 @@ router.post("/signup/verify-otp", async (req, res) => {
       kind: "welcome",
     }).catch((err) => console.log("Mail Error:", err.message));
 
-    return sendLogin();
+    return await sendLogin();
   } catch (err) {
     console.error("❌ Sign-up verify error:", err);
     return res.status(500).json({ message: "Server error. Please try again." });
@@ -1176,7 +1193,7 @@ router.get("/packages/public", async (req, res) => {
 // GET CURRENT USER (ME)
 // (owner, after P3b: /me must come before /:id, which used to answer it with a 400)
 // ==========================================
-router.get("/me", authMiddleware, async (req, res) => {
+router.get("/me", authMiddlewareMe, async (req, res) => {
   try {
     const user = await User.findById(req.userId)
       .select("-password")
@@ -1191,6 +1208,8 @@ router.get("/me", authMiddleware, async (req, res) => {
       logo: user.logo || "",
       companyName: user.companyName || user.brandName || "",
       brandName: user.brandName || "",
+      // feat/account-suspension: only for a client with the suspended screen, only while suspended
+      ...(req.suspension ? { suspension: accountStatus.lockBody(req.suspension, req) } : {}),
     };
 
     res.json(userData);

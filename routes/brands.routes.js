@@ -32,11 +32,12 @@ const BRANDS_CACHE_KEY = "brands:approved";
 const BRANDS_CACHE_TTL = 120;
 
 async function loadApprovedBrands() {
+  // feat/account-suspension: a suspended brand is left out (after the cache, so it acts at once)
   const cached = await cache.get(BRANDS_CACHE_KEY);
-  if (cached) return JSON.parse(cached);
+  if (cached) return require("../services/suspension").dropHidden(JSON.parse(cached), (b) => b._id);
   const list = await queryApprovedBrands();
   await cache.set(BRANDS_CACHE_KEY, JSON.stringify(list), BRANDS_CACHE_TTL);
-  return list;
+  return require("../services/suspension").dropHidden(list, (b) => b._id);
 }
 
 // Loads approved brands with their cities (brand city + active branch cities)
@@ -258,7 +259,7 @@ router.get("/:brandId/offers", auth, async (req, res) => {
       brandApprovalStatus: "approved" // Only approved brands can have offers visible
     });
 
-    if (!brand) {
+    if (!brand || await require("../services/suspension").isHidden(brand._id)) { // feat/account-suspension: a suspended brand's offers are hidden
       return res.status(404).json({ 
         success: false,
         message: "Brand not found or not approved" 
@@ -310,6 +311,10 @@ router.get("/:brandId", auth, async (req, res) => {
           message: "This brand is not yet approved" 
         });
       }
+    }
+    // feat/account-suspension: a suspended brand's page is hidden (admins with brands.view still see it)
+    if (await require("../services/suspension").isHidden(brand._id) && !(await require("../services/adminAccess").allowedFor(req.userId, "brands.view", "GET /api/brands/:brandId"))) {
+      return res.status(404).json({ success: false, message: "Brand not found" });
     }
     
     res.json({

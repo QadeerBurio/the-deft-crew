@@ -130,6 +130,8 @@ router.get('/', async (req, res) => {
       ];
     }
 
+    Object.assign(query, await require("../services/suspension").ownerNin("ownerId")); // feat/account-suspension: suspended owners' listings hidden
+
     const pageNum = parseInt(page, 10);
     const limitNum = parseInt(limit, 10);
     const skip = (pageNum - 1) * limitNum;
@@ -220,7 +222,8 @@ router.get('/:id', async (req, res) => {
       .populate('ownerId', 'name email profileImage role')
       .lean();
       
-    if (!listing) {
+    // feat/account-suspension: a suspended owner's listing is hidden
+    if (!listing || await require("../services/suspension").isHidden(listing.ownerId?._id || listing.ownerId)) {
       return res.status(404).json({ error: 'Listing not found' });
     }
 

@@ -95,7 +95,7 @@ async function student(req, res, next) {
     const lock = user ? accountStatus.lockOf(user) : null;
     if (!user || user.role !== "student" || lock?.locked) {
       session.clearCookie(res);
-      return lock?.locked ? res.status(401).json(accountStatus.lockBody(lock)) : fail(res, 401, "SIGNED_OUT", "log in to continue");
+      return lock?.locked ? res.status(401).json(accountStatus.lockBody(lock, req)) : fail(res, 401, "SIGNED_OUT", "log in to continue");
     }
     req.user = user;
     req.userId = String(user._id);
@@ -172,7 +172,7 @@ router.post("/login", fromSite(), wrap(async (req, res) => {
   // after the password check, so a wrong password never reveals what kind of account it is
   if (user.role !== "student") return fail(res, 403, "PARTNER_ACCOUNT", "Please use the partner portal", { url: PARTNER_PORTAL });
   const held = accountStatus.lockOf(user);
-  if (held.locked) return res.status(403).json(accountStatus.lockBody(held));
+  if (held.locked) return res.status(403).json(accountStatus.lockBody(held, req));
   if (user.emailVerified === false) return fail(res, 403, "VERIFY_IN_APP", "confirm your email in the tdc app first, then log in here.");
   session.setCookie(res, session.sign(user));
   res.json({ user: meOf(user) });

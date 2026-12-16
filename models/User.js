@@ -91,6 +91,38 @@ const userSchema = new mongoose.Schema(
     suspensionExpiry: {
       type: Date
     },
+    // feat/account-suspension (services/suspension.js): set only when an admin suspends an account from the portal.
+    // Missing on every account before it (and on suspensions from the older report flows). select: false, so the
+    // admin's note and id never leave in /login, /me or any other reply that sends the user's own record.
+    //   accountStatus "suspended" + suspensionExpiry = until (null = permanently) + suspensionReason = the reason in
+    //   plain words (older apps show it); here the reason code, the admin's note, who and when.
+    suspension: {
+      type: new mongoose.Schema({
+        code: { type: String, enum: ["spam", "fake_account", "code_misuse", "abuse", "other"] },
+        note: { type: String, maxlength: 500 },
+        by: { type: mongoose.Schema.Types.ObjectId, ref: "User" },
+        at: { type: Date },
+        emailed: { type: Boolean },
+        liftedAt: { type: Date },
+        // the "your account is active again" push and e-mail are owed (set with the lift, cleared when sent once)
+        liftNoticePending: { type: Boolean },
+      }, { _id: false }),
+      default: undefined,
+      select: false,
+    },
+    // every suspend / extend / lift on this account (newest last, at most 50); admins only
+    suspensionHistory: {
+      type: [new mongoose.Schema({
+        action: { type: String, enum: ["suspend", "extend", "lift", "auto_lift", "appeal_lift"] },
+        code: { type: String },
+        note: { type: String, maxlength: 500 },
+        until: { type: Date, default: null },
+        by: { type: mongoose.Schema.Types.ObjectId, ref: "User", default: null },
+        at: { type: Date },
+      }, { _id: false })],
+      default: undefined,
+      select: false,
+    },
 
     // --- CONFESSION SAFETY (plan P4-1 / P4-1b, flag confessionSafety). All optional. ---
     // the confession rules were accepted (the app shows them once before the first post)
@@ -407,6 +439,8 @@ userSchema.index({ university: 1, role: 1 });
 userSchema.index({ role: 1, city: 1 });
 userSchema.index({ brandApprovalStatus: 1, role: 1 }); // For filtering brands
 userSchema.index({ accountStatus: 1 });
+// feat/account-suspension: the "active again" notices still owed (services/suspensionExpiry.js); only those rows
+userSchema.index({ "suspension.liftNoticePending": 1 }, { partialFilterExpression: { "suspension.liftNoticePending": true } });
 userSchema.index({ blockedUsers: 1 });
 userSchema.index({ 'pushTokens.token': 1 });
 

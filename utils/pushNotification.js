@@ -410,7 +410,9 @@ const sendToUser = async (userId, title, body, extraDataIn = {}) => {
       return { sent: false, reason: 'pref_off' };
     }
     const budget = require('../services/pushBudget');
-    const user = await User.findById(userId).select(budget.configured() ? 'pushTokens role' : 'pushTokens').lean();
+    const user = await User.findById(userId).select('pushTokens role accountStatus suspensionExpiry').lean();
+    // feat/account-suspension: a suspended account gets no pushes (only while enforcement is on, as everywhere)
+    if (user && require('../services/accountStatus').lockOf(user).locked) return { sent: false, reason: 'suspended' };
     // N-2 (pushBudgetV1 on for this account): the shared daily budget and quiet hours (not for personal pushes)
     if (user && budget.configured() && budget.onFor({ _id: userId, role: user.role }) && (user.pushTokens || []).some((e) => e?.token && Expo.isExpoPushToken(e.token))) {
       const b = await budget.allow({ _id: userId, role: user.role }, budgetClass || budget.classify(extraData.type, extraData.notificationType));
@@ -468,7 +470,8 @@ const sendPushNotification = async (targetToken, title, body, extraData = {}) =>
   });
 
   // the stored project of this token, if the app sent one
-  const owner = await User.findOne({ 'pushTokens.token': targetToken }, { 'pushTokens.$': 1 }).lean().catch(() => null);
+  const owner = await User.findOne({ 'pushTokens.token': targetToken }, { 'pushTokens.$': 1, role: 1, accountStatus: 1, suspensionExpiry: 1 }).lean().catch(() => null);
+  if (owner && require('../services/accountStatus').lockOf(owner).locked) return { sent: false, reason: 'suspended' }; // feat/account-suspension
   const pairs = await sendMessages([message], null, projectOfEntries(owner?.pushTokens));
   const ok = pairs.some((p) => p.ticket.status === 'ok');
   return ok ? { sent: true } : { sent: false, reason: 'send_failed' };

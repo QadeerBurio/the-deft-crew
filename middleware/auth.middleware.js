@@ -8,10 +8,13 @@ const User = require("../models/User");
 // routes/jobs.routes.js loads its own full user and is not affected.
 const REQ_USER_FIELDS = "_id role name email university phone location headline adminAccess"; // adminAccess: Phase A (admins only; read on every request, so access changes act at once)
 // read only for the lock-out check (plan P0-6) and removed again before req.user is set, so routes see the same fields
-const STATUS_FIELDS = "accountStatus suspensionExpiry suspensionReason";
-const { lockOf, lockBody } = require("../services/accountStatus");
+// (+suspension: the reason code for the suspended screen, feat/account-suspension; select: false on the model)
+const STATUS_FIELDS = "accountStatus suspensionExpiry suspensionReason suspension";
+const { lockOf, lockBody, lockStatus } = require("../services/accountStatus");
 
-module.exports = async (req, res, next) => {
+// allowLocked (feat/account-suspension, only routes/account.routes.js): a suspended account gets through with
+// req.suspension set (its own suspension and appeal); everyone else as below.
+const makeAuth = ({ allowLocked = false } = {}) => async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
     
@@ -63,7 +66,7 @@ module.exports = async (req, res, next) => {
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     
     // Get user from database
-    const user = await User.findById(decoded.id).select(`${REQ_USER_FIELDS} ${STATUS_FIELDS}`).lean();
+    const user = await User.findById(decoded.id).select(`${REQ_USER_FIELDS} accountStatus suspensionExpiry suspensionReason +suspension`).lean();
     if (!user) {
       return res.status(401).json({ message: "User not found" });
     }
@@ -71,9 +74,11 @@ module.exports = async (req, res, next) => {
     // existing handling signs the account out; the next login then shows the reason.
     const lock = lockOf(user);
     for (const f of STATUS_FIELDS.split(" ")) delete user[f];
-    if (lock.locked) {
-      return res.status(401).json(lockBody(lock));
+    if (lock.locked && !allowLocked) {
+      // 401 as before for older clients (the app signs out); 403 for a client with the suspended screen
+      return res.status(lockStatus(req, 401)).json(lockBody(lock, req));
     }
+    if (allowLocked) req.suspension = lock.locked ? lock : null;
     // Phase A (adminSessionsV1): an admin token needs a live session (12 hours idle ends it)
     const session = await require("../services/adminSessions").check(decoded, user);
     if (!session.ok) return res.status(401).json({ code: session.code, message: session.message });
@@ -99,3 +104,6 @@ module.exports = async (req, res, next) => {
     return res.status(401).json({ message: "Authentication failed", error: err.message });
   }
 };
+
+module.exports = makeAuth();
+module.exports.allowLocked = makeAuth({ allowLocked: true });

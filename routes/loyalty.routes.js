@@ -202,6 +202,8 @@ router.post("/quotes", auth, role("brand"), handle(async (req, res) => {
   const offer = await Offer.findById(offerId).select("brand discountPercentage status").lean();
   if (!offer) return fail(req, res, 404, "NOT_FOUND", "Offer not found");
   if (String(offer.brand) !== String(req.userId)) return fail(req, res, 403, "NOT_YOUR_OFFER", "This offer belongs to another brand");
+  const paused = await require("../services/suspension").pausedStudent(studentId); // feat/account-suspension: codes paused
+  if (paused) return fail(req, res, 403, paused.code, paused.message);
   const q = await loyalty.quoteFor({ brandId: req.userId, studentId, offerId, branchId });
   // discountPercentage: what to apply now (the loyalty % when loyalty applies, else the offer's)
   const discountPercentage = q.applies ? q.discountPct : Number(offer.discountPercentage) || 0;
@@ -243,6 +245,10 @@ router.get("/admin/ledger", auth, role("admin"), handle(async (req, res) => {
 router.post("/rewards/:id/use", auth, role("brand"), handle(async (req, res) => {
   if (!flagOn(req.userId, "brand")) return fail(req, res, 404, "LOYALTY_OFF", "Loyalty is not available for your brand yet");
   const key = (req.get("Idempotency-Key") || req.body?.idempotencyKey || "").trim() || null;
+  // feat/account-suspension: a suspended student's rewards are paused (kept for later)
+  const owner = isId(req.params.id) ? await require("../models/LoyaltyReward").findById(req.params.id).select("student").lean() : null;
+  const paused = owner && await require("../services/suspension").pausedStudent(owner.student);
+  if (paused) return fail(req, res, 403, paused.code, paused.message);
   const out = await loyalty.useReward({ rewardId: req.params.id, brandId: req.userId, actor: req.userId, billAmount: req.body?.billAmount, useKey: key });
   const r = out.reward;
   ok(req, res, { id: String(r._id), status: r.status, label: r.label, kind: r.kind, usedAt: r.usedAt, billAmount: r.billAmount, savedAmount: r.savedAmount, duplicate: out.duplicate }, out.duplicate ? 200 : 201);
