@@ -14,6 +14,7 @@ const { generateCode } = require('./rewardCodes');
 const { validateTrigger, triggered } = require('./voucherTriggers');
 const { snapshotVoucher, issueWallet } = require('./voucherWallet');
 const { recordSafe } = require('../domainEvents');
+const { rewardRedeemMethods, sharedMethods, primaryMethod } = require('../../utils/redeemMethod');
 
 function approvalReady(campaign) {
   const approval = campaign.approval;
@@ -80,8 +81,13 @@ async function validate(raw) {
     _id: { $in: ids }, 'voucher.version': 2, 'voucher.poolOnly': true,
   }) !== ids.length) throw new TypeError('Choose different QR vouchers marked for campaign pools.');
   if (scope !== 'single') {
-    const rows = await Reward.find({ _id: { $in: ids } }).select('brands').lean();
+    const rows = await Reward.find({ _id: { $in: ids } }).select('brands voucher redeemMethods').lean();
     if (new Set(rows.map(row => String(row.brands?.[0]))).size !== ids.length) throw new TypeError('Use one voucher per brand in a wallet campaign.');
+    // a wallet redeems by the methods all its vouchers share (feat/redeem-methods): they must share at least one
+    const all = rows.map(rewardRedeemMethods);
+    if (!['qr', 'code'].some(m => all.every(ms => ms.includes(m)))) {
+      throw new TypeError('The vouchers in a wallet campaign must share a way to redeem (QR at counter or promo code).');
+    }
   }
   if (issueLimit != null && (!Number.isSafeInteger(issueLimit) || issueLimit < 1 || issueLimit > 1000000)) {
     throw new TypeError('Enter a positive campaign issue limit.');
@@ -214,8 +220,8 @@ async function catalog(student) {
     const walletMode = ['pick_one', 'pass'].includes(campaign.scope);
     return {
       _id: campaign._id, title: campaign.title, description: campaign.description, claimMode: 'free', costPoints: 0,
-      // a campaign hands out pool vouchers, which are always QR brand vouchers (options() reads only version 2)
-      redeemMethod: 'qr',
+      // a campaign hands out its pool's vouchers: the methods they all share (feat/redeem-methods)
+      ...(() => { const ms = sharedMethods(pool.map(({ reward }) => reward)); return { redeemMethod: primaryMethod(ms), redeemMethods: ms }; })(),
       voucherCampaign: true, distribution: campaign.distribution || 'open', walletMode: walletMode ? campaign.scope : undefined, requiresBrand: !walletMode && campaign.strategy === 'choose',
       entered: !!entered,
       canRedeem: !entered && !already && pool.length > 0 && (!campaign.issueLimit || count < campaign.issueLimit),
@@ -259,7 +265,7 @@ async function claim(campaignId, student, selection, code, { automatic = false, 
         voucherProfile: { university: student.university || undefined, gender: student.gender, city: student.city, verified: student.status === 'Verified' },
         code: generateCode('TDC'), expiresAt: voucherExpiry(reward), status: 'active',
         snapshot: { title: reward.title, description: reward.description, brands: [brand._id], benefit: reward.benefit,
-          voucher: snapshotVoucher(voucher) },
+          voucher: snapshotVoucher(voucher), redeemMethods: rewardRedeemMethods(reward) }, // fixed at claim (feat/redeem-methods)
       }, voucher.totalStock, { campaignIssueLimit: campaign.issueLimit, universityStock: allocation?.stock,
         dailyCap: voucher.dailyCap, weeklyCap: voucher.weeklyCap, genderStock: genderAllocation(voucher, student.gender)?.stock, perUserLimit: reward.perUserLimit });
       await recordSafe('voucher.campaign.claimed', String(redemption._id), {

@@ -89,6 +89,9 @@ const redemptionSchema = new mongoose.Schema(
         }, { _id: false }), default: undefined,
       },
       kind: String,
+      // how this code can be redeemed, copied from the reward at claim (feat/redeem-methods): ["qr"], ["code"] or
+      // ["qr", "code"]. Codes issued before it have none: utils/redeemMethod derives today's behaviour for them
+      redeemMethods: { type: [String], default: undefined },
       brand: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
       brands: { type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'User' }], default: undefined },
     },

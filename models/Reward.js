@@ -60,6 +60,9 @@ const rewardSchema = new mongoose.Schema(
     stock: { type: Number, default: null },
     perUserLimit: { type: Number, default: 1 },
     active: { type: Boolean, default: true },
+    // how students redeem it (feat/redeem-methods): ["qr"] (QR at counter), ["code"] (promo code) or both. Unset on
+    // rewards made before: a QR brand voucher is ["qr"], anything else ["code"] (utils/redeemMethod); never rewritten
+    redeemMethods: { type: [String], default: undefined },
     kind: {
       type: String,
       enum: ['promo_code', 'brand_perk', 'tdc_card_discount'],

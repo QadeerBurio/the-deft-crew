@@ -181,24 +181,27 @@ const snap = (model) => JSON.stringify(rows(model).map((d) => ({ ...d, updatedAt
   check("…sending a kind changes nothing (no longer accepted)", r.status === 200 && rewardRow(ids.RPerk).kind === "brand_perk", brief(r));
   r = await call("PUT", `/api/admin/engagement/rewards/${ids.RPerk}`, { tok: T.admin, body: { redeemMethod: "code", title: "perk kind" } });
   check("…its own method → saved", r.status === 200, brief(r));
+  // feat/redeem-methods: methods are add-only while students hold codes; an older form's single field changes nothing on edit
   r = await call("PUT", `/api/admin/engagement/rewards/${ids.RPerk}`, { tok: T.admin, body: { redeemMethod: "qr" } });
-  check("…switching the method → refused (set at creation)", r.status === 400 && /set when the reward is created/.test(r.json?.message || ""), brief(r));
-  r = await call("PUT", `/api/admin/engagement/rewards/${ids.RQr}`, { tok: T.admin, body: { redeemMethod: "code" } });
-  check("a QR voucher can't become a promo code", r.status === 400, brief(r));
+  check("…an older form's single method on edit changes nothing", r.status === 200 && !rewardRow(ids.RPerk).redeemMethods, brief(r));
+  r = await call("PUT", `/api/admin/engagement/rewards/${ids.RPerk}`, { tok: T.admin, body: { redeemMethods: ["qr"] } });
+  check("…dropping Promo code while students hold its codes → 409", r.status === 409 && r.json?.code === "REDEEM_METHOD_IN_USE", brief(r));
+  r = await call("PUT", `/api/admin/engagement/rewards/${ids.RPerk}`, { tok: T.admin, body: { redeemMethods: ["qr", "code"] } });
+  check("…adding QR at counter → saved (both)", r.status === 200 && JSON.stringify(rewardRow(ids.RPerk).redeemMethods) === '["qr","code"]', brief(r));
 
   console.log("── new rewards: one required choice");
   const campaign = { title: "new campaign", costPoints: 30, claimMode: "points", active: false, brands: [String(ids.A)], validDays: 30, perUserLimit: 1 };
   r = await call("POST", "/api/admin/engagement/rewards", { tok: T.admin, body: campaign });
-  check("no method → 400 with a plain message", r.status === 400 && /QR at counter or promo code/.test(r.json?.message || ""), brief(r));
+  check("no method → 400 with a plain message", r.status === 400 && /QR at counter, promo code or both/.test(r.json?.message || ""), brief(r));
   r = await call("POST", "/api/admin/engagement/rewards", { tok: T.admin, body: { ...campaign, redeemMethod: "tdc_card" } });
   check("an unknown method (\"tdc card\") → 400", r.status === 400, brief(r));
   r = await call("POST", "/api/admin/engagement/rewards", { tok: T.admin, body: { ...campaign, redeemMethod: "qr" } });
-  check("QR at counter without a brand voucher → 400", r.status === 400 && /brand vouchers/.test(r.json?.message || ""), brief(r));
+  check("a reward campaign by QR at counter → 201 (any type can use any method since feat/redeem-methods)", r.status === 201 && JSON.stringify(r.json?.redeemMethods) === '["qr"]', brief(r));
   r = await call("POST", "/api/admin/engagement/rewards", { tok: T.admin, body: { ...campaign, redeemMethod: "code", kind: "brand_perk" } });
   check("Promo code → 201, Promo code; a sent kind is ignored", r.status === 201 && r.json?.kind !== "brand_perk", `${brief(r)} kind=${r.json?.kind}`);
   const qrBody = { title: "new QR voucher", active: false, brands: [String(ids.A)], claimMode: "free", costPoints: 0, validDays: 7, benefit: { kind: "percent", value: 10 }, voucher: { version: 2, totalStock: 5 } };
   r = await call("POST", "/api/admin/engagement/rewards", { tok: T.admin, body: { ...qrBody, redeemMethod: "code" } });
-  check("Promo code with a QR brand voucher → 400", r.status === 400, brief(r));
+  check("a QR brand voucher by promo code → 201", r.status === 201 && JSON.stringify(r.json?.redeemMethods) === '["code"]', brief(r));
   r = await call("POST", "/api/admin/engagement/rewards", { tok: T.admin, body: { ...qrBody, redeemMethod: "qr" } });
   check("QR at counter with a QR brand voucher → 201", r.status === 201 && redeem.rewardRedeemMethod(r.json) === "qr", brief(r));
 

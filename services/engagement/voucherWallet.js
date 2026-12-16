@@ -6,6 +6,7 @@ const voucherOffer = require('./voucherOffer');
 const { billBelowMinimum } = require('./rewardRules');
 const { generateCode } = require('./rewardCodes');
 const { recordSafe } = require('../domainEvents');
+const { sharedMethods } = require('../../utils/redeemMethod');
 
 function periodKey(now, frequency) {
   const { date, day } = localTime(now);
@@ -45,7 +46,9 @@ async function issueWallet(campaign, student, pool, observations, source, automa
         voucherAutoIssued: automatic || undefined, voucherIssueSource: source, voucherEligibility: observations,
         voucherUniversity: student.university || undefined,
         voucherProfile: { university: student.university || undefined, gender: student.gender, city: student.city, verified: student.status === 'Verified' },
-        snapshot: { title: campaign.title, description: campaign.description, brands: entries.map(row => row.brand), voucher: { version: 2 } },
+        // a wallet redeems only by the methods every voucher in it shares (feat/redeem-methods)
+        snapshot: { title: campaign.title, description: campaign.description, brands: entries.map(row => row.brand), voucher: { version: 2 },
+          redeemMethods: sharedMethods(pool.map(({ reward }) => reward)) },
         wallet: { mode: campaign.scope, entries, completionPoints: campaign.completionPoints, usage: campaign.usage },
       });
       await recordSafe('voucher.wallet.issued', String(result._id), {
