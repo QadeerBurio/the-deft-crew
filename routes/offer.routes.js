@@ -650,10 +650,14 @@ router.get("/my-total-savings", auth, async (req, res) => {
 });
 
 // The signed-in user's OWN recorded redemptions (brand scan or promo code), newest first.
-// Only { redemptionId, offerId, redeemedAt }: no bill, saving, offer details or user data.
+// Only { redemptionId, offerId, redeemedAt } and, when one is stored, savedAmount (the PKR the student saved: their
+// own number, Meta's Purchase value on the phone after their consent); no bill, offer details or user data. A 0 or
+// missing amount is left out (the archive's default is 0). Older app builds ignore the extra field.
 // ?since=<ISO date> narrows it; never more than 30 days back. Used by the app to report
 // tdc_discount_redeemed to Meta (with the student's consent, checked on the phone).
 const MY_REDEMPTIONS_MAX_DAYS = 30;
+// { savedAmount } only for a stored positive number (PKR, rounded to paisa); otherwise nothing
+const savedOf = (v) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? { savedAmount: Math.round(v * 100) / 100 } : {});
 const MY_REDEMPTIONS_LIMIT = 100;
 router.get("/my-redemptions", auth, async (req, res) => {
   try {
@@ -668,7 +672,7 @@ router.get("/my-redemptions", auth, async (req, res) => {
     const from = since && !Number.isNaN(since.getTime()) && since > floor ? since : floor;
 
     const offers = await Offer.find({ "redemptions.student": req.userId })
-      .select("_id redemptions._id redemptions.student redemptions.redeemedAt redemptions.reversedAt")
+      .select("_id redemptions._id redemptions.student redemptions.redeemedAt redemptions.reversedAt redemptions.savedAmount")
       .lean();
 
     const redemptions = [];
@@ -678,16 +682,16 @@ router.get("/my-redemptions", auth, async (req, res) => {
         if (r.reversedAt) continue; // a store order cancelled / refunded after it counted
         const at = new Date(r.redeemedAt);
         if (Number.isNaN(at.getTime()) || at < from) continue;
-        redemptions.push({ redemptionId: String(r._id), offerId: String(offer._id), redeemedAt: at.toISOString() });
+        redemptions.push({ redemptionId: String(r._id), offerId: String(offer._id), redeemedAt: at.toISOString(), ...savedOf(r.savedAmount) });
       }
     }
     // redemptions at brands whose account was deleted: same ids as before the deletion
     const archived = await RedemptionArchive.find({ kind: "redemption", student: req.userId, redeemedAt: { $gte: from } })
-      .select("redemptionId offerId redeemedAt")
+      .select("redemptionId offerId redeemedAt savedAmount")
       .lean();
     for (const r of archived) {
       if (!r.redemptionId || !r.offerId) continue;
-      redemptions.push({ redemptionId: String(r.redemptionId), offerId: String(r.offerId), redeemedAt: new Date(r.redeemedAt).toISOString() });
+      redemptions.push({ redemptionId: String(r.redemptionId), offerId: String(r.offerId), redeemedAt: new Date(r.redeemedAt).toISOString(), ...savedOf(r.savedAmount) });
     }
     redemptions.sort((a, b) => (a.redeemedAt < b.redeemedAt ? 1 : -1));
     res.json({ redemptions: redemptions.slice(0, MY_REDEMPTIONS_LIMIT) });
