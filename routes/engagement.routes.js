@@ -31,6 +31,7 @@ const goalsSvc = require('../services/engagement/goals'); // P5c (onboardingGoal
 const { track } = require('../services/engagement');
 const { dayKey, semesterKey } = require('../utils/karachiTime');
 const { rewardRedeemMethod, redemptionRedeemMethod } = require('../utils/redeemMethod');
+const { brandStudent, brandStudentPopulate } = require('../utils/brandStudent');
 const CodeGenerator = require('../services/codeGenerator');
 const mongoose = require('mongoose');   // 🆕
 const { total: totalBadges } = require('../config/badges'); // ✅ FIXED
@@ -101,7 +102,7 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, lookupLimit, async 
     const normalized = String(code).trim().toUpperCase();
 
     const redemption = await RewardRedemption.findOne(scan ? { _id: scan.sub, 'snapshot.voucher.version': 2 } : { code: normalized })
-      .populate('user', 'name email rollNo profileImage university')
+      .populate(brandStudentPopulate('user'))
       .populate({
         path: 'reward',
         select: 'title description costPoints kind brand brands validDays active',
@@ -165,14 +166,8 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, lookupLimit, async 
         createdAt: redemption.createdAt,
         expiresAt: redemption.expiresAt,
         usedAt: redemption.usedAt,
-        user: !qrOnly && redemption.user
-          ? {
-              name: redemption.user.name,
-              email: redemption.user.email,
-              rollNo: redemption.user.rollNo,
-              image: redemption.user.profileImage,
-            }
-          : null,
+        // brands see the student's first name and university only (feat/brand-privacy)
+        user: !qrOnly ? brandStudent(redemption.user) : null,
         reward: {
           title: redemption.reward?.title || redemption.snapshot?.title,
           description:
@@ -183,6 +178,8 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, lookupLimit, async 
           voucher: voucher ? { ...voucher, branches: voucherBranches } : undefined,
           benefit: redemption.snapshot?.benefit?.kind ? redemption.snapshot.benefit : null,
           brand: issuedBrands.length ? issuedBrands.map(id => brandNames.get(String(id)) || 'Brand').join(', ') : null,
+          // an older reward saved for all brands (feat/brand-privacy: new rewards must name their brands)
+          platformWide: !issuedBrands.length,
         },
       },
     });
@@ -367,7 +364,7 @@ router.get('/brand/redemptions', auth, requireBrand, async (req, res) => {
     const items = await RewardRedemption.find(await brandHistoryFilter(req.userId))
       .sort({ createdAt: -1 })
       .limit(500)
-      .populate('user', 'name email rollNo')
+      .populate(brandStudentPopulate('user'))
       .populate('reward', 'title costPoints brand')
       .lean();
 
@@ -379,9 +376,7 @@ router.get('/brand/redemptions', auth, requireBrand, async (req, res) => {
       createdAt: r.createdAt,
       expiresAt: r.expiresAt,
       usedAt: r.usedAt,
-      user: r.user
-        ? { name: r.user.name, email: r.user.email, rollNo: r.user.rollNo }
-        : null,
+      user: brandStudent(r.user),
       rewardTitle: r.snapshot?.title || r.reward?.title || 'reward',
       redeemMethod: redemptionRedeemMethod(r),
       bill: r.bill,

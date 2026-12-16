@@ -180,7 +180,7 @@ const sum = (list, f) => list.reduce((t, x) => t + f(x), 0);
   r = await call("/api/offers/savings-report", BA);
   check("the store order is listed once, as online (Woo)", (r.json || []).filter((x) => x.bill === 2000).length === 1 && (r.json || []).find((x) => x.bill === 2000)?.platform === "woocommerce");
   const gone = (r.json || []).find((x) => x.bill === 500);
-  check("the deleted student's sale is listed without a name (as before); the test student's isn't listed", gone && gone.name === "N/A" && gone.email === "" && !(r.json || []).some((x) => x.bill === 800), JSON.stringify(gone));
+  check("the deleted student's sale is listed without a name (as before; no e-mail field for brands since feat/brand-privacy); the test student's isn't listed", gone && gone.name === "N/A" && !("email" in gone) && !(r.json || []).some((x) => x.bill === 800), JSON.stringify(gone));
 
   // the metrics page: the same revenue
   r = await call("/api/analytics/admin/metrics?preset=30d", ADMIN);

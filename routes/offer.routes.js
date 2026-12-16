@@ -13,6 +13,7 @@ const Branch = require("../models/Branch");
 // An offer past its "valid until" day (Karachi) counts as archived at once (services/offerExpiry.js archives it
 // within a minute; utils/offerDates.js).
 const { parseValidUntil, offerEnded, notEndedQuery, karachiDay } = require("../utils/offerDates");
+const { firstName, brandStudent, brandStudentPopulate, universityOf } = require("../utils/brandStudent");
 const notArchived = () => ({ status: { $ne: "archived" }, ...notEndedQuery() });
 const isArchived = (offer) => offer?.status === "archived" || offerEnded(offer);
 // an offer needs a way to redeem it: in-store (QR at the counter) and / or online (a promo code)
@@ -729,6 +730,52 @@ router.get("/my-redemptions", auth, async (req, res) => {
 });
 
 // REPORT: Brand's list of students who claimed offers
+// one row of the brand's claims: first name and university only (feat/brand-privacy)
+function claimRow(offer, student) {
+  const studentRedemptions = live(offer.redemptions).filter((r) => r.student.toString() === student._id.toString());
+  const shown = brandStudent(student);
+  return {
+    _id: student._id,
+    name: shown.name,
+    universityName: shown.university || "N/A",
+    offerId: offer._id.toString(),
+    offerTitle: offer.title || 'Offer',
+    discountPercentage: offer.discountPercentage || 0,
+    claimedAt: offer.createdAt,
+    redemptionsCount: studentRedemptions.length,
+    totalSaved: studentRedemptions.reduce((sum, r) => sum + r.savedAmount, 0),
+  };
+}
+
+// POST /claimed-users/match (feat/brand-privacy): the brand's manual check. It types the name, roll number and
+// university from the student's card; the server compares them and answers with the matching claims (first name +
+// university). The brand never receives a roll number or e-mail; 20 checks a minute per brand.
+const claimMatchLimit = require("express-rate-limit").rateLimit({
+  windowMs: 60_000, limit: 20, keyGenerator: (req) => String(req.userId), standardHeaders: true, legacyHeaders: false,
+  message: { message: "Too many checks. Wait a minute and try again." },
+});
+router.post("/claimed-users/match", auth, claimMatchLimit, async (req, res) => {
+  try {
+    const user = await User.findById(req.userId).lean().select('role');
+    if (!user || user.role !== "brand") return res.status(403).json({ message: "Only brands allowed" });
+    const norm = (v) => String(v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+    const want = { name: norm(req.body?.name), rollNo: norm(req.body?.rollNo), university: norm(req.body?.university) };
+    if (!want.name || !want.rollNo || !want.university) {
+      return res.status(400).json({ message: "Enter the student's name, roll number and university." });
+    }
+    const offers = await Offer.find({ brand: req.userId })
+      .populate({ path: "claimedBy", select: "name rollNo university universityName", populate: { path: "university", select: "name" } })
+      .lean();
+    const matches = offers.flatMap((offer) => (offer.claimedBy || []).filter((st) => st &&
+      norm(st.name) === want.name && norm(st.rollNo) === want.rollNo && norm(universityOf(st)) === want.university)
+      .map((st) => claimRow(offer, st)));
+    res.json(matches);
+  } catch (err) {
+    console.error("[offer.routes] claim match:", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
+  }
+});
+
 router.get("/claimed-users", auth, async (req, res) => {
   try {
     const user = await User.findById(req.userId).lean().select('role');
@@ -738,41 +785,11 @@ router.get("/claimed-users", auth, async (req, res) => {
     }
 
     const offers = await Offer.find({ brand: req.userId })
-      .populate({
-        path: "claimedBy",
-        select: "name email rollNo university universityName",
-        populate: {
-          path: "university",
-          select: "name",
-        },
-      })
+      .populate(brandStudentPopulate("claimedBy"))
       .lean()
       .exec();
 
-    const claimedUsers = offers.reduce((acc, offer) => {
-      offer.claimedBy.forEach(student => {
-        const studentRedemptions = live(offer.redemptions).filter(
-          r => r.student.toString() === student._id.toString()
-        );
-        
-        acc.push({
-          _id: student._id,
-          name: student.name || 'Student',
-          email: student.email || '',
-          rollNo: student.rollNo || "N/A",
-          universityName: student.university?.name || student.universityName || "N/A",
-          offerId: offer._id.toString(),
-          offerTitle: offer.title || 'Offer',
-          discountPercentage: offer.discountPercentage || 0,
-          claimedAt: offer.createdAt,
-          redemptionsCount: studentRedemptions.length,
-          totalSaved: studentRedemptions.reduce((sum, r) => sum + r.savedAmount, 0)
-        });
-      });
-      return acc;
-    }, []);
-
-    res.json(claimedUsers);
+    res.json(offers.flatMap((offer) => (offer.claimedBy || []).filter(Boolean).map((student) => claimRow(offer, student))));
   } catch (err) {
     console.error(err);
     res.status(500).json({ message: GENERIC_500 });
@@ -789,9 +806,8 @@ router.get("/savings-report", auth, async (req, res) => {
     // where each code was used: the store it was made on, else the brand's platform ("none" = checked by hand)
     const brandPlatform = brandUser?.platform || 'none';
     const out = rows.sort((a, b) => new Date(b.at) - new Date(a.at)).map((r) => ({
-      name: r.student?.name || "N/A",
-      rollNo: r.student?.rollNo || "N/A",
-      email: r.student?.email || "",
+      // first name and university only (feat/brand-privacy)
+      name: r.student ? firstName(r.student.name) : "N/A",
       university: r.student?.university?.name || r.student?.universityName || "N/A",
       brand: r.offerTitle || 'Brand',
       bill: r.bill,
@@ -1050,12 +1066,11 @@ router.get("/pending-scans", auth, async (req, res) => {
       .limit(50)).map((scan) => scan.toScan());
     
     const formattedScans = brandScans.map(scan => ({
+      // first name and university only (feat/brand-privacy); the stored scan is unchanged
       studentId: scan.studentId,
-      name: scan.name,
-      rollNo: scan.rollNo,
-      university: scan.university,
+      name: firstName(scan.name),
+      university: scan.universityName || scan.university || 'University',
       universityName: scan.universityName || scan.university || 'University',
-      email: scan.email,
       offerId: scan.offerId,
       offerTitle: scan.offerTitle,
       discountPercentage: scan.discountPercentage,
@@ -1445,11 +1460,10 @@ router.get("/brand/:brandId/redemptions", auth, async (req, res) => {
     const rows = await brandSales.salesRows({ brandIds: [brandId], populate: true });
     const brandUser = await User.findById(brandId).select("platform").lean();
     const brandPlatform = brandUser?.platform || 'none';
+    const forBrand = requester.role === 'brand'; // feat/brand-privacy: a brand sees first name + university only
     const list = rows.sort((a, b) => new Date(b.at) - new Date(a.at)).map((r) => ({
-      studentName: r.student?.name || "N/A",
-      rollNo: r.student?.rollNo || "N/A",
-      email: r.student?.email || "",
-      phone: r.student?.phone || "",
+      studentName: r.student ? (forBrand ? firstName(r.student.name) : r.student.name || "N/A") : "N/A",
+      ...(forBrand ? {} : { rollNo: r.student?.rollNo || "N/A", email: r.student?.email || "", phone: r.student?.phone || "" }),
       university: r.student?.university?.name || r.student?.universityName || "N/A",
       offerTitle: r.offerTitle || "Offer",
       offerImage: r.offerImage,

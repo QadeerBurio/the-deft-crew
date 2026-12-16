@@ -283,8 +283,10 @@ const withEnv = (vars, fn) => { const old = {}; for (const [k, v] of Object.entr
   r = await call("POST", "/api/offers/scan-verify", { tok: T.S2, body: { offerId: String(ids.oB) } });
   check("the same student at another brand → a separate pending scan", r.status === 200 && rows("PendingScan", (p) => same(p.student, ids.S2) && p.status === "pending").length === 2);
   r = await call("GET", "/api/offers/pending-scans", { tok: T.A });
-  const keys = "studentId,name,rollNo,university,universityName,email,offerId,offerTitle,discountPercentage,scannedAt,status,redemptionsUsed,maxRedemptions";
+  // brands see the first name and university only: no roll number or e-mail (feat/brand-privacy)
+  const keys = "studentId,name,university,universityName,offerId,offerTitle,discountPercentage,scannedAt,status,redemptionsUsed,maxRedemptions";
   check("pending-scans: brand A sees its 2, with the fields the portal reads", r.status === 200 && r.json.length === 2 && r.json.every((s) => keys.split(",").every((k) => k in s)), r.text.slice(0, 160));
+  check("pending-scans: no roll number or e-mail reaches the brand", r.json.every((s) => !("rollNo" in s) && !("email" in s)), r.text.slice(0, 160));
   r = await call("GET", "/api/offers/pending-scans", { tok: T.B });
   check("pending-scans: brand B sees only its own", r.status === 200 && r.json.length === 1 && r.json[0].studentId === String(ids.S2) && r.json[0].offerId === String(ids.oB), r.text.slice(0, 120));
   // an expired row (MongoDB's TTL sweep runs every minute) is not shown meanwhile

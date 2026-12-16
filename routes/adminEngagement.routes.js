@@ -1154,7 +1154,14 @@ async function validateReward(req, res, next) {
     if (Object.hasOwn(body, 'redemptionMode') && !['shared', 'per_brand'].includes(body.redemptionMode)) {
       return res.status(400).json({ message: 'Choose a reward redemption mode.' });
     }
-    const existing = req.params.id ? await Reward.findById(req.params.id).select('redemptionMode brands brandTerms voucher benefit validDays').lean() : null;
+    const existing = req.params.id ? await Reward.findById(req.params.id).select('redemptionMode brand brands brandTerms voucher benefit validDays').lean() : null;
+    // "All brands" is gone for new rewards (feat/brand-privacy): a new reward names its brands, and a reward with
+    // brands can't be widened to all of them. A reward that is already platform-wide keeps working and can be edited.
+    const wasPlatformWide = existing && !existing.brand && !(existing.brands || []).length;
+    const brandsNow = Object.hasOwn(body, 'brands') ? body.brands : null;
+    if ((!existing && !brandsNow?.length) || (existing && !wasPlatformWide && brandsNow && !brandsNow.length)) {
+      return res.status(400).json({ code: 'BRANDS_REQUIRED', message: 'Choose at least one brand. "All brands" is no longer available for new rewards.' });
+    }
     if (existing && Object.hasOwn(body, 'redemptionMode') && body.redemptionMode !== (existing.redemptionMode || 'shared')) {
       return res.status(400).json({ message: 'The redemption mode is set when the reward is created.' });
     }
