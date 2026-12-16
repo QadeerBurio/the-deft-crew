@@ -63,6 +63,12 @@ const tok = { admin: token(ids.admin, "admin"), brand: token(ids.brand, "brand")
   for (let i = 0; i < 300; i++) matcher.suggest(`Some Typed College ${i} of Karachi`, list, { view: unis.view });
   const ms = Date.now() - t0;
   check(`fast: 300 names against ${list.length} universities in ${ms} ms (< 3000)`, ms < 3000);
+  // the similarity cache (fix/flaky-under-load) only skips recomputing: a fresh copy of the list (nothing cached) gives
+  // exactly the same answers as the warm one
+  const cold = list.map((u) => ({ ...u }));
+  const sample = ["IOBM", "iobm karachi", "Inst of Business Mgmt", "NED Univ", "Karachi University", "UET", "Govt College Lahore", "Univeristy of Karachi", "Some Typed College 12 of Karachi", "Iqra University"];
+  const same = sample.every((n) => JSON.stringify(matcher.suggest(n, cold, { view: unis.view })) === JSON.stringify(matcher.suggest(n, list, { view: unis.view })));
+  check("the similarity cache changes no answer (a fresh list gives the same results)", same);
 
   console.log("── the unmatched names, grouped");
   const typed = ["IOBM", "iobm karachi", "Inst of Business Mgmt", "NED Univ", "Karachi University", "UET", "Govt College Lahore", "Some College Nobody Knows"];
