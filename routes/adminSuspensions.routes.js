@@ -77,6 +77,8 @@ router.get("/", auth, requireSuspendAdmin, handle(async (req, res) => {
   else if (["brand", "employee"].includes(req.query.role)) q.role = req.query.role;
   const rows = await User.find(q).select("_id role name brandName companyName university universityName accountStatus suspensionExpiry suspensionReason +suspension").lean();
   let list = rows.map((u) => ({ u, c: current(u, now) })).filter((x) => x.c);
+  // fix/suspension-check: everyone suspended now, whatever the filters (the page's "suspended now" card)
+  const allNow = req.query.role ? (await User.find({ accountStatus: { $in: ["suspended", "banned"] }, role: { $in: suspension.ROLES } }).select("_id role accountStatus suspensionExpiry").lean()).filter((u) => suspension.suspendedNow(u, now)).length : list.length;
   if (suspension.CODES.includes(req.query.code)) list = list.filter((x) => x.c.code === req.query.code);
   if (req.query.permanent === "yes") list = list.filter((x) => x.c.permanent);
   if (req.query.permanent === "no") list = list.filter((x) => !x.c.permanent);
@@ -91,7 +93,7 @@ router.get("/", auth, requireSuspendAdmin, handle(async (req, res) => {
   const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
   const total = list.length;
   res.json({
-    total, page, pageSize,
+    total, page, pageSize, allTotal: allNow,
     appealsWaiting: await AccountAppeal.countDocuments({ status: "open" }),
     enforcementConfigured: flags.pilotConfigured("accountStatusEnforce"),
     rows: list.slice((page - 1) * pageSize, page * pageSize).map(({ u, c }) => ({
