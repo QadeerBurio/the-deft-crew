@@ -276,6 +276,11 @@ const FLAGS = {
   // the Railway kill switch (FLAG_LAUNCH_V2=off) beats both. launchLinks stays off (opt-in) until DNS.
   launchV2: { default: false, client: true, grant: { roles: ["student"], label: "Launch: all v2 features" } },
   launchLinks: { default: false, client: true, grant: { roles: ["student"], label: "Launch: gettdc.pk links (after DNS)" } },
+  // Meta consent sheet A/B test (feat/meta-sheet-ab): students with it are split 50/50 by a stable hash of their account
+  // id (services/metaSheetAb.js). Group A: the sheet after value, as today. Group B: on Home ~1.5 s after the tour ends
+  // or is skipped (only accounts that signed up on that phone). Opt-in: the "all students" switch on the Features page
+  // is off (not set) at deploy, so nobody has it until an admin turns it on. Off = the app exactly as before.
+  metaSheetEarlyV1: { default: false, client: true, grant: { roles: ["student"], label: "Meta sheet A/B test (early sheet)" } },
 };
 
 // r9: what each master switch turns on for an account (unless that flag is killed in Railway or forced off for the
@@ -293,7 +298,8 @@ const LAUNCH_LINKS = Object.freeze(["resumePublicPage", "confessionShare"]);
 const LAUNCH_NEVER = Object.freeze(["confessionsVoting", "accountStatusEnforce", "socketTokenRequired", "adminRbacEnforce", "adminSessionsV1", "referralVerifyGate"]);
 // opt-in role defaults: listed in ROLE_DEFAULTS (so admins get the "all students" switch) but no row = off.
 // r10: launchV2 left this list (owner: on by default for students); launchLinks stays opt-in until gettdc.pk is on Vercel.
-const OPT_IN_DEFAULTS = new Set(["launchLinks"]);
+// feat/meta-sheet-ab: metaSheetEarlyV1 is opt-in too (off at deploy; an admin turns the student default on).
+const OPT_IN_DEFAULTS = new Set(["launchLinks", "metaSheetEarlyV1"]);
 // push defaults (owner, 15 Dec 2026): every push flag has a role switch on the portal Features page. The switch only
 // turns a role ON: switched off (a row with enabled: false, or no row) the role has no default and the Railway rules
 // decide exactly as before (FLAG_PUSH_TARGETING=roles:admin, ids lists, %). So with every switch off the behaviour is
@@ -426,7 +432,7 @@ const forcedOffCounts = () => Object.fromEntries(Object.keys(FLAGS).filter((k) =
 // default off (FeatureDefault row enabled: false). No row = on. Travelers get none; admins only the push one.
 // The push flags (PUSH_DEFAULTS above) work differently: on or "not set" (Railway decides), see there.
 const ROLE_DEFAULTS = {
-  student: ["resumeStudioV2", "careerRatings", "loyaltyV2", "careerTimeline", "careerMatching", "surplusBoxes", "launchV2", "launchLinks", "resumeCoachV3", ...PUSH_DEFAULTS.student],
+  student: ["resumeStudioV2", "careerRatings", "loyaltyV2", "careerTimeline", "careerMatching", "surplusBoxes", "launchV2", "launchLinks", "metaSheetEarlyV1", "resumeCoachV3", ...PUSH_DEFAULTS.student],
   brand: ["loyaltyV2", "surplusBoxes", ...PUSH_DEFAULTS.brand],
   employee: ["careerTimeline", "careerMatching", "careerRatings", "employerFirstHireFree"],
   admin: [...PUSH_DEFAULTS.admin],
