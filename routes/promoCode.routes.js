@@ -51,11 +51,49 @@ async function storeUrlsFor(brands) {
 // Shared with offer.routes.js, so clearing "offers:claimed:<id>" here
 // really refreshes My Discounts.
 const cache = require("../utils/cache");
+const { karachiDay, offerEnded } = require("../utils/offerDates");
+const GENERIC_500 = "Something went wrong. Please try again."; // 500s never send internal error text to the client
 
 // ============================================================
 // GENERATE PROMO CODE
 // ============================================================
+// One code at a time per student and offer (fix/rewards-batch-a): a RedemptionGuard row (its key is unique) works as a
+// lock for the whole generation, so two taps at once can't both pass the "already have an active code" check and
+// create two codes. The lock frees itself after 60 s if the server stops mid-way.
+const RedemptionGuard = require("../models/RedemptionGuard");
+async function lockPromoGeneration(key) {
+  try {
+    await RedemptionGuard.findOneAndUpdate({ key, count: 0 }, { $set: { count: 1, expiresAt: new Date(Date.now() + 60000) } }, { upsert: true });
+    return true;
+  } catch (err) {
+    if (err?.code === 11000) return false; // the row exists with count 1: another request holds the lock
+    throw err;
+  }
+}
+const unlockPromoGeneration = (key) => RedemptionGuard.updateOne({ key }, { $set: { count: 0 } }).catch(() => {});
+
+// a code past its expiry date is expired, whatever its stored status says (the status changes when it is next used)
+const shownStatus = (code, now = new Date()) => code.status === "active" && code.expiresAt && new Date(code.expiresAt) <= now ? "expired" : code.status;
+
 router.post("/generate", auth, async (req, res) => {
+  const offerId = req.body?.offerId;
+  const key = offerId && mongoose.isValidObjectId(String(offerId)) ? `promo-gen:${offerId}:${req.userId}` : null;
+  try {
+    if (key && !(await lockPromoGeneration(key))) {
+      return res.status(409).json({ success: false, message: "Your code is already being created. Try again in a moment." });
+    }
+  } catch (err) {
+    console.error("[promo generate lock]", err?.message || err);
+    return res.status(500).json({ success: false, message: GENERIC_500 });
+  }
+  try {
+    await generatePromoCode(req, res);
+  } finally {
+    if (key) await unlockPromoGeneration(key);
+  }
+});
+
+async function generatePromoCode(req, res) {
   let newPromoCode = null;
   try {
     const { offerId } = req.body;
@@ -83,7 +121,7 @@ router.post("/generate", auth, async (req, res) => {
         .status(404)
         .json({ success: false, message: "Offer not found" });
     }
-    if (offer.status === "archived") {
+    if (offer.status === "archived" || offerEnded(offer)) {
       return res.status(410).json({ success: false, message: "This offer has ended" });
     }
 
@@ -105,11 +143,18 @@ router.post("/generate", auth, async (req, res) => {
         });
     }
 
-    // One active code per (student, offer)
+    // One active code per (student, offer). A code past its expiry date no longer counts: it is marked expired
+    // here, so the student can get a new one (fix/rewards-batch-a)
+    const now = new Date();
+    await PromoCode.updateMany(
+      { offer: offerId, student: studentId, status: "active", expiresAt: { $lte: now } },
+      { $set: { status: "expired" } }
+    );
     const existingActive = await PromoCode.findOne({
       offer: offerId,
       student: studentId,
       status: "active",
+      expiresAt: { $gt: now },
     });
     if (existingActive) {
       return res
@@ -121,14 +166,12 @@ router.post("/generate", auth, async (req, res) => {
     }
 
     // Daily redemption cap (2 per day per student per offer)
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = karachiDay(); // Karachi day, not the server's (fix/rewards-batch-a)
     const todayRedemptions = live(offer.redemptions).filter((r) => {
       const d = new Date(r.redeemedAt);
-      d.setHours(0, 0, 0, 0);
       return (
         r.student?.toString() === studentId &&
-        d.getTime() === today.getTime()
+        karachiDay(d) === today
       );
     });
     if (todayRedemptions.length >= 2) {
@@ -263,9 +306,9 @@ router.post("/generate", auth, async (req, res) => {
       } catch {}
     }
 
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: GENERIC_500 });
   }
-});
+}
 
 // ============================================================
 // LOYALTY REWARD ON A PROMO-CODE BILL (feat/loyalty-control)
@@ -386,15 +429,13 @@ router.post("/verify", auth, async (req, res) => {
     }
 
     const studentId = promoCodeDoc.student;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = karachiDay(); // Karachi day, not the server's (fix/rewards-batch-a)
 
     const todayRedemptions = live(offer.redemptions).filter((r) => {
       const d = new Date(r.redeemedAt);
-      d.setHours(0, 0, 0, 0);
       return (
         r.student.toString() === studentId.toString() &&
-        d.getTime() === today.getTime()
+        karachiDay(d) === today
       );
     });
 
@@ -535,7 +576,7 @@ router.get("/my-codes", auth, async (req, res) => {
         offerTitle: code.offerTitle,
         brandName: code.brandName,
         discountPercentage: code.discountPercentage,
-        status: code.status,
+        status: shownStatus(code),
         expiresAt: code.expiresAt,
         usedAt: code.usedAt,
         generatedAt: code.generatedAt,
@@ -547,7 +588,7 @@ router.get("/my-codes", auth, async (req, res) => {
     });
   } catch (err) {
     console.error("Error fetching promo codes:", err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: GENERIC_500 });
   }
 });
 
@@ -595,7 +636,7 @@ router.get("/brand-codes", auth, async (req, res) => {
         },
         offerTitle: code.offerTitle,
         discountPercentage: code.discountPercentage,
-        status: code.status,
+        status: shownStatus(code),
         generatedAt: code.generatedAt,
         usedAt: code.usedAt,
         expiresAt: code.expiresAt,
@@ -604,7 +645,7 @@ router.get("/brand-codes", auth, async (req, res) => {
     });
   } catch (err) {
     console.error("Error fetching brand promo codes:", err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: GENERIC_500 });
   }
 });
 
@@ -655,7 +696,7 @@ router.post("/cancel/:codeId", auth, async (req, res) => {
     res.json({ success: true, message: "Promo code cancelled successfully" });
   } catch (err) {
     console.error("Error cancelling promo code:", err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: GENERIC_500 });
   }
 });
 
@@ -704,7 +745,7 @@ router.get("/:code", auth, async (req, res, next) => {
         offerTitle: promoCode.offerTitle,
         brandName: promoCode.brandName,
         discountPercentage: promoCode.discountPercentage,
-        status: promoCode.status,
+        status: shownStatus(promoCode),
         expiresAt: promoCode.expiresAt,
         generatedAt: promoCode.generatedAt,
         usedAt: promoCode.usedAt,
@@ -723,7 +764,7 @@ router.get("/:code", auth, async (req, res, next) => {
     });
   } catch (err) {
     console.error("Error fetching promo code:", err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: GENERIC_500 });
   }
 });
 
@@ -803,7 +844,7 @@ router.post("/bulk-verify", auth, async (req, res) => {
     });
   } catch (err) {
     console.error("Error in bulk verify:", err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: GENERIC_500 });
   }
 });
 
@@ -911,15 +952,13 @@ router.post("/brand-verify", auth, async (req, res) => {
     }
 
     const studentId = promoCodeDoc.student;
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = karachiDay(); // Karachi day, not the server's (fix/rewards-batch-a)
 
     const todayRedemptions = live(offer.redemptions).filter((r) => {
       const d = new Date(r.redeemedAt);
-      d.setHours(0, 0, 0, 0);
       return (
         r.student.toString() === studentId.toString() &&
-        d.getTime() === today.getTime()
+        karachiDay(d) === today
       );
     });
 
@@ -1221,7 +1260,7 @@ router.get("/brand-stats", auth, async (req, res) => {
     });
   } catch (err) {
     console.error("Error fetching brand stats:", err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: GENERIC_500 });
   }
 });
 
@@ -1265,7 +1304,7 @@ router.get("/brand/code/:code", auth, async (req, res) => {
       success: true,
       promoCode: {
         code: promoCode.code,
-        status: promoCode.status,
+        status: shownStatus(promoCode),
         expiresAt: promoCode.expiresAt,
         generatedAt: promoCode.generatedAt,
         usedAt: promoCode.usedAt,
@@ -1284,7 +1323,7 @@ router.get("/brand/code/:code", auth, async (req, res) => {
     });
   } catch (err) {
     console.error("Error fetching brand promo code:", err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: GENERIC_500 });
   }
 });
 

@@ -17,6 +17,7 @@ const Notification = require("../models/Notification");
 const BrandStoreConnection = require("../models/BrandStoreConnection");
 const woo = require("./wooStore");
 const sc = require("./storeConnect");
+const { offerEnded } = require("../utils/offerDates"); // an offer past its valid-until day counts as ended (fix/rewards-batch-a)
 
 const FAILED_MESSAGE = "A student's code couldn't be created on your store. Check the connection, then retry it in Store Connect.";
 
@@ -101,9 +102,9 @@ async function retry(brandId, promoId, { now = new Date() } = {}) {
   const promo = await PromoCode.findOne({ _id: promoId, brand: brandId });
   if (!promo || promo.storeSync?.status !== "failed" || promo.status !== "cancelled") throw new CodeError(404, "No failed code to retry");
   if (promo.expiresAt && new Date(promo.expiresAt) <= now) throw new CodeError(409, "This code has expired. The student can get a new one in the app.");
-  const offer = promo.offer ? await Offer.findById(promo.offer).select("title discountPercentage status isOnline").lean() : null;
-  if (promo.offer && (!offer || offer.status === "archived")) throw new CodeError(409, "The offer has ended");
-  if (promo.student && (await PromoCode.exists({ offer: promo.offer, student: promo.student, status: "active", _id: { $ne: promo._id } }))) {
+  const offer = promo.offer ? await Offer.findById(promo.offer).select("title discountPercentage status isOnline validUntil").lean() : null;
+  if (promo.offer && (!offer || offer.status === "archived" || offerEnded(offer))) throw new CodeError(409, "The offer has ended");
+  if (promo.student && (await PromoCode.exists({ offer: promo.offer, student: promo.student, status: "active", expiresAt: { $gt: now }, _id: { $ne: promo._id } }))) {
     throw new CodeError(409, "The student already has a new code for this offer");
   }
   promo.status = "active";

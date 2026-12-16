@@ -10,8 +10,13 @@ const offerCheckout = require("../services/engagement/offerCheckout");
 const Branch = require("../models/Branch");
 // archived offers (replaced by a newer one) are hidden from students and closed to new claims, codes
 // and scans; they stay in revenue, savings and the brand's history. No status = active (older offers).
-const NOT_ARCHIVED = { status: { $ne: "archived" } };
-const isArchived = (offer) => offer?.status === "archived";
+// An offer past its "valid until" day (Karachi) counts as archived at once (services/offerExpiry.js archives it
+// within a minute; utils/offerDates.js).
+const { parseValidUntil, offerEnded, notEndedQuery, karachiDay } = require("../utils/offerDates");
+const notArchived = () => ({ status: { $ne: "archived" }, ...notEndedQuery() });
+const isArchived = (offer) => offer?.status === "archived" || offerEnded(offer);
+// an offer needs a way to redeem it: in-store (QR at the counter) and / or online (a promo code)
+const NO_REDEEM_METHOD = "Choose how students redeem this offer: in-store (QR at the counter), online (promo code), or both.";
 const auth = require("../middleware/auth.middleware");
 const Notification = require("../models/Notification");
 const Slider = require("../models/Slider");
@@ -43,6 +48,7 @@ const CACHE_TTL = 120;
 
 // Pending scans live in the PendingScan collection (models/PendingScan.js, removed after 30 minutes)
 const PendingScan = require("../models/PendingScan");
+const GENERIC_500 = "Something went wrong. Please try again."; // 500s never send internal error text to the client
 
 async function clearBrandCaches(brandId, userId) {
   await clearOfferCaches({ brandId: brandId?.toString(), userId: userId?.toString() });
@@ -57,12 +63,15 @@ router.post("/", auth, uploadOffer.single("image"), async (req, res) => {
       return res.status(403).json({ message: "Only brands allowed" });
     }
 
-    // One active offer per brand: the previous one is archived, not deleted (it holds the brand's
-    // claims and redemptions, so revenue, savings and history stay)
-    await Offer.updateMany(
-      { brand: req.userId, status: { $ne: "archived" } },
-      { $set: { status: "archived", archivedAt: new Date() } }
-    );
+    let validUntil;
+    try {
+      validUntil = parseValidUntil(req.body.validUntil);
+    } catch (e) {
+      return res.status(400).json({ message: e.message });
+    }
+    if (req.body.isOnline !== "true" && req.body.isInStore !== "true") {
+      return res.status(400).json({ message: NO_REDEEM_METHOD });
+    }
 
     const offerData = {
       title: req.body.title,
@@ -73,6 +82,7 @@ router.post("/", auth, uploadOffer.single("image"), async (req, res) => {
       location: req.body.location,
       isOnline: req.body.isOnline === "true",
       isInStore: req.body.isInStore === "true",
+      validUntil,
       brand: req.userId,
     };
 
@@ -81,6 +91,14 @@ router.post("/", auth, uploadOffer.single("image"), async (req, res) => {
     }
 
     const offer = await Offer.create(offerData);
+
+    // One active offer per brand: the previous one is archived, not deleted (it holds the brand's
+    // claims and redemptions, so revenue, savings and history stay). Only after the new offer is saved, so a
+    // failed save never leaves the brand with no live offer; only older ones (two saves at once keep the newest).
+    await Offer.updateMany(
+      { brand: req.userId, status: { $ne: "archived" }, _id: { $lt: offer._id } },
+      { $set: { status: "archived", archivedAt: new Date() } }
+    );
 
     await clearBrandCaches(req.userId);
 // ✅ Broadcast new offer to students (fire-and-forget)
@@ -105,7 +123,7 @@ setImmediate(async () => {
     }
   } catch (err) {
     console.error("❌ Error creating offer:", err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -131,6 +149,14 @@ router.put("/:offerId", auth, uploadOffer.single("image"), async (req, res) => {
       isOnline: req.body.isOnline !== undefined ? req.body.isOnline === "true" : offer.isOnline,
       isInStore: req.body.isInStore !== undefined ? req.body.isInStore === "true" : offer.isInStore,
     };
+    if (!updateData.isOnline && !updateData.isInStore) return res.status(400).json({ message: NO_REDEEM_METHOD });
+    if (req.body.validUntil !== undefined) {
+      try {
+        updateData.validUntil = parseValidUntil(req.body.validUntil);
+      } catch (e) {
+        return res.status(400).json({ message: e.message });
+      }
+    }
 
     if (req.file) {
       updateData.image = req.file.path || req.file.secure_url || req.file.filename;
@@ -148,7 +174,7 @@ router.put("/:offerId", auth, uploadOffer.single("image"), async (req, res) => {
     }
   } catch (err) {
     console.error("❌ Error updating offer:", err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -161,14 +187,15 @@ router.get("/my-offers", auth, async (req, res) => {
       return res.status(403).json({ message: "Only brands allowed" });
     }
 
-    const offers = await Offer.find({ brand: req.userId, ...NOT_ARCHIVED })
+    const offers = await Offer.find({ brand: req.userId, ...notArchived() })
       .sort({ createdAt: -1 })
       .lean()
       .exec();
 
     res.json(offers);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[offer.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -202,7 +229,7 @@ router.post("/claim/:offerId", auth, async (req, res) => {
     });
   } catch (err) {
     console.error("Error claiming offer:", err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -219,7 +246,7 @@ router.get("/claimed", auth, async (req, res) => {
       }
     }
 
-    const claimedOffers = await Offer.find({ claimedBy: req.userId, ...NOT_ARCHIVED })
+    const claimedOffers = await Offer.find({ claimedBy: req.userId, ...notArchived() })
       .populate("brand", "name brandName logo websiteUrl city address isOnline isInStore")
       .lean()
       .exec();
@@ -230,13 +257,11 @@ router.get("/claimed", auth, async (req, res) => {
     
     // Add redemption info to each offer
     const offersWithInfo = claimedOffers.map(offer => {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
+      const today = karachiDay(); // Karachi day, not the server's (fix/rewards-batch-a)
       
       const todayRedemptions = live(offer.redemptions).filter(r => {
         const redeemDate = new Date(r.redeemedAt);
-        redeemDate.setHours(0, 0, 0, 0);
-        return r.student?.toString() === req.userId && redeemDate.getTime() === today.getTime();
+        return r.student?.toString() === req.userId && karachiDay(redeemDate) === today;
       }) || [];
       
       // Only my own claim and redemptions; never other students' ids, bills or promo codes
@@ -261,7 +286,7 @@ router.get("/claimed", auth, async (req, res) => {
     res.json(offersWithInfo);
   } catch (err) {
     console.error("Error fetching claimed offers:", err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -285,7 +310,7 @@ router.post("/unclaim/:offerId", auth, async (req, res) => {
     res.json({ message: "Offer unclaimed successfully" });
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -424,7 +449,7 @@ router.post('/redeem-payment', auth, async (req, res) => {
         updated = await Offer.findById(offer._id);
       } else {
         updated = await Offer.findOneAndUpdate(
-          { _id: offer._id, ...NOT_ARCHIVED },
+          { _id: offer._id, ...notArchived() },
           { $push: { redemptions: redemption } }, { returnDocument: 'after' }
         );
         if (!updated) throw new loyalty.LoyaltyError(410, 'OFFER_ENDED', 'This offer has ended');
@@ -519,7 +544,7 @@ router.post('/redeem-payment', auth, async (req, res) => {
     });
   } catch (err) {
     console.error('Error in redeem-payment:', err);
-    return res.status(500).json({ message: err.message });
+    return res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -540,7 +565,7 @@ router.get("/brand/:brandId", auth, async (req, res) => {
       }
     }
 
-    const offers = await Offer.find({ brand: req.params.brandId, ...NOT_ARCHIVED })
+    const offers = await Offer.find({ brand: req.params.brandId, ...notArchived() })
       .populate("brand", "name logo category websiteUrl")
       .lean()
       .exec();
@@ -568,7 +593,7 @@ router.get("/summary", auth, async (req, res) => {
 
     if (!summaryMap) {
       const offers = await Offer.aggregate([
-        { $match: NOT_ARCHIVED },
+        { $match: notArchived() },
         {
           $group: {
             _id: "$brand",
@@ -604,7 +629,8 @@ router.get("/summary", auth, async (req, res) => {
 
     res.json(result);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[offer.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -645,7 +671,8 @@ router.get("/my-total-savings", auth, async (req, res) => {
       redemptionCount: stats.redemptionCount + archived.length
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[offer.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -748,7 +775,7 @@ router.get("/claimed-users", auth, async (req, res) => {
     res.json(claimedUsers);
   } catch (err) {
     console.error(err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -782,7 +809,7 @@ router.get("/savings-report", auth, async (req, res) => {
     res.json(out);
   } catch (err) {
     console.error("Error in savings-report:", err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -805,7 +832,8 @@ router.get("/:offerId/image", auth, async (req, res) => {
       brand: offer.brand
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[offer.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -816,7 +844,7 @@ router.get("/images/all", auth, async (req, res) => {
     
     const filter = {
       image: { $ne: null, $ne: '' },
-      ...NOT_ARCHIVED,
+      ...notArchived(),
     };
     
     if (brandId) filter.brand = brandId;
@@ -878,7 +906,7 @@ router.get("/images/all", auth, async (req, res) => {
   } catch (err) {
     console.error('Error fetching offer images:', err);
     res.status(500).json({ 
-      message: err.message,
+      message: GENERIC_500,
       offers: [],
       count: 0,
       totalOffers: 0,
@@ -923,13 +951,11 @@ router.post("/scan-verify", auth, async (req, res) => {
     const offerTitle = offer.title;
     const discountPercentage = offer.discountPercentage;
 
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = karachiDay(); // Karachi day, not the server's (fix/rewards-batch-a)
     
     const todayRedemptions = live(offer.redemptions).filter(r => {
       const redeemDate = new Date(r.redeemedAt);
-      redeemDate.setHours(0, 0, 0, 0);
-      return r.student.toString() === studentId && redeemDate.getTime() === today.getTime();
+      return r.student.toString() === studentId && karachiDay(redeemDate) === today;
     });
     
     if (todayRedemptions.length >= 2) {
@@ -1006,7 +1032,7 @@ router.post("/scan-verify", auth, async (req, res) => {
     });
   } catch (err) {
     console.error("Error in scan-verify:", err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: GENERIC_500 });
   }
 });
 
@@ -1055,7 +1081,7 @@ router.get("/pending-scans", auth, async (req, res) => {
     res.json(formattedScans);
   } catch (err) {
     console.error("Error fetching pending scans:", err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -1087,7 +1113,8 @@ router.post("/scan-processed", auth, async (req, res) => {
       res.status(404).json({ success: false, message: "Scan not found" });
     }
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[offer.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -1106,13 +1133,11 @@ router.get("/can-scan/:offerId", auth, async (req, res) => {
     }
     if (isArchived(offer)) return res.json({ canScan: false, message: "This offer has ended" });
     
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = karachiDay(); // Karachi day, not the server's (fix/rewards-batch-a)
     
     const todayRedemptions = live(offer.redemptions).filter(r => {
       const redeemDate = new Date(r.redeemedAt);
-      redeemDate.setHours(0, 0, 0, 0);
-      return r.student.toString() === userId && redeemDate.getTime() === today.getTime();
+      return r.student.toString() === userId && karachiDay(redeemDate) === today;
     });
     
     const canScan = todayRedemptions.length < 2;
@@ -1125,7 +1150,8 @@ router.get("/can-scan/:offerId", auth, async (req, res) => {
       message: canScan ? "You can scan and redeem" : "You have already used this discount 2 times today"
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[offer.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -1156,7 +1182,8 @@ router.get("/student/:studentId", auth, async (req, res) => {
       universityName: universityName
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[offer.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -1175,7 +1202,7 @@ router.get("/brandss", async (req, res) => {
       .exec();
 
     const offers = brands.length
-      ? await Offer.find({ brand: { $in: brands.map((b) => b._id) }, ...NOT_ARCHIVED })
+      ? await Offer.find({ brand: { $in: brands.map((b) => b._id) }, ...notArchived() })
           .select("brand title description discountPercentage category image isOnline isInStore location createdAt")
           .lean()
           .exec()
@@ -1203,7 +1230,7 @@ router.get("/brandss", async (req, res) => {
     console.error("Error fetching brands:", err);
     res.status(500).json({ 
       success: false, 
-      message: err.message 
+      message: GENERIC_500 
     });
   }
 });
@@ -1255,13 +1282,11 @@ router.post("/generate-promo/:offerId", auth, async (req, res) => {
       });
     }
     
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = karachiDay(); // Karachi day, not the server's (fix/rewards-batch-a)
     
     const todayRedemptions = live(offer.redemptions).filter(r => {
       const redeemDate = new Date(r.redeemedAt);
-      redeemDate.setHours(0, 0, 0, 0);
-      return r.student.toString() === studentId && redeemDate.getTime() === today.getTime();
+      return r.student.toString() === studentId && karachiDay(redeemDate) === today;
     });
     
     if (todayRedemptions.length >= 2) {
@@ -1318,7 +1343,7 @@ router.post("/generate-promo/:offerId", auth, async (req, res) => {
     console.error("Error generating promo from offer:", err);
     res.status(500).json({ 
       success: false, 
-      message: err.message 
+      message: GENERIC_500 
     });
   }
 });
@@ -1350,13 +1375,11 @@ router.get("/:offerId/promo-info", auth, async (req, res) => {
       status: 'active'
     }).lean();
     
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+    const today = karachiDay(); // Karachi day, not the server's (fix/rewards-batch-a)
     
     const todayRedemptions = live(offer.redemptions).filter(r => {
       const redeemDate = new Date(r.redeemedAt);
-      redeemDate.setHours(0, 0, 0, 0);
-      return r.student.toString() === userId && redeemDate.getTime() === today.getTime();
+      return r.student.toString() === userId && karachiDay(redeemDate) === today;
     });
     
     const totalRedemptions = live(offer.redemptions).filter(r => 
@@ -1396,7 +1419,7 @@ router.get("/:offerId/promo-info", auth, async (req, res) => {
     console.error("Error getting promo info:", err);
     res.status(500).json({ 
       success: false, 
-      message: err.message 
+      message: GENERIC_500 
     });
   }
 });
@@ -1460,7 +1483,7 @@ router.get("/brand/:brandId/redemptions", auth, async (req, res) => {
     });
   } catch (err) {
     console.error("Error fetching brand redemptions:", err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -1550,7 +1573,7 @@ router.get("/admin/brands-revenue", auth, async (req, res) => {
     });
   } catch (err) {
     console.error("Error in brands-revenue:", err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 

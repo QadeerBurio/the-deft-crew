@@ -96,6 +96,11 @@ connectDB().then(() => {
     require("./services/socialPush").startScheduler();
   }
 
+  // brand offers past their "valid until" day (Karachi) are archived, every minute
+  if (jobEnabled("offerExpiry")) {
+    require("./services/offerExpiry").start();
+  }
+
   if (jobEnabled("voucherAutomation")) {
     require("./services/engagement/voucherAutomation").start();
   }
@@ -288,7 +293,7 @@ app.use('/api/engagement', require('./routes/engagement.routes'));
 // 🆕 admin engagement
 app.use('/api/admin/engagement', require('./routes/adminEngagement.routes'));
 app.use('/api/admin/push', require('./routes/adminPush.routes')); // push targeting: audiences (flag pushTargeting; 404 otherwise)
-app.use('/api/rewards', require('./routes/rewards.routes'));
+// /api/rewards was a second copy of /api/engagement/rewards that no client called: removed (fix/rewards-batch-a)
 app.use('/api/loyalty', require('./routes/loyalty.routes')); // brand loyalty (FLAG_LOYALTY_V2)
 app.use('/api/career/ratings', require('./routes/careerRatings.routes')); // mutual ratings, before /api/career (FLAG_CAREER_RATINGS)
 app.use('/api/career', require('./routes/hiringAccess.routes')); // free trial and hiring plans (every employer); unmatched requests continue below

@@ -25,6 +25,7 @@ const rewardRules = require('../services/engagement/rewardRules');
 const University = require('../models/University');
 const rewardAnnouncements = require('../services/engagement/rewardAnnouncements');
 const pushGateway = require('../services/engagement/pushGateway');
+const GENERIC_500 = "Something went wrong. Please try again."; // 500s never send internal error text to the client
 
 const isAdmin = async (req, res, next) => {
   try {
@@ -170,7 +171,7 @@ router.post('/test-push', async (req, res) => {
     });
   } catch (err) {
     console.error('[test-push]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -194,7 +195,8 @@ router.post('/broadcast/app-update', async (req, res) => {
     });
     res.json({ ok: true, ...result });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[adminEngagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -210,7 +212,8 @@ router.post('/broadcast/freeze-reset', async (req, res) => {
     });
     res.json({ ok: true, ...result });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[adminEngagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -235,7 +238,8 @@ router.post('/broadcast/custom', async (req, res) => {
 
     res.json({ ok: true, ...result });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[adminEngagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -248,7 +252,8 @@ router.post('/nudge/feature/:userId', async (req, res) => {
     const result = await nudges.sendFeatureNudge(req.params.userId);
     res.json(result);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[adminEngagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -259,7 +264,8 @@ router.post('/nudge/win-back/:userId', async (req, res) => {
     const result = await inactivity.sendWinBack(req.params.userId, days);
     res.json(result);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[adminEngagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -300,7 +306,8 @@ router.get('/push-logs', async (req, res) => {
       })),
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[adminEngagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -314,7 +321,7 @@ router.get('/drops', async (req, res) => {
     if (from && to) filter.dayKey = { $gte: from, $lte: to };
     const list = await DailyDrop.find(filter).sort({ dayKey: 1 }).lean();
     res.json(list);
-  } catch (err) { res.status(500).json({ message: err.message }); }
+  } catch (err) { console.error("[adminEngagement.routes.js]", err?.message || err); res.status(500).json({ message: GENERIC_500 }); }
 });
 
 // Daily Drops go to everyone, so a campus-only confession can never be one
@@ -350,7 +357,7 @@ router.post('/drops', async (req, res) => {
     }
     const drop = await DailyDrop.create(payload);
     res.status(201).json(drop);
-  } catch (err) { res.status(500).json({ message: err.message }); }
+  } catch (err) { console.error("[adminEngagement.routes.js]", err?.message || err); res.status(500).json({ message: GENERIC_500 }); }
 });
 
 router.put('/drops/:dayKey', async (req, res) => {
@@ -363,7 +370,7 @@ router.put('/drops/:dayKey', async (req, res) => {
       { returnDocument: 'after', upsert: true }
     );
     res.json(drop);
-  } catch (err) { res.status(500).json({ message: err.message }); }
+  } catch (err) { console.error("[adminEngagement.routes.js]", err?.message || err); res.status(500).json({ message: GENERIC_500 }); }
 });
 
 router.post('/drops/:dayKey/publish-now', async (req, res) => {
@@ -380,14 +387,14 @@ router.post('/drops/:dayKey/publish-now', async (req, res) => {
       }
     } catch (e) { console.warn('[publish] push failed:', e.message); }
     res.json(drop);
-  } catch (err) { res.status(500).json({ message: err.message }); }
+  } catch (err) { res.status(500).json({ message: GENERIC_500 }); }
 });
 
 router.delete('/drops/:dayKey', async (req, res) => {
   try {
     await DailyDrop.deleteOne({ dayKey: req.params.dayKey });
     res.status(204).end();
-  } catch (err) { res.status(500).json({ message: err.message }); }
+  } catch (err) { console.error("[adminEngagement.routes.js]", err?.message || err); res.status(500).json({ message: GENERIC_500 }); }
 });
 
 router.get('/drops/:dayKey/results', async (req, res) => {
@@ -403,7 +410,7 @@ router.get('/drops/:dayKey/results', async (req, res) => {
     for (const row of agg) counts[row._id] = row.n;
     const total = Object.values(counts).reduce((s, n) => s + n, 0);
     res.json({ dayKey: drop.dayKey, counts, total });
-  } catch (err) { res.status(500).json({ message: err.message }); }
+  } catch (err) { console.error("[adminEngagement.routes.js]", err?.message || err); res.status(500).json({ message: GENERIC_500 }); }
 });
 
 // the engagement page: last N weeks in Karachi days, test accounts left out, delivered pushes, used reward codes
@@ -423,7 +430,7 @@ router.get('/metrics', async (req, res) => {
     res.json(await require('../services/analytics/engagementMetrics').engagementMetrics({ weeks: req.query.weeks }));
   } catch (err) {
     console.error('[admin/metrics]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -436,7 +443,7 @@ router.post('/points/adjust', async (req, res) => {
     const { award } = require('../services/engagement/points');
     const result = await award(userId, Number(delta), 'admin_adjust', 'admin', req.userId, `admin_adjust:${userId}:${Date.now()}`);
     res.json({ ...result, note: note || null });
-  } catch (err) { res.status(500).json({ message: err.message }); }
+  } catch (err) { console.error("[adminEngagement.routes.js]", err?.message || err); res.status(500).json({ message: GENERIC_500 }); }
 });
 
 router.post('/badges/award', async (req, res) => {
@@ -446,7 +453,7 @@ router.post('/badges/award', async (req, res) => {
     const { grant } = require('../services/engagement/badges');
     const ok = await grant(userId, badgeId);
     res.json({ awarded: ok });
-  } catch (err) { res.status(500).json({ message: err.message }); }
+  } catch (err) { console.error("[adminEngagement.routes.js]", err?.message || err); res.status(500).json({ message: GENERIC_500 }); }
 });
 
 router.get('/users/:userId/ledger', async (req, res) => {
@@ -454,7 +461,7 @@ router.get('/users/:userId/ledger', async (req, res) => {
     const limit = Math.min(parseInt(req.query.limit) || 50, 200);
     const items = await PointsLedger.find({ user: req.params.userId }).sort({ createdAt: -1 }).limit(limit).lean();
     res.json({ items });
-  } catch (err) { res.status(500).json({ message: err.message }); }
+  } catch (err) { console.error("[adminEngagement.routes.js]", err?.message || err); res.status(500).json({ message: GENERIC_500 }); }
 });
 // ═══════════════════════════════════════════════════════════
 // GET /admin/engagement/profiles
@@ -472,7 +479,7 @@ router.get('/profiles', async (req, res) => {
     res.json({ items, total: items.length });
   } catch (err) {
     console.error('[admin/profiles]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -497,7 +504,8 @@ router.post('/nudge/streak/:userId', async (req, res) => {
 
     res.json(result);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[adminEngagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -948,7 +956,7 @@ router.get('/drilldown', async (req, res) => {
     res.json({ kind, key, items, count: items.length });
   } catch (err) {
     console.error('[admin/drilldown]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -1097,6 +1105,12 @@ async function validateReward(req, res, next) {
       return res.status(400).json({ message: 'Free rewards cost 0 points. Points rewards need a positive whole number.' });
     }
   }
+  // per-user limit (fix/rewards-batch-a): a whole number of at least 1, or null = unlimited (stored as 0, which every
+  // claim path already reads as "no limit"). A typed 0 is refused, so "unlimited" is always a deliberate choice.
+  if (Object.hasOwn(body, 'perUserLimit') && body.perUserLimit === null) body.perUserLimit = 0;
+  else if (Object.hasOwn(body, 'perUserLimit') && body.perUserLimit === 0) {
+    return res.status(400).json({ message: 'The per-user limit must be at least 1. Choose unlimited for no limit.' });
+  }
   for (const [field, min] of [['stock', 0], ['perUserLimit', 0], ['validDays', 1]]) {
     if (!Object.hasOwn(body, field) || (field === 'stock' && body[field] === null)) continue;
     if (!Number.isSafeInteger(body[field]) || body[field] < min) {
@@ -1207,7 +1221,8 @@ router.get('/rewards', async (req, res) => {
 
     res.json(withStats);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[adminEngagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -1222,7 +1237,8 @@ router.post('/rewards', validateReward, async (req, res) => {
     if (reward.announcement.status === 'queued') rewardAnnouncements.kick();
     res.status(201).json(reward);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[adminEngagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -1249,17 +1265,29 @@ router.put('/rewards/:id', validateReward, async (req, res) => {
     }
     res.json(reward);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[adminEngagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
 // DELETE /admin/engagement/rewards/:id
+// Blocked while students still hold usable codes for it (fix/rewards-batch-a): deleting would leave those codes with
+// no reward and no refund. The admin pauses it instead (PUT active: false stops new claims; the codes keep working).
 router.delete('/rewards/:id', async (req, res) => {
   try {
+    if (!isObjectIdOrHexString(req.params.id)) return res.status(404).json({ message: 'reward not found' });
+    const activeCodes = await RewardRedemption.countDocuments({ reward: req.params.id, status: 'active', expiresAt: { $gt: new Date() } });
+    if (activeCodes > 0) {
+      return res.status(409).json({
+        code: 'REWARD_HAS_ACTIVE_CODES', activeCodes,
+        message: `${activeCodes.toLocaleString('en-PK')} student${activeCodes === 1 ? ' still holds an active code' : 's still hold active codes'} for this reward. Pause it instead: no new claims, and their codes keep working.`,
+      });
+    }
     await Reward.findByIdAndDelete(req.params.id);
     res.status(204).end();
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[adminEngagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -1273,7 +1301,8 @@ router.get('/rewards/:id/redemptions', async (req, res) => {
       .lean();
     res.json({ items });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[adminEngagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -1314,7 +1343,8 @@ router.post('/redemptions/:id/cancel', async (req, res) => {
 
     res.json({ ok: true, refunded: redemption.costPoints });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[adminEngagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 // Phase A: the permission each admin route needs (middleware/adminAccess.js; shadow mode until adminRbacEnforce)

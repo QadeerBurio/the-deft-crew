@@ -53,10 +53,10 @@ function matchCond(vals, cond) {
       case "$in": return vals.some((v) => arg.some((a) => (a instanceof RegExp ? typeof v === "string" && a.test(v) : eq(v, a))));
       case "$nin": return !vals.some((v) => arg.some((a) => eq(v, a)));
       case "$exists": return arg ? vals.length > 0 : vals.length === 0;
-      case "$gt": return vals.some((v) => norm(v) > norm(arg));
-      case "$gte": return vals.some((v) => norm(v) >= norm(arg));
-      case "$lt": return vals.some((v) => norm(v) < norm(arg));
-      case "$lte": return vals.some((v) => norm(v) <= norm(arg));
+      case "$gt": return vals.some((v) => v != null && norm(v) > norm(arg)); // like MongoDB: null never compares with a value
+      case "$gte": return vals.some((v) => v != null && norm(v) >= norm(arg)); // like MongoDB: null never compares with a value
+      case "$lt": return vals.some((v) => v != null && norm(v) < norm(arg)); // like MongoDB: null never compares with a value
+      case "$lte": return vals.some((v) => v != null && norm(v) <= norm(arg)); // like MongoDB: null never compares with a value
       case "$regex": { const re = arg instanceof RegExp ? arg : new RegExp(arg, cond.$options || ""); return vals.some((v) => typeof v === "string" && re.test(v)); }
       case "$options": return true;
       case "$size": return vals.some((v) => Array.isArray(v) && v.length === arg);

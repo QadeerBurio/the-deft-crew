@@ -8,6 +8,7 @@ const Branch = require("../models/Branch");
 const auth = require("../middleware/auth.middleware");
 const cache = require("../utils/cache");
 const { optionalUserId, myClaimedOfferIds, withMyClaim } = require("../utils/myClaims");
+const { notEndedQuery } = require("../utils/offerDates"); // an offer past its valid-until day counts as ended (fix/rewards-batch-a)
 
 const {
   DEFAULT_CITY,
@@ -156,7 +157,7 @@ router.get("/nearby", async (req, res) => {
         { $project: { brand: 1, name: 1, location: 1, city: 1, distM: 1 } },
       ]),
       Offer.aggregate([
-        geoNear({ isInStore: true, status: { $ne: "archived" } }),
+        geoNear({ isInStore: true, status: { $ne: "archived" }, ...notEndedQuery() }),
         { $limit: 500 },
         { $project: { brand: 1, title: 1, location: 1, distM: 1 } },
       ]),
@@ -187,7 +188,7 @@ router.get("/nearby", async (req, res) => {
 
     // Offers, same fields as /offers/summary
     // archived offers (replaced by a newer one) aren't shown to students
-    const offers = await Offer.find({ brand: { $in: brands.map((b) => b._id) }, status: { $ne: "archived" } })
+    const offers = await Offer.find({ brand: { $in: brands.map((b) => b._id) }, status: { $ne: "archived" }, ...notEndedQuery() })
       .select("_id title discountPercentage category image isOnline isInStore claimedBy brand")
       .lean();
     // claimedBy: only the caller's own claim (public route: token optional, never required)
@@ -263,7 +264,7 @@ router.get("/:brandId/offers", auth, async (req, res) => {
       });
     }
 
-    const offers = await Offer.find({ brand: req.params.brandId, status: { $ne: "archived" } })
+    const offers = await Offer.find({ brand: req.params.brandId, status: { $ne: "archived" }, ...notEndedQuery() })
       .populate("brand", "name brandName logo")
       .populate("university", "name")
       .sort({ createdAt: -1 }); // NEWEST OFFERS FIRST
