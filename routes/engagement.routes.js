@@ -30,7 +30,7 @@ const drops = require('../services/engagement/drops');
 const goalsSvc = require('../services/engagement/goals'); // P5c (onboardingGoals, homeNextAction)
 const { track } = require('../services/engagement');
 const { dayKey, semesterKey } = require('../utils/karachiTime');
-const { rewardRedeemMethod, redemptionRedeemMethod } = require('../utils/redeemMethod');
+const { rewardRedeemMethod, redemptionRedeemMethod, rewardRedeemMethods, redemptionRedeemMethods } = require('../utils/redeemMethod');
 const { brandStudent, brandStudentPopulate } = require('../utils/brandStudent');
 const CodeGenerator = require('../services/codeGenerator');
 const mongoose = require('mongoose');   // 🆕
@@ -101,7 +101,7 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, lookupLimit, async 
 
     const normalized = String(code).trim().toUpperCase();
 
-    const redemption = await RewardRedemption.findOne(scan ? { _id: scan.sub, 'snapshot.voucher.version': 2 } : { code: normalized })
+    const redemption = await RewardRedemption.findOne(scan ? { _id: scan.sub } : { code: normalized })
       .populate(brandStudentPopulate('user'))
       .populate({
         path: 'reward',
@@ -124,9 +124,14 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, lookupLimit, async 
     }
 
     const voucher = redemption.snapshot?.voucher;
-    const qrOnly = voucher?.version === 2;
-    if (qrOnly && scan && (scan.version || 0) !== (redemption.giftVersion || 0)) return res.status(400).json({ valid: false, reason: 'Scan a fresh voucher QR.' });
-    if (qrOnly && !scan) return res.status(400).json({ valid: false, reason: 'Scan this voucher from the student app.' });
+    const v2 = voucher?.version === 2;
+    // how this code redeems (feat/redeem-methods): a scan only when it has "qr", a typed code only when it has "code".
+    // Both ways end in the same review and the same confirm below (a confirmation token for this brand), so every
+    // voucher rule applies to a typed code exactly as to a scan.
+    const methods = redemptionRedeemMethods(redemption);
+    if (scan && !methods.includes('qr')) return res.status(400).json({ valid: false, reason: 'This reward is redeemed with its code, not a scan.' });
+    if (!scan && !methods.includes('code')) return res.status(400).json({ valid: false, reason: 'Scan this voucher from the student app.' });
+    if (scan && (scan.version || 0) !== (redemption.giftVersion || 0)) return res.status(400).json({ valid: false, reason: 'Scan a fresh voucher QR.' });
     if (redemption.wallet) {
       // The lookup populates user details only for legacy responses. Wallet checks need the user id.
       const wallet = { ...redemption, user: redemption.user?._id || redemption.user };
@@ -144,7 +149,7 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, lookupLimit, async 
     const voucherBranches = voucher?.branchIds?.length ? await require('../models/Branch')
       .find({ _id: { $in: voucher.branchIds }, brand: req.userId }).select('name').lean() : [];
     const expired = new Date(redemption.expiresAt) < new Date();
-    const paused = voucher && !qrOnly && !redemption.reward?.active;
+    const paused = voucher && !v2 && !redemption.reward?.active;
     const usable = redemption.status === 'active' && !expired && !paused;
 
     // Figure out the brand display name
@@ -156,24 +161,26 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, lookupLimit, async 
 
     res.json({
       valid: usable,
-      confirmation: usable && qrOnly ? voucherQr.sign(redemption._id, 'voucher-confirm', String(req.userId), redemption.giftVersion) : undefined,
+      confirmation: usable ? voucherQr.sign(redemption._id, 'voucher-confirm', String(req.userId), redemption.giftVersion) : undefined,
       reason: !usable ? (expired ? 'expired' : paused ? 'voucher paused' : redemption.status) : null,
       redemption: {
         _id: redemption._id,
-        code: qrOnly ? undefined : redemption.code,
+        code: methods.includes('code') ? redemption.code : undefined,
         status: redemption.status,
         costPoints: redemption.costPoints,
         createdAt: redemption.createdAt,
         expiresAt: redemption.expiresAt,
         usedAt: redemption.usedAt,
         // brands see the student's first name and university only (feat/brand-privacy)
-        user: !qrOnly ? brandStudent(redemption.user) : null,
+        // a QR-only brand voucher shows no student, as before; anything a code can redeem shows first name + university
+        user: v2 && !methods.includes('code') ? null : brandStudent(redemption.user),
         reward: {
           title: redemption.reward?.title || redemption.snapshot?.title,
           description:
             redemption.snapshot?.description || redemption.reward?.description,
           kind: redemption.snapshot?.kind || redemption.reward?.kind,
           redeemMethod: redemptionRedeemMethod(redemption),
+          redeemMethods: methods,
           terms: redemption.snapshot?.terms,
           voucher: voucher ? { ...voucher, branches: voucherBranches } : undefined,
           benefit: redemption.snapshot?.benefit?.kind ? redemption.snapshot.benefit : null,
@@ -225,7 +232,9 @@ router.post('/brand/redemptions/:id/use', auth, requireBrand, async (req, res) =
     }
 
     const voucher = redemption.snapshot?.voucher;
-    if (voucher?.version === 2) {
+    // a QR brand voucher, or any code that can be scanned (feat/redeem-methods), is confirmed only with the token its
+    // review handed out, scan or typed code alike: one review, one confirm, and one use whichever way it came
+    if (voucher?.version === 2 || redemptionRedeemMethods(redemption).includes('qr')) {
       const confirmation = voucherQr.read(req.body?.confirmation, 'voucher-confirm');
       if (!confirmation || confirmation.sub !== String(redemption._id) || confirmation.brand !== String(req.userId) || (confirmation.version || 0) !== (redemption.giftVersion || 0)) {
         return res.status(403).json({ message: 'Scan a fresh voucher QR before confirming redemption.' });
@@ -379,6 +388,7 @@ router.get('/brand/redemptions', auth, requireBrand, async (req, res) => {
       user: brandStudent(r.user),
       rewardTitle: r.snapshot?.title || r.reward?.title || 'reward',
       redeemMethod: redemptionRedeemMethod(r),
+      redeemMethods: redemptionRedeemMethods(r),
       bill: r.bill,
     }));
 
@@ -1047,6 +1057,7 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
           claimMode: r.claimMode || 'points',
           kind: r.kind,
           redeemMethod: rewardRedeemMethod(r),
+          redeemMethods: rewardRedeemMethods(r),
           validDays: r.validDays,
           affordable: balance >= r.costPoints,
           stockLeft,
@@ -1123,8 +1134,11 @@ router.post('/rewards/redemptions/:id/counter', auth, requireAuth, counterLimit,
     if (!ticket) return res.status(400).json({ message: 'Scan a fresh counter QR from the brand portal.' });
     const now = new Date();
     const claim = await RewardRedemption.findOne({ _id: req.params.id, ...voucherGifts.ownerFilter(req.userId),
-      status: 'active', expiresAt: { $gt: now }, 'snapshot.voucher.version': 2 }).lean();
+      status: 'active', expiresAt: { $gt: now } }).lean();
     if (!claim) return res.status(404).json({ message: 'This voucher is unavailable.' });
+    // any reward that redeems by QR at counter (a brand voucher or a reward campaign, feat/redeem-methods); the brand
+    // must be one of the reward's own (canBrandRedeem below)
+    if (!redemptionRedeemMethods(claim).includes('qr')) return res.status(409).json({ message: 'This reward is redeemed with its code: show the code to staff.' });
     if (!canBrandRedeem(ticket.brand, claim).allowed) return res.status(403).json({ message: 'This voucher cannot be used at this brand.' });
     if (claim.wallet) {
       const result = await voucherWallet.checkWallet(claim, ticket.brand, now);
@@ -1190,7 +1204,7 @@ router.get('/rewards/my-redemptions', auth, requireAuth, async (req, res) => {
     const shown = await Promise.all(items.map(item => item.wallet
       ? voucherWallet.presentWallet(item, uses.filter(use => String(use.walletId) === String(item._id)), true)
       : item));
-    res.json(shown.map((item, i) => ({ ...item, redeemMethod: redemptionRedeemMethod(items[i]) })));
+    res.json(shown.map((item, i) => ({ ...item, redeemMethod: redemptionRedeemMethod(items[i]), redeemMethods: redemptionRedeemMethods(items[i]) })));
   } catch (err) {
     console.error("[engagement.routes.js]", err?.message || err);
     res.status(500).json({ message: GENERIC_500 });
@@ -1314,6 +1328,8 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
           title: reward.title,
           description: reward.description,
           kind: reward.kind,
+          // how this code redeems, fixed at claim (feat/redeem-methods)
+          redeemMethods: rewardRedeemMethods(reward),
           brand: reward.brand,
           brands: scope.brands,
           benefit: scope.benefit || undefined,
@@ -1363,6 +1379,7 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
         expiresAt: redemption.expiresAt,
         status: redemption.status,
         redeemMethod: rewardRedeemMethod(reward),
+        redeemMethods: rewardRedeemMethods(reward),
       },
       balance: spendResult.balance,
       lifetime: spendResult.lifetime,

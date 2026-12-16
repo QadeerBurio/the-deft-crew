@@ -1004,7 +1004,7 @@ router.post('/reward-audience/preview', async (req, res) => {
 });
 
 const { advancedKinds, validateOffer } = require('../services/engagement/voucherOffer');
-const { METHODS: REDEEM_METHODS, rewardRedeemMethod } = require('../utils/redeemMethod');
+const { normalizeMethods, rewardRedeemMethods, rewardRedeemMethod, LABELS: REDEEM_LABELS } = require('../utils/redeemMethod');
 const { validateVoucher } = require('../services/engagement/brandVoucher');
 
 router.get('/voucher-groups', async (req, res, next) => {
@@ -1146,13 +1146,18 @@ async function validateReward(req, res, next) {
   // "kind" is no longer accepted (feat/redeem-method): it never changed how a reward is redeemed. Existing rewards keep
   // theirs; new ones get the schema default. The redeem method below is the one choice that matters.
   const fields = ['title', 'description', 'image', 'costPoints', 'stock', 'perUserLimit', 'validDays', 'active', 'brand', 'brands', 'recipientStudent', 'audience', 'claimMode', 'benefit', 'redemptionMode', 'brandTerms', 'voucher'];
-  const redeemMethod = req.body?.redeemMethod;
+  // how students redeem (feat/redeem-methods): QR at counter, promo code or both, for a brand voucher and a reward
+  // campaign alike. A new reward needs it: redeemMethods (["qr"], ["code"], ["qr", "code"]) or the older form's single
+  // redeemMethod ("qr" / "code"). On edit only redeemMethods changes it (an older form's single field is ignored there,
+  // so it can never drop a method), and a method can't be dropped while students hold active codes.
+  const rawMethods = req.body?.redeemMethods;
+  const singleMethod = req.body?.redeemMethod;
   req.body = Object.fromEntries(fields.filter(field => Object.hasOwn(req.body || {}, field)).map(field => [field, req.body[field]]));
   const body = req.body;
-  // one required choice on a new reward: "qr" (QR at counter = a QR brand voucher) or "code" (a promo code). It is
-  // not stored: it follows from the voucher type (utils/redeemMethod), so existing rewards need no change.
-  if ((req.method === 'POST' && redeemMethod === undefined) || (redeemMethod !== undefined && !REDEEM_METHODS.includes(redeemMethod))) {
-    return res.status(400).json({ message: 'Choose how students redeem this reward: QR at counter or promo code.' });
+  let methods = null;
+  if (req.method === 'POST' || rawMethods !== undefined) {
+    methods = normalizeMethods(rawMethods ?? singleMethod);
+    if (!methods) return res.status(400).json({ message: 'Choose how students redeem this reward: QR at counter, promo code or both.' });
   }
   if (req.method === 'POST' || Object.hasOwn(body, 'costPoints') || Object.hasOwn(body, 'claimMode')) {
     body.claimMode = body.claimMode ?? 'points';
@@ -1200,7 +1205,7 @@ async function validateReward(req, res, next) {
     if (Object.hasOwn(body, 'redemptionMode') && !['shared', 'per_brand'].includes(body.redemptionMode)) {
       return res.status(400).json({ message: 'Choose a reward redemption mode.' });
     }
-    const existing = req.params.id ? await Reward.findById(req.params.id).select('redemptionMode brand brands brandTerms voucher benefit validDays').lean() : null;
+    const existing = req.params.id ? await Reward.findById(req.params.id).select('redemptionMode brand brands brandTerms voucher benefit validDays redeemMethods').lean() : null;
     // "All brands" is gone for new rewards (feat/brand-privacy): a new reward names its brands, and a reward with
     // brands can't be widened to all of them. A reward that is already platform-wide keeps working and can be edited.
     const wasPlatformWide = existing && !existing.brand && !(existing.brands || []).length;
@@ -1239,15 +1244,18 @@ async function validateReward(req, res, next) {
       body.stock = null;
       if (!(body.validDays ?? existing?.validDays)) body.validDays = 7;
     }
-    if (redeemMethod !== undefined) {
-      const actual = rewardRedeemMethod({ voucher: Object.hasOwn(body, 'voucher') ? body.voucher : existing?.voucher });
-      if (redeemMethod !== actual) {
-        return res.status(400).json({ message: existing
-          ? 'The redeem method is set when the reward is created.'
-          : redeemMethod === 'qr'
-            ? 'QR at counter rewards are brand vouchers: choose one brand and the voucher details.'
-            : 'A promo code reward can\'t be a QR brand voucher.' });
+    if (methods) {
+      // add-only while codes are out: a student's code keeps the methods it was claimed with, and a method they rely on
+      // can't vanish from the reward
+      const dropped = existing ? rewardRedeemMethods(existing).filter(m => !methods.includes(m)) : [];
+      if (dropped.length) {
+        const held = await RewardRedemption.countDocuments({ reward: existing._id, status: 'active', expiresAt: { $gt: new Date() } });
+        if (held) {
+          return res.status(409).json({ code: 'REDEEM_METHOD_IN_USE', heldCodes: held,
+            message: `${held} student${held === 1 ? ' holds an active code' : 's hold active codes'} redeemed by ${dropped.map(m => REDEEM_LABELS[m]).join(' and ')}. You can add a method, but not remove that one while codes are active.` });
+        }
       }
+      body.redeemMethods = methods;
     }
     if (advancedKinds.includes(body.benefit?.kind) && (body.voucher ?? existing?.voucher)?.version !== 2) {
       return res.status(400).json({ message: 'This offer type requires a QR brand voucher.' });
@@ -1287,7 +1295,7 @@ router.get('/rewards', async (req, res) => {
         const stockLeft = r.voucher
           ? await require('../services/engagement/rewardStock').brandStockLeft(r._id, r.brands[0]?._id || r.brands[0], r.voucher.totalStock)
           : r.stock ?? null;
-        return { ...r, redeemMethod: rewardRedeemMethod(r), redeemedCount: redeemed, stats: { redeemed, active, used, expired, stockLeft } };
+        return { ...r, redeemMethod: rewardRedeemMethod(r), redeemMethods: rewardRedeemMethods(r), redeemedCount: redeemed, stats: { redeemed, active, used, expired, stockLeft } };
       })
     );
 

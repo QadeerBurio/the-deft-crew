@@ -9,6 +9,8 @@ const { evaluator } = require('./voucherEligibility');
 const { eligible } = require('./rewardRules');
 const { hasVoucherEligibility } = require('./brandVoucher');
 const { recordSafe } = require('../domainEvents');
+const { redemptionRedeemMethods } = require('../../utils/redeemMethod');
+const { generateCode } = require('./rewardCodes');
 
 function digest(kind, value) {
   return createHmac('sha256', process.env.JWT_SECRET).update(`voucher-gift:${kind}:${value}`).digest('hex');
@@ -66,6 +68,8 @@ async function accept(token, student, now = new Date()) {
       _id: claim._id, status: 'active', walletLockUntil: lease, expiresAt: { $gt: currentTime }, 'giftInvite.expiresAt': { $gt: currentTime },
     }, {
       $set: { voucherOwner: student._id, giftedAt: currentTime,
+        // a voucher that redeems by code gets a new code on gift (feat/redeem-methods): the giver saw the old one
+        ...(redemptionRedeemMethods(claim).includes('code') ? { code: generateCode('TDC') } : {}),
         ...(claim.voucherConflictGroup ? { voucherConflictOwner: student._id } : {}),
         voucherProfile: { university: student.university || null, gender: student.gender, city: student.city, verified: student.status === 'Verified' },
         voucherUniversity: student.university || null },
