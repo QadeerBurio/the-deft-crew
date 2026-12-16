@@ -59,9 +59,11 @@ async function invitation(userId, now = new Date()) {
   if (!user || user.role !== "student") return { show: false, reason: "not_student" };
   if (user.status !== "Verified") return { show: false, reason: "not_verified" };
   if (!user.createdAt || now - new Date(user.createdAt) < 7 * DAY) return { show: false, reason: "too_new" };
-  const profile = await EngagementProfile.findOne({ user: userId }).select("partner ambassadorInvite level").lean();
+  const profile = await EngagementProfile.findOne({ user: userId }).select("partner ambassadorInvite ambassadorPopup level").lean();
   if (profile?.partner?.type && profile.partner.type !== "none") return { show: false, reason: "already_partner" };
   if (await PartnerApplication.exists({ user: userId })) return { show: false, reason: "already_applied" };
+  // feat/ambassador-popup: a student who answered the new-student popup isn't asked again here
+  if (profile?.ambassadorPopup?.answer) return { show: false, reason: "answered_popup" };
   const inv = profile?.ambassadorInvite || {};
   if (inv.answer === "never" || inv.answer === "more") return { show: false, reason: "answered" };
   if ((inv.asks || 0) >= 2) return { show: false, reason: "asked_twice" };

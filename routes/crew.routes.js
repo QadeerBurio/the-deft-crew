@@ -14,6 +14,8 @@
 //   GET  /squad                      the weekly "bring your squad" progress (flag squadMission)
 //   GET  /verify/:id                 PUBLIC, rate-limited: name, role, university, dates, valid / revoked
 //   GET  /config                     PUBLIC: { applyInApp } for the web /ambassador page
+//   GET  /popup                      { show } the one-time popup for a new student (flag ambassadorPopupV1 too)
+//   POST /popup { event }            shown | apply | not_now | started (the first answer counts; then never again)
 const express = require("express");
 const jwt = require("jsonwebtoken");
 const { rateLimit } = require("express-rate-limit");
@@ -61,6 +63,19 @@ router.get("/config", require("../middleware/publicLimit")("crew-config", "RATE_
   res.set("Cache-Control", "public, max-age=60");
   res.json({ applyInApp: isEnabled("ambassadorV2", null) });
 });
+
+// ---------- feat/ambassador-popup (both flags: the popup leads to the application, which needs ambassadorV2) ----------
+const popup = require("../services/crew/ambassadorPopup");
+const popupOn = [auth, signedIn, flag("ambassadorV2"), flag("ambassadorPopupV1")];
+const popupHandle = (fn) => async (req, res) => {
+  try { await fn(req, res); } catch (e) {
+    if (e instanceof popup.PopupError) return fail(res, e.status, e.code, e.message);
+    console.error("[crew popup]", e.message);
+    return fail(res, 500, "SERVER_ERROR", "something went wrong. try again.");
+  }
+};
+router.get("/popup", ...popupOn, popupHandle(async (req, res) => { res.set("Cache-Control", "no-store"); ok(res, await popup.eligibility(req.userId)); }));
+router.post("/popup", ...popupOn, perUser("crew_popup"), popupHandle(async (req, res) => ok(res, await popup.record(req.userId, req.body?.event))));
 
 // ---------- P2-1 invitation ----------
 router.get("/invitation", ...v2, handle(async (req, res) => ok(res, await crew.invitation(req.userId))));

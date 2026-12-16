@@ -281,6 +281,10 @@ const FLAGS = {
   // or is skipped (only accounts that signed up on that phone). Opt-in: the "all students" switch on the Features page
   // is off (not set) at deploy, so nobody has it until an admin turns it on. Off = the app exactly as before.
   metaSheetEarlyV1: { default: false, client: true, grant: { roles: ["student"], label: "Meta sheet A/B test (early sheet)" } },
+  // feat/ambassador-popup: "become a tdc ambassador" once, for a student who just signed up on their phone, after the
+  // onboarding tour and the permission asks (app: crew/AmbassadorPopupHost.js). Student default ON (Features page
+  // switch); FLAG_AMBASSADOR_POPUP_V1=off is the kill switch. Needs ambassadorV2 (the application) too.
+  ambassadorPopupV1: { default: false, client: true, grant: { roles: ["student"], label: "Ambassador popup (new students)" } },
 };
 
 // r9: what each master switch turns on for an account (unless that flag is killed in Railway or forced off for the
@@ -434,7 +438,7 @@ const forcedOffCounts = () => Object.fromEntries(Object.keys(FLAGS).filter((k) =
 // default off (FeatureDefault row enabled: false). No row = on. Travelers get none; admins only the push one.
 // The push flags (PUSH_DEFAULTS above) work differently: on or "not set" (Railway decides), see there.
 const ROLE_DEFAULTS = {
-  student: ["resumeStudioV2", "careerRatings", "loyaltyV2", "careerTimeline", "careerMatching", "surplusBoxes", "launchV2", "launchLinks", "metaSheetEarlyV1", "resumeCoachV3", ...PUSH_DEFAULTS.student],
+  student: ["resumeStudioV2", "careerRatings", "loyaltyV2", "careerTimeline", "careerMatching", "surplusBoxes", "launchV2", "launchLinks", "metaSheetEarlyV1", "resumeCoachV3", "ambassadorPopupV1", ...PUSH_DEFAULTS.student],
   brand: ["loyaltyV2", "surplusBoxes", ...PUSH_DEFAULTS.brand],
   employee: ["careerTimeline", "careerMatching", "careerRatings", "employerFirstHireFree"],
   admin: [...PUSH_DEFAULTS.admin],

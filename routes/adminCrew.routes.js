@@ -639,6 +639,16 @@ router.post('/badges/award', async (req, res) => {
 // ═══════════════════════════════════════════════════════════
 // SETTINGS
 // ═══════════════════════════════════════════════════════════
+// feat/ambassador-popup: counts only (shown, apply taps, applications started, submitted, not now)
+router.get('/popup-stats', async (req, res) => {
+  try {
+    res.json({ success: true, data: await require('../services/crew/ambassadorPopup').stats() });
+  } catch (err) {
+    console.error('[admin crew] popup stats:', err.message);
+    res.status(500).json({ success: false, message: 'Server error' });
+  }
+});
+
 router.get('/settings', async (req, res) => {
   try {
     // Summon current config (could be extended later)
@@ -702,6 +712,7 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "GET /partners/:userId": "crew.view",
   "GET /campaigns": "crew.view",
   "GET /settings": "crew.view",
+  "GET /popup-stats": "crew.view",
   "POST /partners": "crew.manage",
   "DELETE /partners/:userId": "crew.manage",
   "POST /posts/:postId/review": "crew.manage",
