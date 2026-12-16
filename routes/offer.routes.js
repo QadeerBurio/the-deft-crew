@@ -806,55 +806,44 @@ router.get("/claimed-users", auth, async (req, res) => {
 // REPORT: Brand's total savings/sales report - ENHANCED to include promo codes
 router.get("/savings-report", auth, async (req, res) => {
   try {
-    // the brand's sales (services/brandSales.js): a store order once (not as a promo use and a redemption), each
-    // promo code's own discount, test accounts left out (deleted students kept, without a name)
-    // ?from=&to= (YYYY-MM-DD) are Karachi days, worked out here (feat/brand-revenue): the browser's own timezone no
-    // longer moves a sale to the next day. Without them: all time, as before.
-    const { periodOf } = require("../services/brandRevenue");
-    const range = req.query.from || req.query.to ? periodOf({ period: "custom", from: req.query.from || req.query.to, to: req.query.to || req.query.from }) : { from: null, to: null };
-    const rows = await brandSales.salesRows({ brandIds: [req.userId], from: range.from, to: range.to, populate: true });
-    const brandUser = await User.findById(req.userId).select("platform").lean();
-    // where each code was used: the store it was made on, else the brand's platform ("none" = checked by hand)
-    const brandPlatform = brandUser?.platform || 'none';
-    const out = rows.sort((a, b) => new Date(b.at) - new Date(a.at)).map((r) => ({
-      // first name and university only (feat/brand-privacy)
-      name: r.student ? firstName(r.student.name) : "N/A",
-      university: r.student?.university?.name || r.student?.universityName || "N/A",
-      brand: r.offerTitle || 'Brand',
-      bill: r.bill,
-      saved: r.saved,
-      paid: r.paid,
-      date: r.at,
-      redemptionType: r.redemptionType,
-      platform: r.redemptionType === "qr" ? "in-store" : r.provider || brandPlatform,
-      promoCode: r.promoCode,
-      offerId: r.offerId,
-      offerImage: r.offerImage,
-      discountPercentage: r.discountPercentage,
-      externalOrderId: r.externalOrderId || null,
-    }));
-    // ?page= (feat/brand-revenue): filtered, sorted and paged here, with the totals of every matching row; without it,
-    // every row as before. q (first name, offer, promo code), type (qr | promo), platform, sort (date | bill | saved |
-    // name | brand), dir (asc | desc)
+    // fix/revenue-consistency: the Redemptions page reads services/brandRevenue.salesView, the same rows and totals as
+    // the Revenue page and the dashboard: offers, loyalty, Surprise Boxes and rewards; a bill paid two ways once;
+    // reversed orders and test accounts out; money to the paisa. ?from=&to= (YYYY-MM-DD) are Karachi days; without
+    // them, all time (as before). Each account reads its own (a brand's sales; anyone else has none).
+    const view = await require("../services/brandRevenue").salesView(req.userId, { from: req.query.from, to: req.query.to });
+    const out = view.rows;
+    // ?page= : filtered, sorted and paged here, with the totals of every matching row; without it, every row (a list,
+    // as before). q (first name, offer, promo code), type (qr | promo | loyalty | surprise_box | reward), platform,
+    // sort (date | bill | saved | name | brand), dir (asc | desc)
     if (req.query.page == null) return res.json(out);
     const q = String(req.query.q || "").trim().toLowerCase();
-    let list = out.filter((r) => (!q || [r.name, r.brand, r.promoCode].some((v) => String(v || "").toLowerCase().includes(q)))
-      && (!["qr", "promo"].includes(req.query.type) || r.redemptionType === req.query.type)
-      && (!req.query.platform || req.query.platform === "all" || r.platform === req.query.platform));
+    const TYPES = ["qr", "promo", "loyalty", "surprise_box", "reward"];
+    const keep = (r) => (!q || [r.name, r.brand, r.promoCode].some((v) => String(v || "").toLowerCase().includes(q)))
+      && (!TYPES.includes(req.query.type) || r.redemptionType === req.query.type)
+      && (!req.query.platform || req.query.platform === "all" || r.platform === req.query.platform);
+    const raw = view.raw.filter((r, i) => keep(out[i]));
+    let list = out.filter(keep);
     const key = ["date", "bill", "saved", "name", "brand"].includes(req.query.sort) ? req.query.sort : "date";
     const dir = req.query.dir === "asc" ? 1 : -1;
     const val = (r) => (key === "date" ? new Date(r.date).getTime() : ["bill", "saved"].includes(key) ? Number(r[key]) || 0 : String(r[key] || "").toLowerCase());
-    list = [...list].sort((x, y) => (val(x) < val(y) ? -dir : val(x) > val(y) ? dir : 0));
+    // a row without a bill (a reward used with no bill entered) sorts last by bill / saved, either way
+    const none = (r) => ["bill", "saved"].includes(key) && r.bill == null;
+    list = [...list].sort((x, y) => (none(x) - none(y)) || (val(x) < val(y) ? -dir : val(x) > val(y) ? dir : 0));
     const pageSize = Math.min(Math.max(parseInt(req.query.pageSize, 10) || 50, 1), 200);
     const pages = Math.max(1, Math.ceil(list.length / pageSize));
     const page = Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), pages);
-    const sum = (k) => list.reduce((t, r) => t + (r[k] || 0), 0);
+    const t = require("../services/brandRevenue").salesTotals(raw);
     const byOffer = new Map();
     for (const r of list) byOffer.set(r.brand, (byOffer.get(r.brand) || 0) + 1);
     const top = [...byOffer.entries()].sort((x, y) => y[1] - x[1])[0];
-    res.json({ items: list.slice((page - 1) * pageSize, page * pageSize), total: list.length, page, pages, pageSize,
-      totals: { bill: sum("bill"), saved: sum("saved"), paid: sum("paid"), online: list.filter((r) => r.redemptionType === "promo").length,
-        inStore: list.filter((r) => r.redemptionType === "qr").length, averageDiscount: list.length ? sum("saved") / list.length : 0, topOffer: top ? top[0] : null } });
+    res.json({ items: list.slice((page - 1) * pageSize, page * pageSize), total: list.length, page, pages, pageSize, period: view.period,
+      totals: {
+        // the Revenue page's names: revenue = paid by students, sales = before discount, discount given, transactions,
+        // students; bill / saved / paid kept for older readers
+        revenue: t.revenue, sales: t.sales, discount: t.discount, transactions: t.transactions, students: t.uniqueStudents, withoutBill: t.withoutBill, combined: t.combined,
+        bill: t.sales, saved: t.discount, paid: t.revenue,
+        online: t.online, inStore: t.inStore, averageDiscount: t.averageDiscount, topOffer: top ? top[0] : null,
+      } });
   } catch (err) {
     if (err instanceof TypeError) return res.status(400).json({ message: err.message });
     console.error("Error in savings-report:", err);
@@ -1503,43 +1492,47 @@ router.get("/brand/:brandId/redemptions", auth, async (req, res) => {
     }
     if (!mongoose.Types.ObjectId.isValid(String(brandId))) return res.status(404).json({ message: "Brand not found" });
 
-    // the same sales as the brand's own pages and admin "brand revenue" (services/brandSales.js)
-    const rows = await brandSales.salesRows({ brandIds: [brandId], populate: true });
-    const brandUser = await User.findById(brandId).select("platform").lean();
-    const brandPlatform = brandUser?.platform || 'none';
+    // fix/revenue-consistency: the same rows and totals as the brand's Revenue page (services/brandRevenue.salesView, all
+    // time): four sources, a bill paid two ways once, reversed orders and test accounts out
     const forBrand = requester.role === 'brand'; // feat/brand-privacy: a brand sees first name + university only
-    const list = rows.sort((a, b) => new Date(b.at) - new Date(a.at)).map((r) => ({
-      studentName: r.student ? (forBrand ? firstName(r.student.name) : r.student.name || "N/A") : "N/A",
-      ...(forBrand ? {} : { rollNo: r.student?.rollNo || "N/A", email: r.student?.email || "", phone: r.student?.phone || "" }),
-      university: r.student?.university?.name || r.student?.universityName || "N/A",
-      offerTitle: r.offerTitle || "Offer",
+    const view = await require("../services/brandRevenue").salesView(brandId, { period: "all" }, { full: !forBrand });
+    const list = view.rows.map((r) => ({
+      studentName: forBrand ? r.name : r.fullName || r.name || "N/A",
+      ...(forBrand ? {} : { rollNo: r.rollNo || "N/A", email: r.email || "", phone: r.phone || "" }),
+      university: r.university || "N/A",
+      offerTitle: r.offerTitle,
       offerImage: r.offerImage,
       discountPercentage: r.discountPercentage || 0,
       bill: r.bill,
-      saved: r.saved,
+      saved: r.discount,
       paid: r.paid,
       date: r.at,
+      source: r.source,
+      combined: r.combined,
       redemptionType: r.redemptionType,
-      platform: r.redemptionType === "qr" ? "in-store" : r.provider || brandPlatform,
+      platform: r.platform,
       promoCode: r.promoCode,
-      studentId: r.studentId,
+      studentId: forBrand ? undefined : r.studentId,
       externalOrderId: r.externalOrderId || null,
     }));
-    const f = brandSales.figures(rows);
+    const t = view.totals;
+    const offerOnly = (ch) => view.raw.filter((x) => (x.sources || [x.source]).includes("offer") && (ch === "promo" ? x.channel === "promo" : x.channel !== "promo"));
+    const sumOf = (rows, k) => Math.round(rows.filter((x) => x.bill != null).reduce((a, x) => a + (x[k] || 0), 0) * 100) / 100;
 
     res.json({
       success: true,
       redemptions: list,
       stats: {
-        totalRedemptions: f.totalRedemptions,
-        totalRevenue: f.totalRevenue,
-        totalBill: f.totalBill,
-        totalSaved: f.totalSaved,
-        uniqueStudents: f.uniqueStudents,
-        onlineCount: f.promoCount,
-        inStoreCount: f.qrCount,
-        onlineSaved: f.promoSaved,
-        inStoreSaved: f.qrSaved
+        // Transactions / Revenue (paid by students) / Sales before discount / Discount given / Students: the Revenue page's
+        totalRedemptions: t.transactions,
+        totalRevenue: t.revenue,
+        totalBill: t.sales,
+        totalSaved: t.discount,
+        uniqueStudents: t.uniqueStudents,
+        onlineCount: t.online,
+        inStoreCount: t.inStore,
+        onlineSaved: sumOf(offerOnly("promo"), "discount"),
+        inStoreSaved: sumOf(offerOnly("qr"), "discount")
       }
     });
   } catch (err) {
@@ -1565,9 +1558,10 @@ router.get("/admin/brands-revenue", auth, async (req, res) => {
       .select('name brandName logo category brandApprovalStatus platform address phone email websiteUrl isOnline isInStore createdAt')
       .lean();
 
-    // every sale once (services/brandSales.js): store orders once, each promo's own discount, test
-    // students left out; deleted brands from their archived redemptions
-    const rows = await brandSales.salesRows({ includeArchived: true, rule });
+    // fix/revenue-consistency: the rows of services/brandRevenue (the Revenue pages): four sources, a bill paid two ways
+    // once, reversed orders and test accounts out; deleted brands from their archived redemptions
+    const { combine, sourceRows, legacyFigures } = require("../services/brandRevenue");
+    const rows = combine(await sourceRows({ rule }));
     const byBrand = new Map();
     for (const r of rows) { if (!byBrand.has(r.brand)) byBrand.set(r.brand, []); byBrand.get(r.brand).push(r); }
     const offerCounts = new Map();
@@ -1578,7 +1572,7 @@ router.get("/admin/brands-revenue", auth, async (req, res) => {
 
     const brandsWithRevenue = brands.map(brand => {
       const brandId = brand._id.toString();
-      const figures = { ...brandSales.figures(byBrand.get(brandId) || []), offersCount: offerCounts.get(brandId) || 0 };
+      const figures = { ...legacyFigures(byBrand.get(brandId) || []), offersCount: offerCounts.get(brandId) || 0 };
       return {
         _id: brand._id,
         name: brand.brandName || brand.name || 'Brand',
@@ -1603,14 +1597,14 @@ router.get("/admin/brands-revenue", auth, async (req, res) => {
 
     // brands whose account was deleted: their archived redemptions (by real students), one total
     const deletedRows = byBrand.get("deleted") || [];
-    const deletedFigures = brandSales.figures(deletedRows);
+    const deletedFigures = legacyFigures(deletedRows);
     const deletedBrands = { count: new Set(deletedRows.map((r) => r.deletionId)).size };
     for (const k of TOTAL_KEYS) deletedBrands[k] = deletedFigures[k] || 0;
     const byDeletion = new Map();
     for (const r of deletedRows) byDeletion.set(r.deletionId, (byDeletion.get(r.deletionId) || 0) + r.paid);
 
     // the grand totals from the rows themselves: students who used several brands counted once
-    const all = brandSales.figures(rows.filter((r) => r.brand === "deleted" || brandsWithRevenue.some((b) => String(b._id) === r.brand)));
+    const all = legacyFigures(rows.filter((r) => r.brand === "deleted" || brandsWithRevenue.some((b) => String(b._id) === r.brand)));
     const brandsWithRevenueCount = brandsWithRevenue.filter(b => b.totalRevenue > 0).length + [...byDeletion.values()].filter((v) => v > 0).length;
 
     res.json({
