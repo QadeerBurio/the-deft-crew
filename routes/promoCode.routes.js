@@ -52,6 +52,7 @@ async function storeUrlsFor(brands) {
 // really refreshes My Discounts.
 const cache = require("../utils/cache");
 const { karachiDay, offerEnded } = require("../utils/offerDates");
+const { firstName, brandStudent, brandStudentPopulate } = require("../utils/brandStudent");
 const GENERIC_500 = "Something went wrong. Please try again."; // 500s never send internal error text to the client
 
 // ============================================================
@@ -507,7 +508,7 @@ router.post("/verify", auth, async (req, res) => {
     await Notification.create({
       recipient: brandId,
       title: "💰 Promo Code Redeemed!",
-      description: `${student?.name || "A student"} used promo code ${
+      description: `${student ? firstName(student.name) : "A student"} used promo code ${
         promoCodeDoc.code
       } at ${offer.title}. Savings: Rs. ${savedAmount}`,
       type: "System",
@@ -525,7 +526,7 @@ router.post("/verify", auth, async (req, res) => {
       success: true,
       message: "Promo code verified and applied successfully!",
       data: {
-        student: { id: studentId, name: student?.name || "Student" },
+        student: { id: studentId, name: student ? firstName(student.name) : "Student" },
         offer: {
           id: offer._id,
           title: offer.title,
@@ -606,7 +607,7 @@ router.get("/brand-codes", auth, async (req, res) => {
     }
 
     const promoCodes = await PromoCode.find({ brand: brandId })
-      .populate("student", "name email rollNo university")
+      .populate(brandStudentPopulate("student"))
       .populate("offer", "title discountPercentage")
       .sort({ createdAt: -1 })
       .lean();
@@ -628,12 +629,8 @@ router.get("/brand-codes", auth, async (req, res) => {
       promoCodes: promoCodes.map((code) => ({
         id: code._id,
         code: code.code,
-        student: {
-          id: code.student?._id,
-          name: code.student?.name || "Unknown",
-          email: code.student?.email || "",
-          rollNo: code.student?.rollNo || "N/A",
-        },
+        // first name and university only (feat/brand-privacy)
+        student: { id: code.student?._id, ...(brandStudent(code.student) || { name: "Unknown", university: null }) },
         offerTitle: code.offerTitle,
         discountPercentage: code.discountPercentage,
         status: shownStatus(code),
@@ -971,9 +968,7 @@ router.post("/brand-verify", auth, async (req, res) => {
       });
     }
 
-    const student = await User.findById(studentId).select(
-      "name email rollNo university"
-    );
+    const student = await User.findById(studentId).select("name university universityName").populate("university", "name").lean();
     // Loyalty (FLAG_LOYALTY_V2): the tier % confirm-redemption will apply
     const quote = await loyalty.quoteFor({ brandId: offer.brand, studentId, offerId: offer._id });
     const loyaltyPct = quote.applies ? quote.discountPct : promoCodeDoc.discountPercentage;
@@ -997,13 +992,8 @@ router.post("/brand-verify", auth, async (req, res) => {
       verified: true,
       message: "Promo code verified successfully!",
       data: {
-        student: {
-          id: studentId,
-          name: student?.name || "Student",
-          email: student?.email || "",
-          rollNo: student?.rollNo || "N/A",
-          university: student?.university || "N/A",
-        },
+        // first name and university only (feat/brand-privacy)
+        student: { id: studentId, name: brandStudent(student)?.name || "Student", university: brandStudent(student)?.university || "N/A" },
         offer: {
           id: offer._id,
           title: offer.title,
@@ -1156,7 +1146,7 @@ router.post("/confirm-redemption", auth, async (req, res) => {
     await Notification.create({
       recipient: brandId,
       title: "💰 Promo Code Redeemed!",
-      description: `${student?.name || "A student"} used promo code ${
+      description: `${student ? firstName(student.name) : "A student"} used promo code ${
         promoCodeDoc.code
       } at ${offer.title}. Savings: Rs. ${savedAmount}`,
       type: "System",
@@ -1185,7 +1175,7 @@ router.post("/confirm-redemption", auth, async (req, res) => {
       success: true,
       message: "Promo code redeemed successfully!",
       data: {
-        student: { id: studentId, name: student?.name || "Student" },
+        student: { id: studentId, name: student ? firstName(student.name) : "Student" },
         offer: { id: offer._id, title: offer.title },
         transaction: {
           billAmount: Number(billAmount),
@@ -1282,7 +1272,7 @@ router.get("/brand/code/:code", auth, async (req, res) => {
     const promoCode = await PromoCode.findOne({
       code: code.toUpperCase().trim(),
     })
-      .populate("student", "name email rollNo university")
+      .populate(brandStudentPopulate("student"))
       .populate("offer", "title discountPercentage");
 
     if (!promoCode) {
@@ -1312,12 +1302,8 @@ router.get("/brand/code/:code", auth, async (req, res) => {
         offerTitle: promoCode.offerTitle,
         externalProvider: promoCode.externalProvider,
         externalDiscountId: promoCode.externalDiscountId,
-        student: {
-          name: promoCode.student?.name || "Unknown",
-          email: promoCode.student?.email || "",
-          rollNo: promoCode.student?.rollNo || "N/A",
-          university: promoCode.student?.university || "N/A",
-        },
+        // first name and university only (feat/brand-privacy)
+        student: { name: brandStudent(promoCode.student)?.name || "Unknown", university: brandStudent(promoCode.student)?.university || "N/A" },
         offer: promoCode.offer,
       },
     });

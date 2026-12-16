@@ -1,4 +1,5 @@
 // routes/brands.js - VERIFY THIS IS CORRECT
+const { brandStudent, brandStudentPopulate } = require("../utils/brandStudent");
 const express = require("express");
 const { live } = require("../utils/liveRedemptions"); // reversed store orders aren't redemptions (fix/store-reversals)
 const Offer = require("../models/Offer");
@@ -329,7 +330,9 @@ router.get("/:brandId", auth, async (req, res) => {
 // ==========================================
 router.get("/:brandId/offers/details", auth, async (req, res) => {
   try {
-    // it lists the students who claimed (name, e-mail, roll number): the brand itself or an admin only
+    const forBrand = String(req.params.brandId) === String(req.userId);
+    // it lists the students who claimed: the brand itself (first name + university only, feat/brand-privacy) or an
+    // admin (name, e-mail, roll number)
     if (String(req.params.brandId) !== String(req.userId)) {
       const requester = mongoose.Types.ObjectId.isValid(String(req.userId)) ? await User.findById(req.userId).select("role").lean() : null;
       if (!(await require("../services/adminAccess").allowedFor(req.userId, "brands.view", "GET /api/brands/:brandId/offers/details"))) return res.status(403).json({ success: false, message: "Not allowed" });
@@ -348,7 +351,7 @@ router.get("/:brandId/offers/details", auth, async (req, res) => {
     
     const offers = await Offer.find({ brand: req.params.brandId })
       .populate("brand", "name brandName logo")
-      .populate("claimedBy", "name email rollNo")
+      .populate(forBrand ? brandStudentPopulate("claimedBy") : { path: "claimedBy", select: "name email rollNo" })
       .sort({ createdAt: -1 }) // NEWEST OFFERS FIRST
       .lean()
       .exec();
@@ -364,7 +367,7 @@ router.get("/:brandId/offers/details", auth, async (req, res) => {
     
     res.json({
       success: true,
-      offers,
+      offers: forBrand ? offers.map((o) => ({ ...o, claimedBy: (o.claimedBy || []).map((st) => st && { _id: st._id, ...brandStudent(st) }) })) : offers,
       stats
     });
   } catch (err) {

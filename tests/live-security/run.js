@@ -354,7 +354,7 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
     personalNotices[0].metadata.route === "Rewards");
 
   const draft = await call("POST", `${rewardAdmin}/rewards`, {
-    tok: T.admin, body: { ...rewardDetails, title: "General campus reward", active: false },
+    tok: T.admin, body: { ...rewardDetails, title: "General campus reward", active: false, brands: [String(ids.A)] }, // new rewards name their brands (feat/brand-privacy)
   });
   const draftId = draft.json?._id;
   check("a draft reward sends no announcement", draft.status === 201 &&
@@ -511,9 +511,14 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
   check("all three selected brands can verify the issued code, other brands cannot",
     limitedLookups.slice(0, 3).every(out => out.status === 200 && out.json.valid &&
       out.json.redemption.reward.benefit.minBillAmount === 1000) && limitedLookups[3].status === 403, statuses(limitedLookups));
-  await call("PUT", `${rewardAdmin}/rewards/${limitedId}`, {
+  const widen = await call("PUT", `${rewardAdmin}/rewards/${limitedId}`, {
     tok: T.admin, body: { brands: [], benefit: { ...multi.benefit, minBillAmount: 4000, maxDiscountAmount: 900 } },
   });
+  check("a reward with brands can no longer be widened to all brands (feat/brand-privacy)",
+    widen.status === 400 && widen.json?.code === "BRANDS_REQUIRED", `${widen.status} ${widen.json?.message}`);
+  // a reward saved for all brands before that rule (still live) keeps the old behaviour: make this one platform-wide in
+  // the store, as such a reward is, and check the old rules still hold for it
+  await reqS("./models/Reward").updateOne({ _id: limitedId }, { $set: { brands: [], benefit: { ...multi.benefit, minBillAmount: 4000, maxDiscountAmount: 900 } } });
   const outsideHistory = await call("GET", "/api/engagement/brand/redemptions", { tok: excludedToken });
   check("changing the offer to all brands cannot expose the earlier restricted code in history",
     outsideHistory.status === 200 && !outsideHistory.json.items.some(item => item.code === limitedCode));
