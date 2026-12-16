@@ -49,4 +49,34 @@ async function canJoinGroups(campaign, student, groups) {
 
 }
 
-module.exports = { validateGroup, validateGroupIds, canJoinGroups };
+// ---------- admin list: member counts and usage (feat/rewards-forms) ----------
+// members of a group, counted the way a claim checks them (groupMatches):
+//   manual  the students picked
+//   upload  student accounts with a verified e-mail on the list (the list itself is reported as listed)
+//   rule    students matching the saved rules (verified, if the rule names universities)
+async function memberCount(group) {
+  const User = require('../../models/User');
+  if (group.kind === 'manual') return { members: (group.audience?.students || []).length };
+  if (group.kind === 'upload') {
+    const emails = group.emails || [];
+    const members = emails.length ? await User.countDocuments({ role: 'student', emailVerified: true, email: { $in: emails } }) : 0;
+    return { members, listed: emails.length };
+  }
+  // rule: narrow by university and gender in the query, then apply the exact claim rule to what is left
+  const a = group.audience || {};
+  const q = { role: 'student' };
+  if (a.universities?.length) { q.university = { $in: a.universities }; q.status = 'Verified'; }
+  if (a.genders?.length) q.gender = { $in: a.genders };
+  const candidates = await User.find(q).select('_id university gender city status email emailVerified').lean();
+  return { members: candidates.filter(student => groupMatches(group, student)).length };
+}
+
+/** campaigns that use the group: as an audience group, an excluded group or a pool row's group */
+async function groupUsage(groupId) {
+  const VoucherCampaign = require('../../models/VoucherCampaign');
+  const id = String(groupId);
+  const campaigns = await VoucherCampaign.find({ $or: [{ groups: id }, { excludedGroups: id }, { 'pool.group': id }] }).select('_id title active').lean();
+  return campaigns.map(c => ({ _id: c._id, title: c.title, active: !!c.active }));
+}
+
+module.exports = { validateGroup, validateGroupIds, canJoinGroups, memberCount, groupUsage };

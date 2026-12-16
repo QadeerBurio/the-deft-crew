@@ -17,7 +17,7 @@ const PushLog = require('../models/PushLog');
 const User = require('../models/User');
 
 const VoucherGroup = require('../models/VoucherGroup');
-const { validateGroup } = require('../services/engagement/voucherGroups');
+const { validateGroup, memberCount, groupUsage } = require('../services/engagement/voucherGroups');
 const VoucherCampaign = require('../models/VoucherCampaign');
 const { campaignReport } = require('../services/engagement/voucherReports');
 const voucherCampaigns = require('../services/engagement/voucherCampaigns');
@@ -1009,7 +1009,53 @@ const { validateVoucher } = require('../services/engagement/brandVoucher');
 
 router.get('/voucher-groups', async (req, res, next) => {
   try {
-    res.json(await VoucherGroup.find().sort({ name: 1 }).select('name kind').lean());
+    // member counts and the campaigns using each group, for the list's edit / delete (feat/rewards-forms)
+    const groups = await VoucherGroup.find().sort({ name: 1 }).lean();
+    res.json(await Promise.all(groups.map(async group => {
+      const [count, usedBy] = await Promise.all([memberCount(group), groupUsage(group._id)]);
+      return {
+        _id: group._id, name: group.name, kind: group.kind, ...count, usedBy,
+        audience: { students: group.audience?.students || [], universities: group.audience?.universities || [], cities: group.audience?.cities || [], genders: group.audience?.genders || [] },
+        emailCount: (group.emails || []).length,
+      };
+    })));
+  } catch (error) { next(error); }
+});
+
+// PUT /voucher-groups/:id: rename or change who is in it; its type is set at creation. Campaigns using it follow the
+// new membership at their next claim (feat/rewards-forms).
+router.put('/voucher-groups/:id', async (req, res, next) => {
+  try {
+    const existing = isObjectIdOrHexString(req.params.id) && await VoucherGroup.findById(req.params.id).lean();
+    if (!existing) return res.status(404).json({ message: 'Group not found.' });
+    const body = req.body || {};
+    if (body.kind && body.kind !== existing.kind) return res.status(400).json({ message: 'The group type is set when the group is created.' });
+    // an e-mail list keeps its e-mails unless a new list is sent
+    const upload = existing.kind === 'upload' && typeof body.csv !== 'string';
+    const next_ = await validateGroup({ ...body, kind: existing.kind, ...(upload ? { csv: (existing.emails || []).join('\n') } : {}) });
+    await VoucherGroup.updateOne({ _id: existing._id }, { $set: { name: next_.name, audience: next_.audience, emails: next_.emails } });
+    await recordSafe('voucher.group.edited', `${existing._id}:${Date.now()}`, { actor: req.userId, subject: { kind: 'VoucherGroup', id: existing._id } });
+    const saved = await VoucherGroup.findById(existing._id).lean();
+    res.json({ _id: saved._id, name: saved.name, kind: saved.kind, ...(await memberCount(saved)) });
+  } catch (error) {
+    if (error instanceof TypeError) return res.status(400).json({ message: error.message });
+    next(error);
+  }
+});
+
+// DELETE /voucher-groups/:id: refused while a campaign uses it (its claims would change); remove it there first
+router.delete('/voucher-groups/:id', async (req, res, next) => {
+  try {
+    const existing = isObjectIdOrHexString(req.params.id) && await VoucherGroup.findById(req.params.id).select('_id').lean();
+    if (!existing) return res.status(404).json({ message: 'Group not found.' });
+    const usedBy = await groupUsage(existing._id);
+    if (usedBy.length) {
+      return res.status(409).json({ code: 'GROUP_IN_USE', usedBy,
+        message: `${usedBy.length} campaign${usedBy.length === 1 ? ' uses' : 's use'} this group. Remove it from ${usedBy.length === 1 ? 'that campaign' : 'those campaigns'} first.` });
+    }
+    await VoucherGroup.deleteOne({ _id: existing._id });
+    await recordSafe('voucher.group.deleted', String(existing._id), { actor: req.userId, subject: { kind: 'VoucherGroup', id: existing._id } });
+    res.sendStatus(204);
   } catch (error) { next(error); }
 });
 
@@ -1396,6 +1442,8 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "GET /drops/:dayKey/results": "drops.manage",
   "GET /voucher-groups": "rewards.manage",
   "POST /voucher-groups": "rewards.manage",
+  "PUT /voucher-groups/:id": "rewards.manage",
+  "DELETE /voucher-groups/:id": "rewards.manage",
   "GET /voucher-campaigns": "rewards.manage",
   "POST /voucher-campaigns": "rewards.manage",
   "GET /voucher-campaigns/:id/report": "rewards.manage",
