@@ -102,6 +102,8 @@ const offerSchema = new mongoose.Schema({
 // Indexes
 offerSchema.index({ brand: 1, isOnline: 1, isInStore: 1 });
 offerSchema.index({ category: 1 });
+// the minute end-date pass (services/offerExpiry) reads only offers with a past validUntil; offers without one fall outside the range
+offerSchema.index({ validUntil: 1 });
 offerSchema.index({ geo: "2dsphere" }, { sparse: true });
 offerSchema.index({ 'claimedBy': 1 });
 offerSchema.index({ 'redemptions.student': 1 });
