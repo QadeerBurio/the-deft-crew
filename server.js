@@ -236,6 +236,7 @@ app.use("/api/universities", require("./routes/university.routes"));
 app.use("/api/admissions", require("./routes/admissions.routes")); // feat/admissions: the app's admissions tracker (flag admissionsV1; 404 otherwise)
 app.use("/api/organizer", require("./routes/organizer.routes")); // Event Creator Portal, Phase 1 (flag eventCreatorV1; 404 otherwise)
 app.use("/api/offers", require("./routes/offer.routes"));
+app.use("/api/brand-revenue", require("./routes/brandRevenue.routes")); // feat/brand-revenue: one revenue answer for brand and admin
 app.use("/api/brands", require("./routes/brands.routes"));
 app.use("/api/brand/promote", require("./routes/brandPromote.routes")); // "promote my offer" (flag brandPromoteV1, per brand; 404 otherwise)
 app.use("/api/brand/store", require("./routes/brandStore.routes")); // a brand's own online store (WooCommerce; Store Connect: Shopify, custom, plugin)

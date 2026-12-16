@@ -58,5 +58,8 @@ schema.index({ student: 1, createdAt: -1 });
 schema.index({ state: 1, pickupEnd: 1 });
 schema.index({ listing: 1 });
 
+// brand revenue (feat/brand-revenue): the revenue query's index, and any write clears the 60 s revenue cache
+schema.index({ brand: 1, paymentState: 1, paidMarkedAt: 1 });
+require("../services/revenueCache").hookSchema(schema);
 module.exports = mongoose.models.SurplusOrder || mongoose.model("SurplusOrder", schema);
 module.exports.STATES = STATES;
