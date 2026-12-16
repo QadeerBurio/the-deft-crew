@@ -79,7 +79,9 @@ async function send(userId, msg) {
       if (sentThisWeek >= weeklyCap) return { sent: false, reason: 'weekly_cap' };
     }
 
-    const user = await User.findById(userId).select('pushTokens role').lean();
+    const user = await User.findById(userId).select('pushTokens role accountStatus suspensionExpiry').lean();
+    // feat/account-suspension: a suspended account gets no pushes (only while enforcement is on, as everywhere)
+    if (user && require('../accountStatus').lockOf(user).locked) return { sent: false, reason: 'suspended' };
     // N-6 (pushOpenTracking): this row's id travels in the push so the tap can be recorded
     const tracking = require('../pushTracking');
     const trackedId = campaignId || tracking.forUser({ _id: userId, role: user?.role }) ? new (require('mongoose').Types.ObjectId)() : null;

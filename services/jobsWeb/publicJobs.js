@@ -127,7 +127,7 @@ const SORT = { featured: -1, urgent: -1, createdAt: -1, _id: 1 };
 async function list(f = {}, now = new Date()) {
   const limit = Math.min(MAX_LIMIT, Math.max(1, parseInt(f.limit, 10) || 20));
   const page = Math.min(500, Math.max(1, parseInt(f.page, 10) || 1));
-  const q = listQuery(f, now);
+  const q = { ...listQuery(f, now), ...(await require("../suspension").ownerNin("postedBy")) }; // feat/account-suspension: suspended employers' jobs hidden
   const [jobs, total] = await Promise.all([
     Job.find(q).select(SELECT_LIST).sort(SORT).skip((page - 1) * limit).limit(limit).lean(),
     Job.countDocuments(q),
@@ -141,6 +141,7 @@ async function one(id, now = new Date()) {
   const job = await Job.findById(id).select(`${SELECT} archivedAt pendingVerification reportHold`).lean();
   if (!job || job.archivedAt || job.pendingVerification || job.reportHold) return null;
   if (!PAKISTAN.test(String(job.location || ""))) return null;
+  if (await require("../suspension").hiddenJobIds().then((ids) => ids.has(String(job._id)))) return null; // feat/account-suspension
   return toPublic(job, { now });
 }
 
@@ -149,7 +150,7 @@ async function company(slug, now = new Date()) {
   const s = slugify(slug);
   if (!s) return null;
   const parts = s.split("-").filter(Boolean).map(escapeRe);
-  const q = { ...liveQuery(now), companyName: { $regex: `^[^a-z0-9]*${parts.join("[^a-z0-9]+")}[^a-z0-9]*$`, $options: "i" } };
+  const q = { ...liveQuery(now), ...(await require("../suspension").ownerNin("postedBy")), companyName: { $regex: `^[^a-z0-9]*${parts.join("[^a-z0-9]+")}[^a-z0-9]*$`, $options: "i" } };
   const jobs = await Job.find(q).select(SELECT_LIST + " companyWebsite").sort(SORT).limit(100).lean();
   const mine = jobs.filter((j) => slugify(j.companyName) === s);
   if (!mine.length) return null;

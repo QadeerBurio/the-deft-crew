@@ -1,6 +1,30 @@
 const { CITIES, cityChoices, citySlugOf, cityFilter, searchFilter, escapeRe } = require("../services/jobs/jobCities");
 const express = require("express");
 const router = express.Router();
+
+// feat/account-suspension: a suspended employer's jobs are left out of what students see (lists, the feed,
+// recommendations, similar jobs; one job → 404). Replies are filtered by job id, whatever their shape; the paged public
+// lists also leave them out in the query. Nothing changes while nobody is suspended.
+const STUDENT_JOB_READS = /^\/(public\/all|public\/tdc|public\/job\/[^/]+|feed|recommendations(\/[^/]+)?|similar\/[^/]+|bookmarks)\/?$/;
+router.use(async (req, res, next) => {
+  if (req.method !== "GET" || !STUDENT_JOB_READS.test(req.path)) return next();
+  let ids;
+  try { ids = await require("../services/suspension").hiddenJobIds(); } catch { return next(); }
+  if (!ids.size) return next();
+  const jobIdOf = (j) => String(j?._id || j?.jobId?._id || j?.jobId || j?.job?._id || j?.job || j?.id || "");
+  const keep = (list) => list.filter((j) => !ids.has(jobIdOf(j)));
+  const json = res.json.bind(res);
+  res.json = (body) => {
+    if (body && typeof body === "object" && !Array.isArray(body)) {
+      if (/^\/public\/job\//.test(req.path) && ids.has(String(body._id || ""))) return res.status(404) && json({ message: "Job not found" });
+      const out = { ...body };
+      for (const k of ["jobs", "recommendations", "bookmarks"]) if (Array.isArray(out[k])) out[k] = keep(out[k]);
+      return json(out);
+    }
+    return json(Array.isArray(body) ? keep(body) : body);
+  };
+  next();
+});
 const multer = require("multer");
 const path = require("path");
 const mongoose = require("mongoose");
@@ -106,7 +130,7 @@ const authMiddleware = async (req, res, next) => {
         // suspended / banned accounts (P0-6, flag accountStatusEnforce), as in middleware/auth.middleware.js: this route
         // file signs in on its own and missed it
         const lock = require("../services/accountStatus").lockOf(req.user);
-        if (lock.locked) return res.status(401).json(require("../services/accountStatus").lockBody(lock));
+        if (lock.locked) return res.status(require("../services/accountStatus").lockStatus(req, 401)).json(require("../services/accountStatus").lockBody(lock, req));
         // Phase A (adminSessionsV1): an admin token needs a live session, as in middleware/auth.middleware.js
         const session = await require("../services/adminSessions").check(decoded, req.user);
         if (!session.ok) return res.status(401).json({ code: session.code, message: session.message });
@@ -528,6 +552,7 @@ router.get("/public/all", async (req, res) => {
         if (minSalary) query.salaryMin = { $gte: parseInt(minSalary) };
         if (maxSalary) query.salaryMax = { $lte: parseInt(maxSalary) };
 
+        Object.assign(query, await require("../services/suspension").ownerNin("postedBy")); // feat/account-suspension
         const skip = (parseInt(page) - 1) * parseInt(limit);
         
         const [jobs, total] = await Promise.all([
@@ -620,6 +645,7 @@ router.get("/public/tdc", async (req, res) => {
         if (locationType) query.locationType = locationType;
         if (experienceLevel) query.experienceLevel = experienceLevel;
 
+        Object.assign(query, await require("../services/suspension").ownerNin("postedBy")); // feat/account-suspension
         const skip = (parseInt(page) - 1) * parseInt(limit);
 
         const [jobs, total] = await Promise.all([

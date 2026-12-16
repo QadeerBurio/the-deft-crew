@@ -330,6 +330,7 @@ const JOBS = {
   organizerDigest: "events/organizerEmails: daily at 20:00 Karachi, the opt-in registration summary e-mail to organizers (eventTeamV1)",
   organizerDocRetention: "organizer verification documents: once at start, dates the ones uploaded before the 180-day rule (undecided: upload + 180 days)",
   storeImport: "storeStats/importer: daily at 02:00 Karachi, Google Play installs CSVs + App Store analytics into StoreStat (not connected until the variables are set)",
+  suspensionExpiry: "suspensionExpiry: every minute (and 15 s after start), portal suspensions past their end are lifted and the \"active again\" push / e-mail sent once (feat/account-suspension)",
   offerExpiry: "offerExpiry: every minute (and 15 s after start), brand offers past their valid-until day (Karachi) are archived",
   deferredPushes: "push/deferred.tick: every minute, pushes held over quiet hours (a new event, a brand approval's new-offer push) are checked again and sent once from 09:00 Karachi (idle when none are due)",
 };

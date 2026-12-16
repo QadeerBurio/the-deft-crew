@@ -361,6 +361,9 @@ router.post('/redeem-payment', auth, async (req, res) => {
     if (!mongoose.Types.ObjectId.isValid(String(offerId)) || !mongoose.Types.ObjectId.isValid(String(userId))) {
       return res.status(400).json({ message: 'Invalid offer or student' });
     }
+    // feat/account-suspension: a suspended student's discounts are paused
+    const paused = await require("../services/suspension").pausedStudent(userId);
+    if (paused) return res.status(403).json(paused);
 
     const offer = await Offer.findById(offerId);
     if (!offer) return res.status(404).json({ message: 'Offer not found' });
@@ -556,8 +559,10 @@ router.get("/brand/:brandId", auth, async (req, res) => {
   try {
     const cacheKey = `offers:brand:${req.params.brandId}`;
     const seesAll = (await require("../services/adminAccess").allowedFor(req.userId, "brands.view", "GET /api/offers/brand/:brandId")) || (req.userRole === "brand" && String(req.userId) === String(req.params.brandId));
+    // feat/account-suspension: a suspended brand's offers are hidden from students (its own portal is blocked anyway)
+    const hiddenBrand = !seesAll && await require("../services/suspension").isHidden(req.params.brandId);
     const send = (offers) =>
-      res.json(seesAll ? offers : offers.map((o) => offerForStudent(o, req.isGuest ? null : req.userId)));
+      res.json(hiddenBrand ? [] : seesAll ? offers : offers.map((o) => offerForStudent(o, req.isGuest ? null : req.userId)));
 
     if (!wantsFresh(req)) {
       const cached = await cache.get(cacheKey);
@@ -624,7 +629,9 @@ router.get("/summary", auth, async (req, res) => {
     const me = req.isGuest ? null : req.userId;
     const mine = await myClaimedOfferIds(me);
     const result = {};
+    const hiddenBrands = await require("../services/suspension").hiddenOwners(); // feat/account-suspension: suspended brands' offers are hidden
     for (const [brandId, list] of Object.entries(summaryMap)) {
+      if (hiddenBrands.has(String(brandId))) continue;
       result[brandId] = (list || []).map((o) => withMyClaim(o, mine, me));
     }
 
@@ -894,9 +901,15 @@ router.get("/images/all", auth, async (req, res) => {
 
     const cacheKey = `offers:images:approved:${JSON.stringify(filter)}`;
     
+    // feat/account-suspension: suspended brands' offers are left out after the cache (so a suspension acts at once)
+    const sendImages = async (response) => {
+      const offers = await require("../services/suspension").dropHidden(response.offers || [], (o) => o.brand?.id);
+      if (offers.length === (response.offers || []).length) return res.json(response);
+      return res.json({ ...response, count: offers.length, approvedBrandOffers: offers.length, offers });
+    };
     const cached = await cache.get(cacheKey);
     if (cached) {
-      return res.json(JSON.parse(cached));
+      return sendImages(JSON.parse(cached));
     }
 
     const offers = await Offer.find(filter)
@@ -944,7 +957,7 @@ router.get("/images/all", auth, async (req, res) => {
 
     await cache.set(cacheKey, JSON.stringify(response), 300);
 
-    res.json(response);
+    await sendImages(response);
   } catch (err) {
     console.error('Error fetching offer images:', err);
     res.status(500).json({ 
@@ -1234,8 +1247,16 @@ router.get("/student/:studentId", auth, async (req, res) => {
 const BRANDSS_CACHE_KEY = "brands:brandss";
 router.get("/brandss", async (req, res) => {
   try {
+    // feat/account-suspension: suspended brands are left out after the cache (so a suspension acts at once)
+    const sendBrands = async (body) => {
+      const hiddenBrands = await require("../services/suspension").hiddenOwners();
+      if (!hiddenBrands.size) return res.type("json").send(body);
+      const parsed = JSON.parse(body);
+      const brands = (parsed.brands || []).filter((b) => !hiddenBrands.has(String(b._id)));
+      return res.json({ ...parsed, count: brands.length, brands });
+    };
     const cached = await cache.get(BRANDSS_CACHE_KEY);
-    if (cached) return res.type("json").send(cached);
+    if (cached) return sendBrands(cached);
 
     const brands = await User.find({ role: "brand", brandApprovalStatus: "approved" })
       .select("name logo category description location")
@@ -1266,7 +1287,7 @@ router.get("/brandss", async (req, res) => {
       brands: brandsWithOffers
     });
     await cache.set(BRANDSS_CACHE_KEY, body, CACHE_TTL);
-    res.type("json").send(body);
+    await sendBrands(body);
   } catch (err) {
     console.error("Error fetching brands:", err);
     res.status(500).json({ 

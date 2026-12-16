@@ -430,6 +430,9 @@ router.post("/verify", auth, async (req, res) => {
     }
 
     const studentId = promoCodeDoc.student;
+    // feat/account-suspension: a suspended student's codes are paused (kept, usable again once the suspension ends)
+    const paused = await require("../services/suspension").pausedStudent(studentId);
+    if (paused) return res.status(403).json({ success: false, ...paused });
     const today = karachiDay(); // Karachi day, not the server's (fix/rewards-batch-a)
 
     const todayRedemptions = live(offer.redemptions).filter((r) => {
@@ -820,6 +823,10 @@ router.post("/bulk-verify", auth, async (req, res) => {
           continue;
         }
 
+        if (await require("../services/suspension").pausedStudent(promoCodeDoc.student)) {
+          errors.push({ code: trimmedCode, error: "Student account paused" }); // feat/account-suspension
+          continue;
+        }
         results.push({
           code: trimmedCode,
           valid: true,
@@ -949,6 +956,9 @@ router.post("/brand-verify", auth, async (req, res) => {
     }
 
     const studentId = promoCodeDoc.student;
+    // feat/account-suspension: a suspended student's codes are paused (kept, usable again once the suspension ends)
+    const paused = await require("../services/suspension").pausedStudent(studentId);
+    if (paused) return res.status(403).json({ success: false, ...paused });
     const today = karachiDay(); // Karachi day, not the server's (fix/rewards-batch-a)
 
     const todayRedemptions = live(offer.redemptions).filter((r) => {
@@ -1078,6 +1088,9 @@ router.post("/confirm-redemption", auth, async (req, res) => {
     }
 
     const studentId = promoCodeDoc.student;
+    // feat/account-suspension: a suspended student's codes are paused (kept, usable again once the suspension ends)
+    const paused = await require("../services/suspension").pausedStudent(studentId);
+    if (paused) return res.status(403).json({ success: false, ...paused });
     const offer = await Offer.findById(offerId);
     if (!offer) {
       return res

@@ -101,6 +101,11 @@ connectDB().then(() => {
     require("./services/offerExpiry").start();
   }
 
+  // feat/account-suspension: suspensions whose end has passed are lifted, "active again" notices sent once
+  if (jobEnabled("suspensionExpiry")) {
+    require("./services/suspensionExpiry").start();
+  }
+
   if (jobEnabled("voucherAutomation")) {
     require("./services/engagement/voucherAutomation").start();
   }
@@ -230,6 +235,7 @@ app.use("/api/webhooks", require("./routes/webhook.routes"));
 
 // Now register all other routes
 app.use("/api/auth", require("./routes/auth.routes"));
+app.use("/api/account", require("./routes/account.routes")); // feat/account-suspension: the suspended screen (its suspension, one appeal)
 app.use("/api/me", require("./routes/meCity.routes")); // P5b: "is your city right?" (flag cityCheck; 404 otherwise)
 app.use("/api/me", require("./routes/meAudiencePrompt.routes")); // push targeting: "add your university / city" (flag pushTargeting; 404 otherwise)
 app.use("/api/universities", require("./routes/university.routes"));
@@ -250,6 +256,7 @@ app.use("/api/admin/features", require("./routes/adminFeatures.routes")); // fea
 app.use("/api/admin/job-reports", require("./routes/adminJobReports.routes")); // feat/jobs-public-api: "report this job" from the jobs site (admins, jobs.manage)
 app.use("/api/safety", require("./routes/safetyReports.routes").intake);
 app.use("/api/admin/safety-reports", require("./routes/safetyReports.routes").moderation);
+app.use("/api/admin/suspensions", require("./routes/adminSuspensions.routes")); // feat/account-suspension: suspend / extend / lift, appeals (students.suspend)
 app.use("/api/admin/safety", require("./routes/adminSafety.routes")); // confession safety log (plan P4-7, admins only)
 app.use("/api/admin/resume-settings", require("./routes/adminResumeSettings.routes")); // owner: hide a template without an app update
 app.use("/api/admin", require("./routes/admin.routes"));

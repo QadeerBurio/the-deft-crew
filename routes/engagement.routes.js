@@ -122,6 +122,9 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, lookupLimit, async 
         reason: check.reason,
       });
     }
+    // feat/account-suspension: a suspended student's vouchers are paused (kept for when the suspension ends)
+    const pausedLookup = await require('../services/suspension').pausedStudent(redemption.user?._id || redemption.user);
+    if (pausedLookup) return res.status(403).json({ valid: false, reason: pausedLookup.message, code: pausedLookup.code });
 
     const voucher = redemption.snapshot?.voucher;
     const v2 = voucher?.version === 2;
@@ -216,6 +219,8 @@ router.post('/brand/redemptions/:id/use', auth, requireBrand, async (req, res) =
     if (!check.allowed) {
       return res.status(403).json({ message: check.reason });
     }
+    const pausedUse = await require('../services/suspension').pausedStudent(redemption.user); // feat/account-suspension
+    if (pausedUse) return res.status(403).json(pausedUse);
 
     if (redemption.status !== 'active') {
       return res.status(400).json({

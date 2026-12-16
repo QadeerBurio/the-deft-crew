@@ -166,7 +166,8 @@ router.get("/listings", ...student, handle(async (req, res) => {
   if (city) filter["location.city"] = cityFilter(city);
   let list = await SurplusListing.find(filter).sort({ pickupStart: 1 }).limit(200).lean();
   const blocked = new Set((await SurplusBrandBlock.find({ active: true }).select("brand").lean()).map((b) => String(b.brand)));
-  list = list.filter((l) => !blocked.has(String(l.brand)) && inventory.flagOn(l.brand));
+  const hiddenBrands = await require("../services/suspension").hiddenOwners(); // feat/account-suspension: suspended brands' boxes hidden
+  list = list.filter((l) => !blocked.has(String(l.brand)) && !hiddenBrands.has(String(l.brand)) && inventory.flagOn(l.brand));
   const brands = await brandsById(list.map((l) => l.brand));
   let out = list.map((l) => listingView(l, brands.get(String(l.brand)), here));
   if (here) out = out.sort((a, b) => (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9));
@@ -175,7 +176,7 @@ router.get("/listings", ...student, handle(async (req, res) => {
 
 router.get("/listings/:id", ...student, handle(async (req, res) => {
   const l = isId(req.params.id) ? await SurplusListing.findById(req.params.id).lean() : null;
-  if (!l || !["published", "sold_out", "closed"].includes(l.status) || !inventory.flagOn(l.brand) || (await inventory.brandBlocked(l.brand))) return fail(req, res, 404, "NOT_FOUND", "This Surprise Box isn't available");
+  if (!l || !["published", "sold_out", "closed"].includes(l.status) || !inventory.flagOn(l.brand) || (await inventory.brandBlocked(l.brand)) || (await require("../services/suspension").isHidden(l.brand))) return fail(req, res, 404, "NOT_FOUND", "This Surprise Box isn't available");
   const brands = await brandsById([l.brand]);
   ok(req, res, listingView(l, brands.get(String(l.brand)), null, true));
 }));

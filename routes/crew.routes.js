@@ -95,6 +95,8 @@ router.get("/credentials/:id/pdf", require("../middleware/publicLimit")("credent
       if (d.purpose === "credential-pdf" && d.cred === String(req.params.id)) userId = d.user;
     } catch { userId = null; }
   }
+  // feat/account-suspension: a suspended account's link doesn't open (as its other requests)
+  if (userId && (await require("../services/accountStatus").lockOfId(userId)).locked) userId = null;
   if (!userId) return fail(res, 401, "LINK_EXPIRED", "this link has expired. open it again from the app.");
   if (!isEnabled("ambassadorV2", { id: String(userId), role: "student" })) return fail(res, 404, "NOT_FOUND", "not found");
   const c = await ownIssued(req.params.id, userId);

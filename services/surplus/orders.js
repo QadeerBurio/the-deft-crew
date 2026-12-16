@@ -186,6 +186,9 @@ async function verifyPickup(brandId, { code, qr, branchId, markPaid = false, now
   if (!order) { wrongCode(brandId, now); throw new SurplusError(404, "CODE_NOT_FOUND", "No order of yours has this code"); }
   if (!same(order.branch, branchId)) throw new SurplusError(403, "WRONG_BRANCH", "This order is for another branch", { branchName: order.disclosures?.branchName || null });
   if (order.pickupCodeUsedAt) throw new SurplusError(409, "CODE_USED", "This code was already used", { ref: order.ref });
+  // feat/account-suspension: a suspended student's pickup code is paused (the order stays as it is)
+  const paused = await require("../suspension").pausedStudent(order.student);
+  if (paused) throw new SurplusError(403, paused.code, paused.message, { ref: order.ref });
   if (!policy.AWAITING_PICKUP.includes(order.state)) throw new SurplusError(409, "NOT_COLLECTABLE", `This order is ${order.state.toLowerCase().replace(/_/g, " ")}`, { ref: order.ref });
   if (now > new Date(order.pickupEnd)) throw new SurplusError(409, "CODE_EXPIRED", "The pickup window has ended; this code has expired", { ref: order.ref });
   if (now.getTime() < new Date(order.pickupStart).getTime() - policy.EARLY_PICKUP_MIN * 60000) throw new SurplusError(409, "TOO_EARLY", "The pickup window hasn't started yet", { pickupStart: order.pickupStart });

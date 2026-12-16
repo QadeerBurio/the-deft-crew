@@ -9,7 +9,9 @@
 //     - active, deactivated, guests: unaffected
 //     - /signup/verify-otp for an already-verified banned account: 403, no token
 //     - req.user carries the same fields as before (no accountStatus added for routes)
-//   scripts/count-account-status.js: read-only counts by role, expired suspensions apart, admins listed
+//   scripts/count-account-status.js: read-only counts by role, expired suspensions apart, admins counted (counts only:
+//   no id, name, e-mail or phone, feat/account-suspension)
+//   (feat/account-suspension: the end date is Karachi time, "until 20 Dec 2026, 12:44 am (Karachi time)")
 //   node tests/account-status/run.js [serverDir]
 const path = require("path");
 const fs = require("fs");
@@ -66,7 +68,7 @@ const login = (k, pw = PW) => call("POST", "/api/auth/login", { body: { email: e
   check("suspended, no expiry: request → 401 ACCOUNT_SUSPENDED", r.status === 401 && r.json?.code === "ACCOUNT_SUSPENDED", r.text);
   check("…the reason is in message and error (older apps read either)", /paused/.test(r.json?.message || "") && r.json?.error === r.json?.message && /rule break/.test(r.json?.message || ""), r.text);
   r = await probe("susFut");
-  check("suspended brand, expiry in 3 days: 401 with the end date", r.status === 401 && r.json?.code === "ACCOUNT_SUSPENDED" && !!r.json?.until && /until \d{4}-\d{2}-\d{2}/.test(r.json.message), r.text);
+  check("suspended brand, expiry in 3 days: 401 with the end date (Karachi time)", r.status === 401 && r.json?.code === "ACCOUNT_SUSPENDED" && !!r.json?.until && /until \d{1,2} [A-Z][a-z]{2} \d{4}, \d{1,2}:\d{2} [ap]m \(Karachi time\)/.test(r.json.message), r.text);
   r = await probe("ban");
   check("banned: request → 401 ACCOUNT_BANNED", r.status === 401 && r.json?.code === "ACCOUNT_BANNED", r.text);
   r = await probe("susExp");
@@ -128,12 +130,14 @@ const login = (k, pw = PW) => call("POST", "/api/auth/login", { body: { email: e
   check("by role: student {suspended 1, expired 1, banned 1}, brand {suspended 1}, admin {suspended 1, banned 1}",
     c.byRole.student?.suspended === 1 && c.byRole.student?.suspendedExpired === 1 && c.byRole.student?.banned === 1 && c.byRole.brand?.suspended === 1 && c.byRole.admin?.suspended === 1 && c.byRole.admin?.banned === 1, JSON.stringify(c.byRole));
   check("would be locked out (admins excluded): 3", c.wouldBeLockedOut === 3, c.wouldBeLockedOut);
-  check("admins listed by id and name only", c.admins.length === 2 && c.admins.every((a) => a.id && a.name && !("email" in a)), JSON.stringify(c.admins));
+  check("admins counted only (2), never listed", c.admins === 2, JSON.stringify(c.admins));
+  check("running suspensions with no end date counted (2: student, admin)", c.suspendedNoEnd === 2, c.suspendedNoEnd);
   check("deactivated counted for information only", c.infoOnly.deactivated === 1);
   check("it wrote nothing", writes.length === 0);
   const src = fs.readFileSync(path.join(SERVER, "scripts/count-account-status.js"), "utf8");
   check("the script has no write call", !/\.(save|updateOne|updateMany|deleteOne|deleteMany|insertMany|create|findOneAndUpdate|findByIdAndUpdate|bulkWrite)\(/.test(src));
   check("it never prints MONGO_URI or e-mails", !/console\.(log|error)\([^)]*(process\.env\.MONGO_URI|email)/.test(src));
+  check("counts only: it reads no name and prints no id or name", !/select\([^)]*\bname\b/.test(src) && !/console\.(log|error)\([^)]*(\.id\b|\b(?!e\.)\w+\.name\b|_id)/.test(src));
 
   h.finish(server);
 })();

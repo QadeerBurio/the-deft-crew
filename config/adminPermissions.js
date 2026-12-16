@@ -27,7 +27,7 @@ var PERMISSIONS = [
   ["students.view", "users", "see students"],
   ["students.edit", "users", "edit students"],
   ["students.verify", "users", "verify students (sees their ID cards)"],
-  ["students.suspend", "users", "suspend or ban accounts"],
+  ["students.suspend", "users", "suspend accounts (students, brands, employers)"],
   ["students.delete", "users", "delete accounts for good"],
   ["universities.manage", "users", "manage universities"],
   ["cards.manage", "users", "manage tdc cards and their payments"],

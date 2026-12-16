@@ -597,9 +597,13 @@ router.get('/feed', auth, async (req, res) => {
 
     let query = {};
 
+    // feat/account-suspension: suspended authors' posts are left out too (like blocked ones)
+    const hiddenAuthors = [...(await require("../services/suspension").hiddenOwners())].filter((id) => !blockedUserIds.includes(id));
+    const excludedAuthors = blockedUserIds.concat(hiddenAuthors);
+
     // Exclude posts from blocked users
-    if (blockedUserIds.length > 0) {
-      query.author = { $nin: blockedUserIds };
+    if (excludedAuthors.length > 0) {
+      query.author = { $nin: excludedAuthors };
     }
 
     if (category && category !== "All") {
@@ -612,7 +616,7 @@ router.get('/feed', auth, async (req, res) => {
       const matchingUserIds = matchingUsers.map(user => user._id ? user._id.toString() : '').filter(id => id);
       
       // Filter out blocked users from search
-      const filteredUserIds = matchingUserIds.filter(id => !blockedUserIds.includes(id));
+      const filteredUserIds = matchingUserIds.filter(id => !excludedAuthors.includes(id));
       
       query.$or = [
         { content: searchRegex },
@@ -1387,7 +1391,8 @@ router.get('/posts/:id', auth, async (req, res) => {
       .populate('comments.user', 'name profileImage')
       .populate('likes', 'name profileImage');
     
-    if (!post) {
+    // feat/account-suspension: a suspended author's post is hidden
+    if (!post || await require("../services/suspension").isHidden(post.author?._id || post.author)) {
       return res.status(404).json({ error: "Post not found" });
     }
     
@@ -1908,6 +1913,9 @@ router.get('/confessions/feed', auth, async (req, res) => {
       const muted = (meDoc?.mutedConfessionAuthors || []).map(String);
       if (muted.length) filter.$and.push({ authorId: { $nin: muted } });
     }
+    // feat/account-suspension: suspended authors' confessions are left out
+    const hiddenConfessors = await require("../services/suspension").ownerNin("authorId");
+    if (hiddenConfessors.authorId) filter.$and.push(hiddenConfessors);
 
     // Ranked feed choices are available independently of the composer and card rollout.
     const v2 = v2On(req);
@@ -2577,6 +2585,10 @@ router.get('/users/search', async (req, res) => {
         // Continue without blocking
       }
     }
+
+    // feat/account-suspension: suspended accounts don't show in search
+    const hiddenUsers = await require("../services/suspension").ownerNin("_id");
+    if (hiddenUsers._id) query.$and = [...(query.$and || []), hiddenUsers];
 
     // Get total count for pagination
     const total = await User.countDocuments(query);
