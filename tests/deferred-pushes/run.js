@@ -42,9 +42,25 @@ const rows = () => fake.STORE.get(coll("DeferredPush")) || [];
 const rowOf = (id) => rows().find((x) => String(x.ref) === String(id));
 const fresh = () => { fake.STORE.set(coll("PushLog"), []); for (const p of fake.STORE.get(coll("EngagementProfile"))) p.push = {}; };
 const T = tok(ADMIN, "admin");
+// The route sends (or defers) the new-offer push after its reply, in a setImmediate, and ends that work with one
+// "[brand-approval] new-offer push" line (console.error if it fails). A fixed 150 ms wait used to stand in for it and was
+// too short when the gate ran 4 suites at once (fix/flaky-under-load): now each approval waits for that line.
+let pushDone = 0;
+for (const k of ["log", "error"]) {
+  const real = console[k];
+  console[k] = (...a) => { if (String(a[0]).startsWith("[brand-approval] new-offer push")) pushDone++; return real(...a); };
+}
+// waits on the real clock (Date is fixed by this test); 15 s is an upper bound, a normal run takes a few ms
+const until = async (cond, limitMs = 15000) => {
+  const end = RealDate.now() + limitMs;
+  while (!cond() && RealDate.now() < end) await new Promise((d) => setTimeout(d, 5));
+};
 const approve = async (id, status = "approved") => {
+  const before = (fake.STORE.get(coll("User")) || []).find((u) => String(u._id) === String(id))?.brandApprovalStatus;
+  const n = pushDone;
   const r = await call("PUT", `/api/brand-approval/${id}/status`, { tok: T, body: { status, ...(status === "rejected" ? { reason: "Not a real brand, sorry" } : {}) } });
-  await new Promise((d) => setTimeout(d, 150));
+  // only a newly approved brand (with an offer, as all here) starts that work
+  if (r.status === 200 && status === "approved" && before !== "approved") await until(() => pushDone > n);
   return r;
 };
 

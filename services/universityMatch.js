@@ -100,6 +100,7 @@ function overlap(T, B, t, vw) {
   return { score: got / total, allKey: keysA > 0 && keys > 0 && !keyMissing };
 }
 
+const SIM_ROWS = 5000;
 // the approved list with match data, built once per list (the list itself is cached for a minute)
 const prepared = new WeakMap();
 function prepare(list) {
@@ -131,7 +132,20 @@ function prepare(list) {
   });
   const vocabWords = [...vocab.keys()];
   const vw = Float64Array.from(vocabWords, weight);
-  const out = { unis, core, weight, cityWords, vocabWords, vw };
+  // a typed word's similarity to every vocabulary word, kept per list (fix/flaky-under-load): wordSim is a pure function of
+  // the two words, so this only skips recomputing it. Typed words repeat a lot ("university", "karachi"), and this was
+  // most of the time of a suggest(). At most SIM_ROWS rows; the oldest go first.
+  const simRows = new Map();
+  const simRow = (w) => {
+    let row = simRows.get(w);
+    if (!row) {
+      row = Float64Array.from(vocabWords, (v) => wordSim(w, v));
+      if (simRows.size >= SIM_ROWS) simRows.delete(simRows.keys().next().value);
+      simRows.set(w, row);
+    }
+    return row;
+  };
+  const out = { unis, core, weight, cityWords, vocabWords, vw, simRow };
   prepared.set(list, out);
   return out;
 }
@@ -167,7 +181,7 @@ function suggest(text, list, { city = "", view = (u) => u } = {}) {
   if (!ws.length) return empty;
   const core = p.core(ws);
   const typedWords = [...new Set([...ws, ...core])];
-  const sims = typedWords.map((w) => Float64Array.from(p.vocabWords, (v) => wordSim(w, v)));
+  const sims = typedWords.map(p.simRow);
   const t = { ws, core, compact: compactOf(ws), coreCompact: compactOf(core), sims, weights: typedWords.map(p.weight),
     wsIdx: ws.map((w) => typedWords.indexOf(w)), coreIdx: core.map((w) => typedWords.indexOf(w)) };
   const typedCity = words(city).join(" ");
