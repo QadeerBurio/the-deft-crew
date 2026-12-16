@@ -187,7 +187,11 @@ const token = (who, role) => jwt.sign({ id: String(ids[who]), role }, "test-only
 
 // ---------- HTTP ----------
 let PORT;
+// a new reward needs its redeem method (feat/redeem-method): the one that matches its voucher type, unless a check sets it
+const withRedeemMethod = (method, url, body) => (method === "POST" && /\/admin\/engagement\/rewards$/.test(url) && body && !("redeemMethod" in body)
+  ? { ...body, redeemMethod: Number(body.voucher?.version) === 2 ? "qr" : "code" } : body);
 function call(method, url, { body, tok } = {}) {
+  body = withRedeemMethod(method, url, body);
   return new Promise((resolve) => {
     const data = body != null ? JSON.stringify(body) : null;
     const h = {};

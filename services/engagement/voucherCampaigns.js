@@ -214,6 +214,8 @@ async function catalog(student) {
     const walletMode = ['pick_one', 'pass'].includes(campaign.scope);
     return {
       _id: campaign._id, title: campaign.title, description: campaign.description, claimMode: 'free', costPoints: 0,
+      // a campaign hands out pool vouchers, which are always QR brand vouchers (options() reads only version 2)
+      redeemMethod: 'qr',
       voucherCampaign: true, distribution: campaign.distribution || 'open', walletMode: walletMode ? campaign.scope : undefined, requiresBrand: !walletMode && campaign.strategy === 'choose',
       entered: !!entered,
       canRedeem: !entered && !already && pool.length > 0 && (!campaign.issueLimit || count < campaign.issueLimit),

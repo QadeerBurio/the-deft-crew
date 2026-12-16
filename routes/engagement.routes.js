@@ -30,6 +30,7 @@ const drops = require('../services/engagement/drops');
 const goalsSvc = require('../services/engagement/goals'); // P5c (onboardingGoals, homeNextAction)
 const { track } = require('../services/engagement');
 const { dayKey, semesterKey } = require('../utils/karachiTime');
+const { rewardRedeemMethod, redemptionRedeemMethod } = require('../utils/redeemMethod');
 const CodeGenerator = require('../services/codeGenerator');
 const mongoose = require('mongoose');   // 🆕
 const { total: totalBadges } = require('../config/badges'); // ✅ FIXED
@@ -177,6 +178,7 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, lookupLimit, async 
           description:
             redemption.snapshot?.description || redemption.reward?.description,
           kind: redemption.snapshot?.kind || redemption.reward?.kind,
+          redeemMethod: redemptionRedeemMethod(redemption),
           terms: redemption.snapshot?.terms,
           voucher: voucher ? { ...voucher, branches: voucherBranches } : undefined,
           benefit: redemption.snapshot?.benefit?.kind ? redemption.snapshot.benefit : null,
@@ -381,6 +383,7 @@ router.get('/brand/redemptions', auth, requireBrand, async (req, res) => {
         ? { name: r.user.name, email: r.user.email, rollNo: r.user.rollNo }
         : null,
       rewardTitle: r.snapshot?.title || r.reward?.title || 'reward',
+      redeemMethod: redemptionRedeemMethod(r),
       bill: r.bill,
     }));
 
@@ -1048,6 +1051,7 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
           voucher: voucherDetails,
           claimMode: r.claimMode || 'points',
           kind: r.kind,
+          redeemMethod: rewardRedeemMethod(r),
           validDays: r.validDays,
           affordable: balance >= r.costPoints,
           stockLeft,
@@ -1188,9 +1192,10 @@ router.get('/rewards/my-redemptions', auth, requireAuth, async (req, res) => {
       .lean();
     const wallets = items.filter(item => item.wallet);
     const uses = wallets.length ? await RewardRedemption.find({ walletId: { $in: wallets.map(item => item._id) } }).select('walletId rewardBrand').lean() : [];
-    res.json(await Promise.all(items.map(item => item.wallet
+    const shown = await Promise.all(items.map(item => item.wallet
       ? voucherWallet.presentWallet(item, uses.filter(use => String(use.walletId) === String(item._id)), true)
-      : item)));
+      : item));
+    res.json(shown.map((item, i) => ({ ...item, redeemMethod: redemptionRedeemMethod(items[i]) })));
   } catch (err) {
     console.error("[engagement.routes.js]", err?.message || err);
     res.status(500).json({ message: GENERIC_500 });
@@ -1362,6 +1367,7 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
         code: redemption.code,
         expiresAt: redemption.expiresAt,
         status: redemption.status,
+        redeemMethod: rewardRedeemMethod(reward),
       },
       balance: spendResult.balance,
       lifetime: spendResult.lifetime,
