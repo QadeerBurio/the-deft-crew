@@ -149,7 +149,6 @@ app.get("/test/log", (req, res) => { console.log("support asked about sana@uni.e
 app.use("/api/app", reqS("./routes/appFlags.routes"));
 app.use("/api/offers", reqS("./routes/offer.routes"));
 app.use("/api/promo-codes", reqS("./routes/promoCode.routes"));
-app.use("/api/rewards", reqS("./routes/rewards.routes"));
 app.use("/api/engagement", reqS("./routes/engagement.routes"));
 
 // ---------- seed ----------
@@ -303,8 +302,8 @@ const withEnv = (vars, fn) => { const old = {}; for (const [k, v] of Object.entr
   check("scan-processed with a bad id → 404, no crash", r.status === 404, r.status);
   rs = await Promise.all([1, 2, 3].map(() => call("POST", "/api/promo-codes/verify", { tok: T.A, body: { promoCode: "ALPEVENT01", offerId: String(ids.oA), billAmount: 500 } })));
   check("promo verify ×3 at once → one promo.redeemed event", rs.filter((x) => x.status === 200).length === 1 && events("promo.redeemed").length === 1, statuses(rs));
-  rs = await Promise.all([call("POST", `/api/rewards/${ids.R1}/redeem`, { tok: T.S1 }), call("POST", `/api/engagement/rewards/${ids.R1}/redeem`, { tok: T.S2 })]);
-  check("a reward redeemed on each route → one reward.redeemed each", rs[0].status === 200 && rs[1].status === 201 && events("reward.redeemed").length === 2, statuses(rs));
+  rs = await Promise.all([call("POST", `/api/engagement/rewards/${ids.R1}/redeem`, { tok: T.S1 }), call("POST", `/api/engagement/rewards/${ids.R1}/redeem`, { tok: T.S2 })]);
+  check("a reward redeemed by two students → one reward.redeemed each", rs[0].status === 201 && rs[1].status === 201 && events("reward.redeemed").length === 2, statuses(rs));
   rs = await Promise.all([1, 2].map(() => call("POST", `/api/engagement/brand/redemptions/${ids.RC}/use`, { tok: T.A })));
   check("brand 'use' ×2 at once → one reward.used event", rs.filter((x) => x.status === 200).length === 1 && events("reward.used").length === 1, statuses(rs));
   r = await withEnvAsync({ FLAG_DOMAIN_EVENTS: "off" }, () => call("POST", "/api/offers/redeem-payment", { tok: T.A, body: { offerId: String(ids.oA), userId: String(ids.S3), billAmount: 300 } }));

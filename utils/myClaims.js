@@ -5,6 +5,7 @@
 // Old app builds check `claimedBy.some(id => id === myId)`, so they keep working.
 const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
+const { notEndedQuery } = require("./offerDates"); // an offer past its valid-until day counts as ended (fix/rewards-batch-a)
 
 const validId = (id) => (id && mongoose.Types.ObjectId.isValid(String(id)) ? String(id) : null);
 
@@ -25,7 +26,7 @@ async function myClaimedOfferIds(userId) {
   const id = validId(userId);
   if (!id) return new Set();
   const Offer = require("../models/Offer");
-  const rows = await Offer.find({ claimedBy: id, status: { $ne: "archived" } }).select("_id").lean();
+  const rows = await Offer.find({ claimedBy: id, status: { $ne: "archived" }, ...notEndedQuery() }).select("_id").lean();
   return new Set(rows.map((r) => String(r._id)));
 }
 

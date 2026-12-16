@@ -1,5 +1,6 @@
 // models/PromoCode.js
 const mongoose = require("mongoose");
+const crypto = require("crypto");
 
 function isStudentPromo() {
   return !this.shopifySaveKey;
@@ -86,11 +87,16 @@ promoSchema.pre('save', function () {
   }
 });
 
+// Codes use crypto randomness (fix/rewards-batch-a): 6 characters from 32 easy-to-read ones (no I, O, 0, 1)
+// after the brand prefix, so a code can't be guessed from another one.
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const randomPart = (length) => Array.from({ length }, () => CODE_ALPHABET[crypto.randomInt(0, CODE_ALPHABET.length)]).join("");
+
 promoSchema.statics.generateUniqueCode = async function (prefix = '') {
   let attempts = 0;
   while (attempts < 20) {
     attempts++;
-    const random = Math.random().toString(36).substring(2, 8).toUpperCase();
+    const random = randomPart(6);
     const code = prefix ? `${prefix}${random}` : random;
     const existing = await this.findOne({ code }).lean();
     if (!existing) return code;
@@ -100,8 +106,7 @@ promoSchema.statics.generateUniqueCode = async function (prefix = '') {
 
 promoSchema.statics.generateFormattedCode = function (brandName) {
   const prefix = brandName.substring(0, 3).toUpperCase();
-  const suffix = Math.random().toString(36).substring(2, 6).toUpperCase();
-  return `${prefix}${suffix}`;
+  return `${prefix}${randomPart(4)}`;
 };
 
 module.exports = mongoose.model("PromoCode", promoSchema);

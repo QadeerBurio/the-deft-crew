@@ -33,6 +33,7 @@ const { dayKey, semesterKey } = require('../utils/karachiTime');
 const CodeGenerator = require('../services/codeGenerator');
 const mongoose = require('mongoose');   // 🆕
 const { total: totalBadges } = require('../config/badges'); // ✅ FIXED
+const GENERIC_500 = "Something went wrong. Please try again."; // 500s never send internal error text to the client
 
 function requireAuth(req, res, next) {
   if (req.isGuest) return res.status(401).json({ message: 'Authentication required' });
@@ -81,11 +82,17 @@ async function brandHistoryFilter(brandId) {
 // POST /api/engagement/brand/redemptions/lookup
 // Brand staff enters a code → returns validity + details
 // ────────────────────────────────────────────────────────────
-router.post('/brand/redemptions/lookup', auth, requireBrand, async (req, res) => {
+// at most 30 checks a minute per brand account (fix/rewards-batch-a): plenty for a busy counter, far too few to guess codes
+const lookupLimit = require('express-rate-limit').rateLimit({
+  windowMs: 60_000, limit: 30, keyGenerator: req => String(req.userId),
+  message: { valid: false, reason: 'Too many code checks. Wait a minute and try again.' },
+});
+router.post('/brand/redemptions/lookup', auth, requireBrand, lookupLimit, async (req, res) => {
   try {
     const { code, qr } = req.body || {};
     const scan = qr && voucherQr.read(qr, 'voucher-scan');
-    if (qr && (!scan || (scan.brand && scan.brand !== String(req.userId)))) return res.status(400).json({ valid: false, reason: 'Scan a fresh voucher QR from the student app.' });
+    // every scan token comes from this brand's own counter QR (the student-shown QR without a brand is gone)
+    if (qr && (!scan || scan.brand !== String(req.userId))) return res.status(400).json({ valid: false, reason: 'Scan a fresh voucher QR from the student app.' });
     if (!code && !scan) {
       return res.status(400).json({ valid: false, reason: 'code required' });
     }
@@ -179,7 +186,7 @@ router.post('/brand/redemptions/lookup', auth, requireBrand, async (req, res) =>
     });
   } catch (err) {
     console.error('[brand/lookup]', err);
-    res.status(500).json({ valid: false, reason: err.message });
+    res.status(500).json({ valid: false, reason: GENERIC_500 });
   }
 });
 
@@ -321,7 +328,7 @@ router.post('/brand/redemptions/:id/use', auth, requireBrand, async (req, res) =
     });
   } catch (err) {
     console.error('[brand/use]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -342,7 +349,8 @@ router.post('/brand/redemptions/auto-expire', auth, requireBrand, async (req, re
     );
     res.json({ ok: true, expired: result.modifiedCount });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[engagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -378,7 +386,8 @@ router.get('/brand/redemptions', auth, requireBrand, async (req, res) => {
 
     res.json({ items: enriched });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[engagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -444,7 +453,8 @@ router.get('/brand/redeem-stats', auth, requireBrand, async (req, res) => {
 
     res.json({ total, active, used, expired, cancelled, pointsLiability });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[engagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 // ============================================================
@@ -634,7 +644,7 @@ router.get('/me', auth, async (req, res) => {
     });
   } catch (err) {
     console.error('[engagement/me] error:', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -689,7 +699,7 @@ router.get('/home', auth, async (req, res) => {
     });
   } catch (err) {
     console.error('[engagement/home] error:', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -786,7 +796,8 @@ router.post('/events', auth, limitFunnel, async (req, res) => {
     }
     res.status(204).end();
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[engagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -868,7 +879,7 @@ router.post('/popups/:id/ack', auth, requireAuth, async (req, res) => {
     });
   } catch (err) {
     console.error('[popups/ack]', err);
-    res.status(500).json({ ok: false, message: err.message });
+    res.status(500).json({ ok: false, message: GENERIC_500 });
   }
 });
 
@@ -905,7 +916,7 @@ router.get('/badges', auth, requireAuth, async (req, res) => {
     );
   } catch (err) {
     console.error('[engagement/badges]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -1055,7 +1066,7 @@ router.get('/rewards', auth, requireAuth, async (req, res) => {
     res.json([...withMeta, ...await voucherCampaigns.catalog(student)]);
   } catch (err) {
     console.error('[rewards GET]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 // ============================================================
@@ -1130,18 +1141,8 @@ router.post('/rewards/redemptions/:id/counter', auth, requireAuth, counterLimit,
   } catch (error) { next(error); }
 });
 
-router.get('/rewards/redemptions/:id/qr', auth, requireAuth, async (req, res, next) => {
-  try {
-    if (req.userRole !== 'student' || !require('mongoose').isObjectIdOrHexString(req.params.id)) return res.sendStatus(404);
-    const claim = await RewardRedemption.findOne({ _id: req.params.id, ...voucherGifts.ownerFilter(req.userId), status: 'active',
-      'snapshot.voucher.version': 2, expiresAt: { $gt: new Date() } }).select('_id giftVersion').lean();
-    if (!claim) return res.status(404).json({ message: 'This voucher is unavailable.' });
-    await RewardRedemption.updateOne({
-      _id: claim._id, ...voucherGifts.ownerFilter(req.userId), giftVersion: claim.giftVersion ?? null, voucherFirstShownAt: null,
-    }, { $set: { voucherFirstShownAt: new Date() } });
-    res.set('Cache-Control', 'no-store').json({ qr: voucherQr.sign(claim._id, 'voucher-scan', undefined, claim.giftVersion) });
-  } catch (error) { next(error); }
-});
+// GET /rewards/redemptions/:id/qr (a QR the student showed staff) was removed in fix/rewards-batch-a: the app no longer
+// shows it and no portal screen could scan it. Students scan the brand's counter QR (POST /rewards/redemptions/:id/counter).
 
 const giftLimit = require('express-rate-limit').rateLimit({
   windowMs: 60_000, limit: 10, keyGenerator: req => String(req.userId),
@@ -1191,7 +1192,8 @@ router.get('/rewards/my-redemptions', auth, requireAuth, async (req, res) => {
       ? voucherWallet.presentWallet(item, uses.filter(use => String(use.walletId) === String(item._id)), true)
       : item)));
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[engagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -1366,7 +1368,7 @@ router.post('/rewards/:id/redeem', auth, requireAuth, async (req, res) => {
     });
   } catch (err) {
     console.error('[redeem]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -1511,7 +1513,7 @@ router.get('/streak/at-risk', auth, requireAuth, async (req, res) => {
     res.json(status);
   } catch (err) {
     console.error('[streak/at-risk]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -1560,7 +1562,7 @@ router.post('/streak/expiry-warnings/send', async (req, res) => {
     res.json({ ok: true, ...result });
   } catch (err) {
     console.error('[streak/expiry-warnings/send]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 // ============================================================
@@ -1594,7 +1596,7 @@ router.get('/streak/status', auth, requireAuth, async (req, res) => {
     });
   } catch (err) {
     console.error('[streak/status]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -1656,7 +1658,7 @@ router.post('/streak/exam-mode', auth, requireAuth, async (req, res) => {
     });
   } catch (err) {
     console.error('[exam-mode POST]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -1668,7 +1670,8 @@ router.delete('/streak/exam-mode', auth, requireAuth, async (req, res) => {
     );
     res.json({ examModeUntil: null });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    console.error("[engagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -1751,7 +1754,8 @@ router.post('/saved/:kind/:id', auth, requireAuth, async (req, res) => {
     await SavedItem.create({ user: req.userId, kind, refId: id, deadline });
   } catch (err) {
     if (err.code !== 11000)
-      return res.status(500).json({ message: err.message });
+      console.error("[engagement.routes.js]", err?.message || err);
+      return res.status(500).json({ message: GENERIC_500 });
   }
 
   if (kind === 'admission') return res.json({ saved: true });
@@ -1806,7 +1810,7 @@ router.get('/brands', auth, async (req, res) => {
     );
   } catch (err) {
     console.error('[engagement/brands]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -1922,7 +1926,7 @@ router.get('/referrals/me', auth, requireAuth, async (req, res) => {
     });
   } catch (err) {
     console.error('[referrals/me] error:', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -1973,7 +1977,7 @@ router.get('/referrals/leaderboard', auth, requireAuth, async (req, res) => {
     });
   } catch (err) {
     console.error('[referrals/leaderboard] error:', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 
@@ -2015,7 +2019,8 @@ router.get('/referrals/validate/:code', validateLimit, async (req, res) => {
       },
     });
   } catch (err) {
-    res.status(500).json({ valid: false, reason: err.message });
+    console.error("[engagement.routes.js]", err?.message || err);
+    res.status(500).json({ valid: false, reason: GENERIC_500 });
   }
 });
 
@@ -2128,7 +2133,7 @@ router.post('/referrals/backfill', auth, requireAuth, async (req, res) => {
     });
   } catch (err) {
     console.error('[referrals/backfill]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: GENERIC_500 });
   }
 });
 // Phase A: the permission each admin route needs (middleware/adminAccess.js; shadow mode until adminRbacEnforce).

@@ -57,6 +57,9 @@ const offerSchema = new mongoose.Schema({
   // the brand's history. Offers saved before this field existed have no status: read them as active.
   status: { type: String, enum: ["active", "archived"], default: "active" },
   archivedAt: { type: Date, default: null },
+  // the brand's "valid until": the end of that day in Karachi (utils/offerDates.parseValidUntil). After it the offer
+  // is archived (services/offerExpiry.js) and routes treat it as ended at once. null = no end date.
+  validUntil: { type: Date, default: null },
   
   university: {
     type: mongoose.Schema.Types.ObjectId,

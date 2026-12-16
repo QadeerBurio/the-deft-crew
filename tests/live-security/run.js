@@ -59,6 +59,9 @@ const condOk = (val, cond) => {
   if (cond && typeof cond === "object" && !isOid(cond) && !(cond instanceof Date)) {
     return Object.entries(cond).every(([op, arg]) => {
       if (op === "$gt") return vals.some((v) => v > norm(arg));
+      // an offer's end date (fix/rewards-batch-a): { validUntil: { $not: { $lte: now } } }; null never compares, as in MongoDB
+      if (op === "$lte") return vals.some((v) => v != null && v <= norm(arg));
+      if (op === "$not") return !condOk(val, arg);
       if (op === "$ne") return !vals.includes(norm(arg));
       if (op === "$regex") return vals.some((v) => new RegExp(arg).test(v));
       throw new Error(`aggregate test: unsupported ${op}`);
@@ -141,7 +144,6 @@ app.use("/api/promo-codes", reqS("./routes/promoCode.routes"));
 app.use("/api/notification", reqS("./routes/notification.routes"));
 process.env.JOB_REWARD_ANNOUNCEMENTS = "off"; // Drive notification batches directly below.
 app.use("/api/admin/engagement", reqS("./routes/adminEngagement.routes"));
-app.use("/api/rewards", reqS("./routes/rewards.routes"));
 app.use("/api/engagement", reqS("./routes/engagement.routes"));
 app.use("/api/jobs", reqS("./routes/jobs.routes"));
 
@@ -272,8 +274,8 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
   check("S3 used it twice → their claim is removed", !offerDoc(ids.oA).claimedBy.some((x) => same(x, ids.S3)));
 
   console.log("── 4. rewards: points spent once");
-  rs = await Promise.all([1, 2].map(() => call("POST", `/api/rewards/${ids.R1}/redeem`, { tok: T.S1 })));
-  check("/rewards: 2 simultaneous redeems, 150 points, cost 100 → one code", rs.filter((x) => x.status === 200).length === 1 && rows("RewardRedemption", (x) => same(x.user, ids.S1)).length === 1, statuses(rs));
+  rs = await Promise.all([1, 2].map(() => call("POST", `/api/engagement/rewards/${ids.R1}/redeem`, { tok: T.S1 })));
+  check("/rewards: 2 simultaneous redeems, 150 points, cost 100 → one code", rs.filter((x) => x.status === 201).length === 1 && rows("RewardRedemption", (x) => same(x.user, ids.S1)).length === 1, statuses(rs));
   check("…100 spent once (balance = 150 + ledger)", spends("S1", 100) === 1 && balance("S1") === 150 + ledgerSum("S1"), String(balance("S1")));
   rs = await Promise.all([1, 2, 3].map(() => call("POST", `/api/engagement/rewards/${ids.R2}/redeem`, { tok: T.S2 })));
   check("/engagement: per-user limit 1 under 3 simultaneous redeems → one code", rs.filter((x) => x.status === 201).length === 1 && rows("RewardRedemption", (x) => same(x.user, ids.S2) && same(x.reward, ids.R2)).length === 1, statuses(rs));
@@ -313,7 +315,7 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
     { _id: generalReward, title: "General reward", costPoints: 10, active: true, stock: null },
     { _id: unusableReward, title: "Invalid points reward", costPoints: 0, active: true, stock: 2 },
   ]);
-  for (const base of ["/api/engagement/rewards", "/api/rewards"]) {
+  for (const base of ["/api/engagement/rewards"]) { // /api/rewards (the unused copy) was removed in fix/rewards-batch-a
     const other = await call("GET", base, { tok: T.S1 });
     const target = await call("GET", base, { tok: T.S4 });
     const byId = (result, id) => result.json?.find?.(item => same(item._id, id));
@@ -392,16 +394,16 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
   const eligibleList = await call("GET", "/api/engagement/rewards", { tok: T.S2 });
   const ineligibleList = await call("GET", "/api/engagement/rewards", { tok: T.S4 });
   const wrongCity = await call("POST", `/api/engagement/rewards/${campusId}/redeem`, { tok: T.S3 });
-  const wrongUniversity = await call("POST", `/api/rewards/${campusId}/redeem`, { tok: T.S4 });
+  const wrongUniversity = await call("POST", `/api/engagement/rewards/${campusId}/redeem`, { tok: T.S4 });
   check("catalog and both claim endpoints apply university and city eligibility",
     eligibleList.json.some(item => item._id === campusId && item.claimMode === "free" && item.benefit.value === 25 && !item.audience) &&
     !ineligibleList.json.some(item => item._id === campusId) && wrongCity.status === 404 && wrongUniversity.status === 404);
   const pointsBefore = balance("S1");
   const free = await call("POST", `/api/engagement/rewards/${campusId}/redeem`, { tok: T.S1 });
-  const freeAgain = await call("POST", `/api/rewards/${campusId}/redeem`, { tok: T.S1 });
-  const freeLegacy = await call("POST", `/api/rewards/${campusId}/redeem`, { tok: T.S2 });
+  const freeAgain = await call("POST", `/api/engagement/rewards/${campusId}/redeem`, { tok: T.S1 });
+  const freeLegacy = await call("POST", `/api/engagement/rewards/${campusId}/redeem`, { tok: T.S2 });
   check("free claims issue real codes, decrement stock once, enforce per-student limits and leave points alone",
-    free.status === 201 && freeAgain.status === 400 && freeLegacy.status === 200 && balance("S1") === pointsBefore &&
+    free.status === 201 && freeAgain.status === 409 && freeLegacy.status === 201 && balance("S1") === pointsBefore &&
     rows("Reward", item => same(item._id, campusId))[0]?.stock === 0, statuses([free, freeAgain, freeLegacy]));
   await call("PUT", `${rewardAdmin}/rewards/${campusId}`, { tok: T.admin, body: { benefit: { kind: "percent", value: 10 } } });
   const freeCode = free.json?.redemption;
@@ -526,12 +528,12 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
     tok: T.A, body: { billAmount: 4000 },
   });
   check("using the code at one selected brand prevents reuse at another", useAgain.status === 400);
-  const generalClaim = await call("POST", `/api/rewards/${limitedId}/redeem`, { tok: T.S3 });
+  const generalClaim = await call("POST", `/api/engagement/rewards/${limitedId}/redeem`, { tok: T.S3 });
   const generalLookup = await call("POST", "/api/engagement/brand/redemptions/lookup", {
     tok: excludedToken, body: { code: generalClaim.json?.redemption?.code },
   });
   check("a newly issued all-brand code is accepted by a brand outside the old selection",
-    generalClaim.status === 200 && generalLookup.status === 200 && generalLookup.json.valid &&
+    generalClaim.status === 201 && generalLookup.status === 200 && generalLookup.json.valid &&
     generalLookup.json.redemption.reward.benefit.minBillAmount === 4000, statuses([generalClaim, generalLookup]));
 
   const perBrand = await call("POST", `${rewardAdmin}/rewards`, {
@@ -644,14 +646,22 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
   check("v2 campus vouchers enforce verified status and are free to claim", qrVoucher.status === 201 &&
     qrVoucher.json.costPoints === 0 && unverified.status === 403 && qrClaim.status === 201,
     statuses([qrVoucher, unverified, qrClaim]));
+  // the only way to a scan token: the student scans the brand's counter QR, the brand portal then reads it
+  // (fix/rewards-batch-a removed the student-shown QR endpoint, which no client used any more)
+  async function counterQr(claimId, studentTok, brandTok) {
+    const counter = await call("POST", "/api/engagement/brand/voucher-counter", { tok: brandTok });
+    const presented = await call("POST", `/api/engagement/rewards/redemptions/${claimId}/counter`, { tok: studentTok, body: { qr: counter.json.qr } });
+    const ready = await call("GET", `/api/engagement/brand/voucher-counter/${counter.json.id}`, { tok: brandTok });
+    return { presented, qr: ready.json?.qr };
+  }
   if (qrClaim.json.redemption) {
     const { _id, code } = qrClaim.json.redemption;
-    const uri = `/api/engagement/rewards/redemptions/${_id}/qr`;
-    const otherUser = await call("GET", uri, { tok: T.S3 });
-    const qr = (await call("GET", uri, { tok: T.S1 })).json?.qr;
+    const otherUser = (await counterQr(_id, T.S3, T.A)).presented;
+    const qr = (await counterQr(_id, T.S1, T.A)).qr;
     const lookup = tok => call("POST", "/api/engagement/brand/redemptions/lookup", { tok, body: { qr } });
     const manual = await call("POST", "/api/engagement/brand/redemptions/lookup", { tok: T.A, body: { code } });
-    const wrongBrand = await lookup(T.B);
+    const wrongBrand = (await counterQr(_id, T.S1, T.B)).presented;
+    const wrongBrandScan = await lookup(T.B);
     const scanned = await lookup(T.A);
     const use = confirmation => call("POST", `/api/engagement/brand/redemptions/${_id}/use`, { tok: T.A, body: {
       confirmation, branchId: String(branch), billAmount: 4000,
@@ -661,9 +671,9 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
     const applied = await use(scanned.json.confirmation);
     const replay = await use(scanned.json.confirmation);
     check("v2 uses owner-bound QR issuance and private brand confirmation; pause preserves issued vouchers",
-      otherUser.status === 404 && manual.status === 400 && wrongBrand.status === 403 && scanned.json.valid &&
+      otherUser.status === 404 && manual.status === 400 && wrongBrand.status === 403 && wrongBrandScan.status === 400 && scanned.json.valid &&
       !scanned.json.redemption?.user && !scanned.json.redemption?.code && direct.status === 403 &&
-      applied.status === 200 && replay.status === 400, statuses([otherUser, manual, wrongBrand, scanned, direct, applied, replay]));
+      applied.status === 200 && replay.status === 400, statuses([otherUser, manual, wrongBrand, wrongBrandScan, scanned, direct, applied, replay]));
   }
 
   const { voucherClaimOpen, voucherExpiry } = reqS("./services/engagement/brandVoucher");
@@ -727,8 +737,8 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
     title: "Wallet campaign", description: "", active: true, pool: walletPool, strategy: "fixed", scope, completionPoints: scope === "pass" ? 50 : 0,
   } });
   async function walletScan(id, student, brand) {
-    const token = await call("GET", `/api/engagement/rewards/redemptions/${id}/qr`, { tok: student });
-    return call("POST", "/api/engagement/brand/redemptions/lookup", { tok: brand, body: { qr: token.json.qr } });
+    const { qr } = await counterQr(id, student, brand);
+    return call("POST", "/api/engagement/brand/redemptions/lookup", { tok: brand, body: { qr } });
   }
   const useWallet = (id, scan, brand) => call("POST", `/api/engagement/brand/redemptions/${id}/use`, {
     tok: brand, body: { confirmation: scan.json.confirmation, billAmount: 4000 },
@@ -934,7 +944,7 @@ const balance = (who) => rows("EngagementProfile", (p) => same(p.user, ids[who])
     const accepted = await acceptGift(T.S3);
     const replayGift = await acceptGift(T.S3);
     const stale = await useWallet(giftId, oldScan, T.A);
-    const oldQr = await call("GET", `/api/engagement/rewards/redemptions/${giftId}/qr`, { tok: T.S2 });
+    const oldQr = (await counterQr(giftId, T.S2, T.A)).presented;
     const newScan = await walletScan(giftId, T.S3, T.A);
     const usedGift = await useWallet(giftId, newScan, T.A);
     check("gifting requires the invited verified account, transfers once, and revokes the previous owner's QR confirmation",
