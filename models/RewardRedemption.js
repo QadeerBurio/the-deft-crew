@@ -155,4 +155,7 @@ redemptionSchema.index({ reward: 1, usedBranch: 1, branchStockSlot: 1 }, {
   unique: true, partialFilterExpression: { branchStockSlot: { $exists: true } },
 });
 
+// brand revenue (feat/brand-revenue): the revenue query's index, and any write clears the 60 s revenue cache
+redemptionSchema.index({ usedBy: 1, status: 1, usedAt: 1 });
+require("../services/revenueCache").hookSchema(redemptionSchema);
 module.exports = mongoose.model('RewardRedemption', redemptionSchema);

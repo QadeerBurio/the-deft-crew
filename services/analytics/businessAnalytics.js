@@ -41,11 +41,11 @@ function rangeOf(q = {}) {
 }
 
 // ---------- discounts: brand-confirmed redemptions ----------
+// the same sales as Brands revenue and the brand portal (feat/brand-revenue): services/brandSales.js, so a store order
+// counts once, reversed orders and test accounts are left out, and older promo codes no redemption points to count too
 async function redemptionsIn(r, brandId = null) {
-  const offers = await Offer.find({ ...(brandId ? { brand: brandId } : {}), "redemptions.redeemedAt": { $gte: r.from, $lte: r.to } }).select("brand redemptions").lean();
-  const rows = [];
-  for (const o of offers) for (const x of o.redemptions || []) if (inRange(x.redeemedAt, r) && !x.reversedAt) rows.push({ brand: String(o.brand), student: String(x.student), bill: x.billAmount || 0, saved: x.savedAmount || 0, at: x.redeemedAt });
-  return rows;
+  const sales = await require("../brandSales").salesRows({ brandIds: brandId ? [String(brandId)] : null, from: r.from, to: r.to });
+  return sales.filter((x) => inRange(x.at, r)).map((x) => ({ brand: x.brand, student: x.studentId, bill: x.bill || 0, saved: x.saved || 0, at: x.at }));
 }
 function discountFigures(rows) {
   const students = new Set(rows.map((x) => x.student));

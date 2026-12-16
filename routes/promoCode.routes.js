@@ -1216,10 +1216,16 @@ router.get("/brand-stats", auth, async (req, res) => {
 
     // the code counts are this endpoint's own; every money / redemption total comes from services/brandSales.js, the
     // same rows as the brand dashboard (GET /api/offers/brand/:brandId/redemptions): reversed store orders, test
-    // accounts and promo codes a redemption already counts are handled there once. ?from= / ?to= (ISO) narrow it.
-    const day = (v) => { const d = v ? new Date(String(v)) : null; return d && Number.isFinite(d.getTime()) ? d : null; };
-    const from = day(req.query.from);
-    const to = day(req.query.to);
+    // accounts and promo codes a redemption already counts are handled there once. ?from= / ?to= narrow it: a plain day
+    // (YYYY-MM-DD) is a Karachi day, its start / its end (feat/brand-revenue); a full date-time is used as given (as before)
+    const plain = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
+    const day = (v, end) => {
+      if (plain(v)) return new Date(`${v}T${end ? "23:59:59.999" : "00:00:00"}+05:00`);
+      const d = v ? new Date(String(v)) : null;
+      return d && Number.isFinite(d.getTime()) ? d : null;
+    };
+    const from = day(req.query.from, false);
+    const to = day(req.query.to, true);
     const brandSales = require("../services/brandSales");
     const [promoCodes, totalOffers, rows] = await Promise.all([
       PromoCode.find({ brand: brandId }).select("status").lean(),

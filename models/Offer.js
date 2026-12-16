@@ -129,4 +129,7 @@ offerSchema.post("findOneAndUpdate", clearOfferListCaches);
 offerSchema.post("findOneAndDelete", clearOfferListCaches);
 offerSchema.post("deleteOne", { document: true, query: false }, clearOfferListCaches);
 
+// brand revenue (feat/brand-revenue): the revenue query's index, and any write clears the 60 s revenue cache
+offerSchema.index({ brand: 1, "redemptions.redeemedAt": 1 });
+require("../services/revenueCache").hookSchema(offerSchema);
 module.exports = mongoose.model("Offer", offerSchema);

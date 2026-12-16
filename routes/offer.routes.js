@@ -801,7 +801,11 @@ router.get("/savings-report", auth, async (req, res) => {
   try {
     // the brand's sales (services/brandSales.js): a store order once (not as a promo use and a redemption), each
     // promo code's own discount, test accounts left out (deleted students kept, without a name)
-    const rows = await brandSales.salesRows({ brandIds: [req.userId], populate: true });
+    // ?from=&to= (YYYY-MM-DD) are Karachi days, worked out here (feat/brand-revenue): the browser's own timezone no
+    // longer moves a sale to the next day. Without them: all time, as before.
+    const { periodOf } = require("../services/brandRevenue");
+    const range = req.query.from || req.query.to ? periodOf({ period: "custom", from: req.query.from || req.query.to, to: req.query.to || req.query.from }) : { from: null, to: null };
+    const rows = await brandSales.salesRows({ brandIds: [req.userId], from: range.from, to: range.to, populate: true });
     const brandUser = await User.findById(req.userId).select("platform").lean();
     // where each code was used: the store it was made on, else the brand's platform ("none" = checked by hand)
     const brandPlatform = brandUser?.platform || 'none';
@@ -822,8 +826,30 @@ router.get("/savings-report", auth, async (req, res) => {
       discountPercentage: r.discountPercentage,
       externalOrderId: r.externalOrderId || null,
     }));
-    res.json(out);
+    // ?page= (feat/brand-revenue): filtered, sorted and paged here, with the totals of every matching row; without it,
+    // every row as before. q (first name, offer, promo code), type (qr | promo), platform, sort (date | bill | saved |
+    // name | brand), dir (asc | desc)
+    if (req.query.page == null) return res.json(out);
+    const q = String(req.query.q || "").trim().toLowerCase();
+    let list = out.filter((r) => (!q || [r.name, r.brand, r.promoCode].some((v) => String(v || "").toLowerCase().includes(q)))
+      && (!["qr", "promo"].includes(req.query.type) || r.redemptionType === req.query.type)
+      && (!req.query.platform || req.query.platform === "all" || r.platform === req.query.platform));
+    const key = ["date", "bill", "saved", "name", "brand"].includes(req.query.sort) ? req.query.sort : "date";
+    const dir = req.query.dir === "asc" ? 1 : -1;
+    const val = (r) => (key === "date" ? new Date(r.date).getTime() : ["bill", "saved"].includes(key) ? Number(r[key]) || 0 : String(r[key] || "").toLowerCase());
+    list = [...list].sort((x, y) => (val(x) < val(y) ? -dir : val(x) > val(y) ? dir : 0));
+    const pageSize = Math.min(Math.max(parseInt(req.query.pageSize, 10) || 50, 1), 200);
+    const pages = Math.max(1, Math.ceil(list.length / pageSize));
+    const page = Math.min(Math.max(parseInt(req.query.page, 10) || 1, 1), pages);
+    const sum = (k) => list.reduce((t, r) => t + (r[k] || 0), 0);
+    const byOffer = new Map();
+    for (const r of list) byOffer.set(r.brand, (byOffer.get(r.brand) || 0) + 1);
+    const top = [...byOffer.entries()].sort((x, y) => y[1] - x[1])[0];
+    res.json({ items: list.slice((page - 1) * pageSize, page * pageSize), total: list.length, page, pages, pageSize,
+      totals: { bill: sum("bill"), saved: sum("saved"), paid: sum("paid"), online: list.filter((r) => r.redemptionType === "promo").length,
+        inStore: list.filter((r) => r.redemptionType === "qr").length, averageDiscount: list.length ? sum("saved") / list.length : 0, topOffer: top ? top[0] : null } });
   } catch (err) {
+    if (err instanceof TypeError) return res.status(400).json({ message: err.message });
     console.error("Error in savings-report:", err);
     res.status(500).json({ message: GENERIC_500 });
   }

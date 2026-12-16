@@ -43,4 +43,7 @@ loyaltyRewardSchema.index({ program: 1, student: 1, cycleKey: 1 }, { unique: tru
 loyaltyRewardSchema.index({ brand: 1, student: 1, status: 1 });
 loyaltyRewardSchema.index({ useKey: 1 }, { unique: true, partialFilterExpression: { useKey: { $type: "string" } } });
 
+// brand revenue (feat/brand-revenue): the revenue query's index, and any write clears the 60 s revenue cache
+loyaltyRewardSchema.index({ brand: 1, status: 1, usedAt: 1 });
+require("../services/revenueCache").hookSchema(loyaltyRewardSchema);
 module.exports = mongoose.models.LoyaltyReward || mongoose.model("LoyaltyReward", loyaltyRewardSchema);
