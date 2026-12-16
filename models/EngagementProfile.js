@@ -176,6 +176,15 @@ const profileSchema = new mongoose.Schema(
       answeredAt: { type: Date },
       asks: { type: Number },
     },
+    // feat/ambassador-popup (flag ambassadorPopupV1): the one-time popup for students who just signed up. Shown at most
+    // until answered; "apply" or "not_now" → never again (also the invitation above is then never asked)
+    ambassadorPopup: {
+      shownAt: { type: Date },
+      shows: { type: Number },
+      answer: { type: String, enum: ['apply', 'not_now'] },
+      answeredAt: { type: Date },
+      startedAt: { type: Date }, // the application screen opened from the popup
+    },
 
     backfilledAt: { type: Date, default: null },
 
