@@ -44,8 +44,11 @@ function rangeOf(q = {}) {
 // the same sales as Brands revenue and the brand portal (feat/brand-revenue): services/brandSales.js, so a store order
 // counts once, reversed orders and test accounts are left out, and older promo codes no redemption points to count too
 async function redemptionsIn(r, brandId = null) {
-  const sales = await require("../brandSales").salesRows({ brandIds: brandId ? [String(brandId)] : null, from: r.from, to: r.to });
-  return sales.filter((x) => inRange(x.at, r)).map((x) => ({ brand: x.brand, student: x.studentId, bill: x.bill || 0, saved: x.saved || 0, at: x.at }));
+  // fix/revenue-consistency: the Revenue pages' rows (services/brandRevenue, combined), live brands only (deleted
+  // brands' archived rows are added by the callers that want them)
+  const { combine, sourceRows } = require("../brandRevenue");
+  const sales = combine(await sourceRows({ brandIds: brandId ? [String(brandId)] : null, from: r.from, to: r.to })).filter((x) => x.brand !== "deleted");
+  return sales.filter((x) => inRange(x.at, r)).map((x) => ({ brand: x.brand, student: x.studentId, bill: x.bill || 0, saved: x.bill == null ? 0 : x.discount, paid: x.bill == null ? 0 : x.paid, at: x.at }));
 }
 function discountFigures(rows) {
   const students = new Set(rows.map((x) => x.student));

@@ -385,9 +385,12 @@ router.get("/analytics", auth, brandOnly, pageOn, async (req, res) => {
   try {
     const days = Math.min(Math.max(Number(req.query.days) || 30, 1), 365);
     const from = new Date(Date.now() - days * 86400000);
-    const { salesRows, figures } = require("../services/brandSales");
-    const rows = (await salesRows({ brandIds: [req.userId], from })).filter((r) => r.externalOrderId);
-    const f = figures(rows);
+    // fix/revenue-consistency: the Revenue page's rows (services/brandRevenue), the store orders among them
+    const { salesView, legacyFigures } = require("../services/brandRevenue");
+    const view = await salesView(req.userId, { fromDate: from, toDate: new Date() });
+    const raw = view.raw.filter((r) => r.externalOrderId);
+    const rows = view.rows.filter((r) => r.externalOrderId).map((r) => ({ ...r, saved: r.discount }));
+    const f = legacyFigures(raw);
     const orders = new Set(rows.map((r) => r.externalOrderId)).size;
     const perCode = rows
       .slice()

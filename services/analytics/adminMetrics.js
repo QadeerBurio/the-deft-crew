@@ -85,8 +85,11 @@ async function windowFigures(r, rule, scope = null) {
   // sales (services/brandSales.js, the same list as admin "brand revenue" and the brand portal): brand-confirmed
   // redemptions, older used promo codes no redemption points to, deleted brands' archived redemptions; a store
   // order once; test accounts left out, deleted students' sales kept (they happened)
-  const rows = (await require("../brandSales").salesRows({ from: r.from, to: r.to, includeArchived: true, rule }))
-    .map((x) => ({ brand: x.brand, student: x.studentId, bill: x.bill, saved: x.saved, at: x.at }))
+  // fix/revenue-consistency: the Revenue pages' rows (services/brandRevenue): offers, loyalty, Surprise Boxes, rewards;
+  // a bill paid two ways once; a row without a bill counts with no money
+  const { combine, sourceRows } = require("../brandRevenue");
+  const rows = combine(await sourceRows({ from: r.from, to: r.to, rule }))
+    .map((x) => ({ brand: x.brand, student: x.studentId, bill: x.bill || 0, saved: x.bill == null ? 0 : x.discount, paid: x.bill == null ? 0 : x.paid, at: x.at }))
     .filter((x) => inScope(x.student));
   const newlyApproved = await User.countDocuments({ role: "brand", brandApprovedAt: within, ...realUserFilter(rule) });
   // loyalty (the ledger)
@@ -120,7 +123,7 @@ async function windowFigures(r, rule, scope = null) {
   const engLive = await liveIds([...posts, ...confessions, ...opens].map((x) => x.user), rule);
   return {
     students: { signups },
-    brands: { newlyApproved, redemptions: rows.length, revenue: rows.reduce((s, x) => s + (x.bill - x.saved), 0), rows },
+    brands: { newlyApproved, redemptions: rows.length, revenue: Math.round(rows.reduce((s, x) => s + x.paid, 0) * 100) / 100, rows },
     loyalty: { members: new Set(counted.map((x) => `${x.brand}:${x.student}`)).size, visits: counted.length - reversed.length, rewardsEarned: rewardsEarnedRows.filter((x) => rewardLive.has(String(x.student))).length, rewardsUsed: rewardsUsedRows.filter((x) => rewardLive.has(String(x.student))).length },
     surpriseBox: { boxesListed: listings.filter((l) => listingLive.has(String(l.brand))).reduce((s, l) => s + (l.quantityTotal || 0), 0), orders: realOrders.length, pickups: realOrders.filter((o) => !!o.pickupCodeUsedAt).length, noShows: realOrders.filter((o) => was(o, "NO_SHOW")).length },
     careers: { jobs: realJobs.length, applications: apps.filter((a) => appLive.has(String(a.userId))).length, interviews: funnel.interviewsCompleted || 0, hires: funnel.verifiedHires || 0, funnel },
@@ -215,8 +218,8 @@ async function adminMetrics(q = {}, { now = new Date() } = {}) {
     approvedBrands: "brand accounts approved now (all time); no history, so no previous period",
     newlyApproved: "brands approved in the range",
     activeOffers: "offers live now (not archived)",
-    redemptions: "bills the brand confirmed in the range (QR / promo verify, store orders — a store order once; deleted brands' and deleted students' redemptions included), not test accounts; claims are not redemptions",
-    revenue: "money students paid brands through tdc in the range: bill minus the discount (each promo code's own %), a store order once (tdc takes no commission); the same figure as admin brand revenue and the brand portal",
+    redemptions: "transactions in the range: bills paid at a brand through tdc (offers, loyalty rewards, Surprise Boxes, rewards; a bill paid two ways counts once; a store order once; reversed orders out; deleted brands' and deleted students' included), not test accounts; claims are not transactions",
+    revenue: "revenue (paid by students) in the range: each bill minus its discount, to the paisa (tdc takes no commission); the same figure as the brand's Revenue page and admin brand revenue",
     members: "student-brand pairs with a counted loyalty visit in the range",
     visits: "loyalty visits counted in the range minus visits reversed",
     rewardsEarned: "loyalty rewards earned in the range (not voided)",

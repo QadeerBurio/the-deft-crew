@@ -57,6 +57,11 @@ function periodOf(q = {}, now = new Date()) {
   return { period: ["today", "7d", "month", "custom"].includes(p) ? p : "30d", from: startOf(fromDay), to: endOf(toDay), fromDay, toDay };
 }
 
+// an offer sale's own details (the Redemptions page, the admin brand tab, store analytics); kept when it is combined
+const OFFER_META = ["offerId", "offerImage", "promoCode", "provider", "externalOrderId", "discountPercentage", "channel"];
+const offerMeta = (r) => ({ offerId: r.offerId || null, offerImage: r.offerImage || null, promoCode: r.promoCode || null, provider: r.provider || null,
+  externalOrderId: r.externalOrderId || null, discountPercentage: r.discountPercentage || 0, ...(r.deletionId ? { deletionId: r.deletionId } : {}) });
+
 /** the sales of some brands (null = all) in a range, one row each, from all four sources (test accounts left out) */
 async function sourceRows({ brandIds = null, from = null, to = null, rule } = {}) {
   const LoyaltyReward = require("../models/LoyaltyReward");
@@ -68,13 +73,19 @@ async function sourceRows({ brandIds = null, from = null, to = null, rule } = {}
     salesRows({ brandIds, from, to, includeArchived: !brandIds, ...(rule ? { rule } : {}) }),
     LoyaltyReward.find({ ...of("brand"), status: "used", redemptionId: null, ...range("usedAt") }).select("brand student usedAt billAmount savedAmount label").lean(),
     SurplusOrder.find({ ...of("brand"), paymentState: "paid_at_pickup", ...range("paidMarkedAt") }).select("brand branch student paidMarkedAt qty priceSnapshot state ref").lean(),
-    RewardRedemption.find({ ...of("usedBy"), status: "used", wallet: { $exists: false }, ...range("usedAt") }).select("usedBy usedBranch user voucherOwner usedAt bill snapshot.title").lean(),
+    // fix/revenue-consistency: only rewards used AT a brand (a used reward with no brand isn't a sale; it made a
+    // brand "undefined" in the all-brands totals)
+    RewardRedemption.find({ ...(brandIds ? of("usedBy") : { usedBy: { $ne: null } }), status: "used", wallet: { $exists: false }, ...range("usedAt") }).select("usedBy usedBranch user voucherOwner usedAt bill snapshot.title").lean(),
   ]);
   const rows = [];
   for (const r of offers) {
     const bill = r.bill > 0 ? money(r.bill) : null;
     rows.push({ source: "offer", id: `offer:${r.id}`, brand: r.brand, branch: null, studentId: r.studentId || null, at: new Date(r.at),
-      bill, discount: bill == null ? 0 : money(r.saved), paid: bill == null ? 0 : money(r.paid), detail: r.offerTitle || "Offer", channel: r.redemptionType });
+      // the discount to the paisa, and paid = bill - that discount (rounding each on its own could make them a paisa
+      // more than the bill: fix/revenue-consistency)
+      bill, discount: bill == null ? 0 : money(r.saved), paid: bill == null ? 0 : money(bill - money(r.saved)), detail: r.offerTitle || "Offer", channel: r.redemptionType,
+      // fix/revenue-consistency: what the Redemptions page and the admin brand tab show for an offer sale
+      ...offerMeta(r) });
   }
   for (const l of loyalty) {
     const bill = l.billAmount > 0 ? money(l.billAmount) : null;
@@ -89,6 +100,7 @@ async function sourceRows({ brandIds = null, from = null, to = null, rule } = {}
       bill, discount: money(bill - paid), paid, detail: `Surprise Box ${o.ref || ""}`.trim(), disputed: o.state === "DISPUTED" });
   }
   for (const r of rewards) {
+    if (!r.usedBy) continue; // not used at a brand
     const bill = r.bill?.billAmount > 0 ? money(r.bill.billAmount) : null;
     const discount = bill == null ? 0 : money(r.bill.discountAmount);
     rows.push({ source: "reward", id: `reward:${r._id}`, brand: String(r.usedBy), branch: r.usedBranch ? String(r.usedBranch) : null, studentId: String(r.voucherOwner || r.user), at: new Date(r.usedAt),
@@ -110,6 +122,7 @@ function combine(rows) {
       match.discount = money(match.discount + r.discount);
       match.paid = money(Math.max(0, match.bill - match.discount));
       match.combined = true;
+      if (r.source === "offer") for (const k of OFFER_META) if (match[k] == null && r[k] != null) match[k] = r[k];
       match.sources.push(r.source);
       match.parts.push(r.id);
       continue;
@@ -164,7 +177,8 @@ function summary(rows, p) {
 
 /** a brand's rows for a period (cached 60 s, cleared on writes): combined, or separate (admin "show separately") */
 async function rowsFor(brandId, p, { separate = false, rule } = {}) {
-  return revenueCache.cached(`brand:${brandId}:${p.fromDay}:${p.toDay}:${separate ? 1 : 0}`, async () => {
+  const key = p.period === "range" ? `${p.from ? +p.from : "-"}:${p.to ? +p.to : "-"}` : `${p.fromDay}:${p.toDay}`;
+  return revenueCache.cached(`brand:${brandId}:${key}:${separate ? 1 : 0}`, async () => {
     const rows = await sourceRows({ brandIds: [String(brandId)], from: p.from, to: p.to, rule });
     return separate ? rows.map((r) => ({ ...r, combined: false, sources: [r.source], parts: [r.id] })) : combine(rows);
   });
@@ -255,6 +269,84 @@ async function allBrandsRevenue(q = {}, { now = new Date(), rule } = {}) {
   };
 }
 
+// ===================== one view of a brand's sales for every other page (fix/revenue-consistency) =====================
+// The Redemptions page (GET /api/offers/savings-report), the admin brand tab (/api/offers/brand/:id/redemptions), the
+// verify screens' stats (/api/promo-codes/brand-stats) and the store analytics read this, so every total equals the
+// Revenue page's for the same period: the four sources, a bill paid two ways once, reversed orders out, test accounts
+// out, Karachi days, money to the paisa.
+//   q: period (today | 7d | 30d | month | custom | all; default all) with from / to (YYYY-MM-DD, Karachi), or
+//      fromDate / toDate (Dates, a moment each, for callers that pass a time)
+//   opts.full: an admin's view (full name, roll no, e-mail, phone; masked by the admin reply rules)
+
+/** the period for a view: as the Revenue page, or a range of moments */
+function viewPeriod(q = {}, now = new Date()) {
+  if (q.fromDate || q.toDate) {
+    const from = q.fromDate || null;
+    const to = q.toDate || null;
+    return { period: "range", from, to, fromDay: from ? dayKey(from) : null, toDay: to ? dayKey(to) : dayKey(now) };
+  }
+  if (!q.period && (q.from || q.to)) return periodOf({ period: "custom", from: q.from || q.to, to: q.to || q.from }, now);
+  return periodOf({ period: q.period || "all", from: q.from, to: q.to }, now);
+}
+
+/** a row as the sales pages show it (the Redemptions page's shape, kept for older readers) */
+function salesRow(r, person, full) {
+  const channel = r.source === "offer" ? (r.channel || "qr") : r.source; // qr | promo | loyalty | surprise_box | reward
+  return {
+    id: r.id, at: r.at, date: r.at, day: dayKey(r.at), source: r.source, sources: r.sources || [r.source], combined: !!r.combined,
+    name: person.name, university: person.university || "N/A", ...(full ? { fullName: person.fullName || "", rollNo: person.rollNo || "", email: person.email || "", phone: person.phone || "" } : {}),
+    studentId: full ? r.studentId || null : undefined,
+    brand: r.detail || "Offer", detail: r.detail || "Offer", offerTitle: r.detail || "Offer",
+    bill: r.bill, discount: r.discount, saved: r.discount, paid: r.paid,
+    redemptionType: channel, channel,
+    platform: channel === "qr" ? "in-store" : channel === "promo" ? r.provider || "online" : channel,
+    promoCode: r.promoCode || null, offerId: r.offerId || null, offerImage: r.offerImage || null, discountPercentage: r.discountPercentage || 0,
+    externalOrderId: r.externalOrderId || null, provider: r.provider || null,
+    branch: r.branch || null, disputed: !!r.disputed,
+  };
+}
+
+async function salesView(brandId, q = {}, { now = new Date(), rule, full = false } = {}) {
+  const p = viewPeriod(q, now);
+  const rows = [...(await rowsFor(brandId, p, { rule }))].sort((x, y) => y.at - x.at); // a copy of the cached list
+  const User = require("../models/User");
+  const ids = [...new Set(rows.map((r) => r.studentId).filter((id) => /^[a-f0-9]{24}$/i.test(String(id))))];
+  const users = ids.length ? await User.find({ _id: { $in: ids } }).select(full ? "name rollNo email phone university universityName" : "name university universityName").populate("university", "name").lean() : [];
+  const people = new Map(users.map((u) => [String(u._id), { name: firstName(u.name), university: universityOf(u), fullName: u.name || "", rollNo: u.rollNo || "", email: u.email || "", phone: u.phone || "" }]));
+  const list = rows.map((r) => salesRow(r, people.get(String(r.studentId)) || { name: "N/A", university: null }, full)); // a deleted student: no name (as before)
+  return { period: { period: p.period, from: p.fromDay, to: p.toDay }, totals: salesTotals(rows), rows: list, raw: rows };
+}
+
+/** the older field names (admin "brands revenue", the analytics), from the same combined rows */
+function legacyFigures(rows) {
+  const t = totalsOf(rows);
+  const withOffer = rows.filter((r) => (r.sources || [r.source]).includes("offer"));
+  const part = (list) => { const x = totalsOf(list); return { revenue: x.revenue, bill: x.sales, saved: x.discount, count: list.length }; };
+  const qr = part(withOffer.filter((r) => r.channel !== "promo"));
+  const promo = part(withOffer.filter((r) => r.channel === "promo"));
+  const byOffer = new Map();
+  for (const r of rows) byOffer.set(r.detail, (byOffer.get(r.detail) || 0) + 1);
+  const top = [...byOffer.entries()].sort((a, b) => b[1] - a[1])[0];
+  return {
+    totalRevenue: t.revenue, totalBill: t.sales, totalSaved: t.discount, totalRedemptions: t.transactions, uniqueStudents: t.uniqueStudents,
+    qrRevenue: qr.revenue, qrBill: qr.bill, qrSaved: qr.saved, qrCount: qr.count,
+    promoRevenue: promo.revenue, promoBill: promo.bill, promoSaved: promo.saved, promoCount: promo.count,
+    topOffer: top ? top[0] : "—", topOfferCount: top ? top[1] : 0,
+  };
+}
+
+/** the totals every page shows, with the labels' meaning: revenue = paid by students, sales = before discount */
+function salesTotals(rows) {
+  const t = totalsOf(rows);
+  const offerRows = rows.filter((r) => r.sources ? r.sources.includes("offer") : r.source === "offer");
+  return {
+    ...t, // revenue, sales, discount, transactions, uniqueStudents, withoutBill, combined
+    online: offerRows.filter((r) => r.channel === "promo").length,
+    inStore: offerRows.filter((r) => r.channel !== "promo").length,
+    averageDiscount: t.transactions ? money(t.discount / t.transactions) : 0,
+  };
+}
+
 const CSV_HEAD = ["date (Karachi)", "source", "combined with", "branch", "student (first name)", "university", "bill before discount", "discount", "paid", "detail"];
 const cell = (v) => { const t = v == null ? "" : String(v); return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
 /** CSV text of presented rows (dates as Karachi days, money as numbers) */
@@ -263,4 +355,4 @@ function toCsv(rows) {
     r.bill ?? "", r.bill == null ? "" : r.discount, r.bill == null ? "" : r.paid, r.detail])].map((line) => line.map(cell).join(",")).join("\n");
 }
 
-module.exports = { brandFigures, totalsOnly, TOTAL_KEYS, SOURCES, periodOf, sourceRows, combine, totalsOf, trendOf, brandRevenue, brandRevenueRows, allBrandsRevenue, toCsv };
+module.exports = { brandFigures, totalsOnly, TOTAL_KEYS, SOURCES, periodOf, sourceRows, combine, totalsOf, trendOf, brandRevenue, brandRevenueRows, allBrandsRevenue, toCsv, salesView, salesTotals, viewPeriod, legacyFigures };

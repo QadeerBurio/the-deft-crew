@@ -231,16 +231,19 @@ router.get("/stats", auth, async (req, res) => {
     const offers = await Offer.find({ brand: { $in: brands.map(b => b._id) } });
 
     const allRedemptions = offers.flatMap(o => live(o.redemptions)); // reversed store orders aren't redemptions
+    // fix/revenue-consistency: money from services/brandRevenue (all brands, all time): revenue = paid by students
+    const all = (await require("../services/brandRevenue").allBrandsRevenue({ period: "all" })).totals;
 
     const stats = {
       totalBrands: brands.length,
       totalOffers: offers.length,
       activeOffers: offers.filter(o => o.isActive !== false).length,
       totalClaims: offers.reduce((sum, o) => sum + (o.claimedBy?.length || 0), 0),
-      totalRedemptions: allRedemptions.length,
-      totalSavings: offers.reduce((sum, o) => sum + (o.totalSavings || 0), 0),
-      totalRevenue: allRedemptions.reduce((sum, r) => sum + (r.billAmount || 0), 0),
-      uniqueStudents: new Set(allRedemptions.map(r => r.student?.toString())).size
+      totalRedemptions: all.transactions,
+      totalSavings: all.discount,
+      totalRevenue: all.revenue, // paid by students (was the bills before discount)
+      totalSales: all.sales,
+      uniqueStudents: all.uniqueStudents
     };
 
     res.json({ success: true, stats });

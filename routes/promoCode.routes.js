@@ -1239,13 +1239,13 @@ router.get("/brand-stats", auth, async (req, res) => {
     };
     const from = day(req.query.from, false);
     const to = day(req.query.to, true);
-    const brandSales = require("../services/brandSales");
-    const [promoCodes, totalOffers, rows] = await Promise.all([
+    // fix/revenue-consistency: the money from services/brandRevenue.salesView, the Revenue page's rows and totals
+    const [promoCodes, totalOffers, view] = await Promise.all([
       PromoCode.find({ brand: brandId }).select("status").lean(),
       Offer.countDocuments({ brand: brandId }),
-      brandSales.salesRows({ brandIds: [brandId], from, to }),
+      require("../services/brandRevenue").salesView(brandId, from || to ? { fromDate: from, toDate: to } : { period: "all" }),
     ]);
-    const f = brandSales.figures(rows);
+    const t = view.totals;
 
     res.json({
       success: true,
@@ -1255,17 +1255,16 @@ router.get("/brand-stats", auth, async (req, res) => {
         usedCodes: promoCodes.filter((p) => p.status === "used").length,
         expiredCodes: promoCodes.filter((p) => p.status === "expired").length,
         totalOffers,
-        // from brandSales (the dashboard's numbers)
-        totalSavings: f.totalSaved,
-        totalRedemptions: f.totalRedemptions,
-        totalRevenue: f.totalRevenue,
-        totalBill: f.totalBill,
+        // the Revenue page's numbers: Discount given, Transactions, Revenue (paid by students), Sales before discount
+        totalSavings: t.discount,
+        totalRedemptions: t.transactions,
+        totalRevenue: t.revenue,
+        totalBill: t.sales,
+        uniqueStudents: t.uniqueStudents,
       },
-      recentRedemptions: rows
-        .slice()
-        .sort((a, b) => new Date(b.at) - new Date(a.at))
+      recentRedemptions: view.rows
         .slice(0, 10)
-        .map((r) => ({ offerTitle: r.offerTitle, redeemedAt: r.at, billAmount: r.bill, savedAmount: r.saved, promoCode: r.promoCode, redemptionType: r.redemptionType, externalOrderId: r.externalOrderId || null })),
+        .map((r) => ({ offerTitle: r.offerTitle, redeemedAt: r.at, billAmount: r.bill, savedAmount: r.discount, paid: r.paid, source: r.source, promoCode: r.promoCode, redemptionType: r.redemptionType, externalOrderId: r.externalOrderId || null })),
     });
   } catch (err) {
     console.error("Error fetching brand stats:", err);

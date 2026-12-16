@@ -223,19 +223,26 @@ const pick = (t) => ({ revenue: t.revenue, sales: t.sales, discount: t.discount,
   console.log("── the brand's older screens, now in Karachi days");
   r = await call("GET", "/api/offers/savings-report?from=2026-12-10&to=2026-12-10", { tok: T.A });
   check("savings history, 10 Dec: the 00:00 Karachi sale only", Array.isArray(r.json) && r.json.length === 1 && r.json[0].bill === 400, JSON.stringify(r.json?.map?.((x) => x.bill)));
+  // fix/revenue-consistency: the Redemptions page (savings history) is the Revenue page's rows: all four sources, a bill
+  // paid two ways once. Its totals equal the Revenue page's, all time and for a day.
+  const revAll = (await call("GET", "/api/brand-revenue/me?period=all&pageSize=200", { tok: T.A })).json;
   r = await call("GET", "/api/offers/savings-report?page=1&pageSize=3", { tok: T.A });
-  // savings history is offers only and not combined: 10 rows, r8 at its own 2,250 → 8,560 - 1,750 + 2,250 = 9,060 paid
-  check("savings history paged: 3 of 10, with the totals of all (9,060 paid)", r.json?.items?.length === 3 && r.json.total === 10 && r.json.totals.paid === 9060, JSON.stringify({ n: r.json?.items?.length, total: r.json?.total, paid: r.json?.totals?.paid }));
+  check("savings history paged: 3 of all, its totals = the Revenue page's (revenue, sales, discount, transactions, students)",
+    r.json?.items?.length === 3 && r.json.total === revAll.totals.transactions && r.json.totals.revenue === revAll.totals.revenue && r.json.totals.paid === revAll.totals.revenue
+      && r.json.totals.sales === revAll.totals.sales && r.json.totals.discount === revAll.totals.discount && r.json.totals.transactions === revAll.totals.transactions && r.json.totals.students === revAll.totals.uniqueStudents,
+    JSON.stringify({ n: r.json?.items?.length, total: r.json?.total, totals: r.json?.totals, rev: revAll?.totals }));
   r = await call("GET", "/api/offers/savings-report", { tok: T.A });
-  check("…without a page: every row, as before (an array)", Array.isArray(r.json) && r.json.length === 10);
+  check("…without a page: every row (an array), as many as the Revenue page's transactions", Array.isArray(r.json) && r.json.length === revAll.totals.transactions, String(r.json?.length));
   r = await call("GET", "/api/offers/savings-report?page=1&pageSize=50&type=promo", { tok: T.A });
   check("savings history filtered on the server: promo only (the store order + the older code)", r.json?.total === 2 && r.json.items.every((x) => x.redemptionType === "promo"), JSON.stringify({ t: r.json?.total }));
   r = await call("GET", "/api/offers/savings-report?page=1&pageSize=50&q=sana", { tok: T.A });
-  check("…searched by first name on the server (Sana: 4 sales)", r.json?.total === 4, String(r.json?.total));
+  check("…searched by first name on the server (Sana: as many as on the Revenue page)", r.json?.total === revAll.transactions.rows.filter((x) => x.student?.name === "Sana").length && r.json.total > 0, String(r.json?.total));
   r = await call("GET", "/api/offers/savings-report?page=1&pageSize=50&sort=bill&dir=asc", { tok: T.A });
-  check("…sorted on the server (smallest bill first: 300)", r.json?.items?.[0]?.bill === 300, String(r.json?.items?.[0]?.bill));
+  const minBill = Math.min(...revAll.transactions.rows.filter((x) => x.bill != null).map((x) => x.bill));
+  check("…sorted on the server (smallest bill first; rows without a bill last)", r.json?.items?.[0]?.bill === minBill && r.json.items[r.json.items.length - 1].bill == null === revAll.transactions.rows.some((x) => x.bill == null), String(r.json?.items?.[0]?.bill));
   r = await call("GET", "/api/offers/savings-report?page=1&pageSize=50&from=2026-12-09&to=2026-12-09", { tok: T.A });
-  check("…a Karachi day with paging: 9 Dec has the 23:59 sale only", r.json?.total === 1 && r.json.items[0].bill === 300, String(r.json?.total));
+  const rev9 = (await call("GET", "/api/brand-revenue/me?period=custom&from=2026-12-09&to=2026-12-09", { tok: T.A })).json;
+  check("…a Karachi day with paging: 9 Dec = the Revenue page's 9 Dec (the 23:59 sale)", r.json?.total === rev9.totals.transactions && r.json.totals.revenue === rev9.totals.revenue && r.json.items.some((x) => x.bill === 300), String(r.json?.total));
   r = await call("GET", "/api/promo-codes/brand-stats?from=2026-12-10&to=2026-12-10", { tok: T.A });
   check("brand stats with plain days: Karachi days (10 Dec: 1 sale)", r.status === 200 && (r.json?.stats?.totalRedemptions ?? r.json?.totalRedemptions ?? r.json?.data?.totalRedemptions) === 1, r.text.slice(0, 200));
 
