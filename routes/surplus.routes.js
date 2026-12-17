@@ -26,9 +26,11 @@
 //   POST   /merchant/orders/:id/transition      { to, version, reason?, markPaid? }
 //   POST   /merchant/orders/:id/verify-pickup   { code | qr, branchId, markPaid }  (also /merchant/verify-pickup)
 //   GET    /merchant/summary             today's numbers
+//   POST   /merchant/orders/:id/payment  { paid, reason }: an order tdc marked paid ("auto") → not paid / paid, 7 days
 // Admin:
 //   GET /admin/orders   GET /admin/no-shows   GET /admin/cases   POST /admin/cases/:id/decide
 //   GET /admin/brands   POST /admin/brands/:brandId/block   { blocked, reason }
+//   GET /admin/pauses   POST /admin/pauses/:id/lift { reason }   (fix/loyalty-boxes D1: Surprise Box order pauses)
 const express = require("express");
 const { roleOf } = require("../utils/userRole");
 const mongoose = require("mongoose");
@@ -140,16 +142,24 @@ function studentOrderView(o, extra = {}, now = new Date()) {
   };
 }
 const firstName = (n) => String(n || "student").trim().split(/\s+/)[0];
-function merchantOrderView(o, studentName) {
+// fix/loyalty-boxes (D4): the brand sees the student's first name and university only
+function merchantOrderView(o, who) {
+  const w = who && typeof who === "object" ? who : { name: who };
+  const now = Date.now();
   return {
     id: String(o._id), ref: o.ref, state: o.state, qty: o.qty, total: o.priceSnapshot.total, currency: o.priceSnapshot.currency,
-    paymentState: o.paymentState, student: { firstName: firstName(studentName) }, title: o.disclosures?.title || "",
+    paymentState: o.paymentState, paidAuto: o.paidAuto === true, notPaid: o.notPaid ? { at: o.notPaid.at, reason: o.notPaid.reason || "" } : null,
+    canChangePayment: o.state === "COMPLETED" && o.paidAuto === true && !!o.paidMarkedAt && now <= new Date(o.paidMarkedAt).getTime() + orders.PAYMENT_FIX_DAYS * 864e5,
+    student: { firstName: firstName(w.name), university: w.university || "" }, title: o.disclosures?.title || "",
     listingId: String(o.listing), branchId: String(o.branch), branchName: o.disclosures?.branchName || "",
     pickupStart: o.pickupStart, pickupEnd: o.pickupEnd, version: o.version, next: policy.merchantNext(o.state),
     cancelReason: o.cancelReason || "", history: historyView(o.history), codeUsedAt: o.pickupCodeUsedAt || null, createdAt: o.createdAt,
   };
 }
 const namesOf = async (ids) => new Map((await User.find({ _id: { $in: [...new Set(ids.map(String))] } }).select("name").lean()).map((u) => [String(u._id), u.name]));
+// fix/loyalty-boxes (D4): name + university, for the brand's order views (first name only is shown)
+const whoOf = async (ids) => new Map((await User.find({ _id: { $in: [...new Set(ids.map(String))] } }).select("name university").populate({ path: "university", select: "name" }).lean())
+  .map((u) => [String(u._id), { name: u.name, university: u.university?.name || "" }]));
 
 // ---------- student ----------
 // a city as people type it ("Karachi", " karachi ", "Karachi, Pakistan" are the same): services/surplus/city.js
@@ -171,7 +181,9 @@ router.get("/listings", ...student, handle(async (req, res) => {
   const brands = await brandsById(list.map((l) => l.brand));
   let out = list.map((l) => listingView(l, brands.get(String(l.brand)), here));
   if (here) out = out.sort((a, b) => (a.distanceKm ?? 1e9) - (b.distanceKm ?? 1e9));
-  ok(req, res, { listings: out.slice(0, 100), city: city || null, scope: city ? "city" : "all", policy: { holdMinutes: policy.HOLD_MINUTES, maxPerListing: policy.MAX_PER_LISTING, payment: "pay_at_pickup" } });
+  // fix/loyalty-boxes (D1): the student's no-show standing (a friendly warning at 2, the pause at 3)
+  const noShow = await require("../services/surplus/noShows").standing(req.userId);
+  ok(req, res, { listings: out.slice(0, 100), city: city || null, scope: city ? "city" : "all", noShow, policy: { holdMinutes: policy.HOLD_MINUTES, maxPerListing: policy.MAX_PER_LISTING, payment: "pay_at_pickup" } });
 }));
 
 router.get("/listings/:id", ...student, handle(async (req, res) => {
@@ -187,7 +199,8 @@ router.post("/holds", ...student, handle(async (req, res) => {
   if (!isId(listingId)) return fail(req, res, 400, "INVALID_LISTING", "Choose a Surprise Box");
   const { hold, created } = await inventory.createHold({ studentId: req.userId, listingId, qty, idempotencyKey });
   const l = await SurplusListing.findById(hold.listing).lean();
-  ok(req, res, { hold: holdView(hold), disclosures: l ? { ...policy.disclosuresOf(l), branchName: l.location?.branchName || "", address: l.location?.address || "" } : null, total: l ? l.price * hold.qty : null }, created ? 201 : 200);
+  const noShow = await require("../services/surplus/noShows").standing(req.userId);
+  ok(req, res, { hold: holdView(hold), noShowWarning: noShow.warning, disclosures: l ? { ...policy.disclosuresOf(l), branchName: l.location?.branchName || "", address: l.location?.address || "" } : null, total: l ? l.price * hold.qty : null }, created ? 201 : 200);
 }));
 
 router.delete("/holds/:id", ...student, handle(async (req, res) => {
@@ -280,6 +293,8 @@ router.post("/merchant/listings", ...brand, handle(async (req, res) => {
   if (!Number.isInteger(qty) || qty < 1 || qty > 500) return fail(req, res, 400, "INVALID_QTY", "Quantity must be 1 to 500 boxes");
   const publish = b.status === "published";
   if (publish && (await inventory.brandBlocked(req.userId))) return fail(req, res, 403, "BRAND_BLOCKED", "Your Surprise Box listings are paused by tdc. Contact support.");
+  // fix/loyalty-boxes (S3): a box can't go live once orders have already closed (it would never show)
+  if (publish && fields.orderCutoff && new Date(fields.orderCutoff) <= new Date()) return fail(req, res, 409, "ORDERS_CLOSED", "Orders for this pickup window have already closed. Choose a later pickup time or save it as a draft.");
   const listing = await SurplusListing.create({
     ...fields, brand: req.userId, branch: branch._id, quantityTotal: qty, quantityAvailable: qty,
     status: publish ? "published" : "draft", publishedAt: publish ? new Date() : null,
@@ -347,7 +362,7 @@ router.post("/merchant/listings/:id/cancel", ...brand, handle(async (req, res) =
   for (const o of open) {
     if (!policy.merchantNext(o.state).includes("MERCHANT_CANCELLED")) { stayed.push(o.ref); continue; }
     try {
-      await orders.merchantTransition(req.userId, o._id, { to: "MERCHANT_CANCELLED", version: o.version, reason: reason.slice(0, 300) });
+      await orders.merchantTransition(req.userId, o._id, { to: "MERCHANT_CANCELLED", version: o.version, reason: reason.slice(0, 300), removeBox: true }); // the box is closed: nothing back on sale
       cancelled.push(o.ref);
     } catch (err) { failed.push({ ref: o.ref, code: err.code || "ERROR", message: err.message }); }
   }
@@ -373,15 +388,21 @@ router.get("/merchant/orders", ...brand, handle(async (req, res) => {
   if (scope === "live") filter.state = { $in: policy.ACTIVE };
   if (scope === "today") { const d = dayBounds(); filter.pickupStart = { $gte: d.start, $lt: d.end }; }
   const list = await SurplusOrder.find(filter).sort({ pickupStart: 1 }).limit(300).lean();
-  const names = await namesOf(list.map((o) => o.student));
-  ok(req, res, list.map((o) => merchantOrderView(o, names.get(String(o.student)))));
+  const who = await whoOf(list.map((o) => o.student));
+  ok(req, res, list.map((o) => merchantOrderView(o, who.get(String(o.student)))));
 }));
 
 router.post("/merchant/orders/:id/transition", ...brand, handle(async (req, res) => {
-  const { to, version, reason, markPaid } = req.body || {};
-  const o = await orders.merchantTransition(req.userId, req.params.id, { to, version, reason, markPaid });
-  const names = await namesOf([o.student]);
-  ok(req, res, merchantOrderView(o, names.get(String(o.student))));
+  const { to, version, reason, markPaid, removeBox } = req.body || {};
+  const o = await orders.merchantTransition(req.userId, req.params.id, { to, version, reason, markPaid, removeBox: removeBox === true });
+  const who = await whoOf([o.student]);
+  ok(req, res, merchantOrderView(o, who.get(String(o.student))));
+}));
+router.post('/merchant/orders/:id/payment', ...brand, handle(async (req, res) => {
+  const { paid, reason } = req.body || {};
+  const o = await orders.setPayment(req.userId, req.params.id, { paid: paid === true, reason });
+  const who = await whoOf([o.student]);
+  ok(req, res, merchantOrderView(o, who.get(String(o.student))));
 }));
 
 const verify = handle(async (req, res) => {
@@ -392,8 +413,8 @@ const verify = handle(async (req, res) => {
   }
   const o = await orders.verifyPickup(req.userId, { code, qr, branchId, markPaid: markPaid === true });
   if (req.params.id && !same(o._id, req.params.id)) return fail(req, res, 409, "CODE_FOR_ANOTHER_ORDER", "This code belongs to another order");
-  const names = await namesOf([o.student]);
-  ok(req, res, merchantOrderView(o, names.get(String(o.student))));
+  const who = await whoOf([o.student]);
+  ok(req, res, merchantOrderView(o, who.get(String(o.student))));
 });
 router.post("/merchant/orders/:id/verify-pickup", ...brand, verify);
 router.post("/merchant/verify-pickup", ...brand, verify); // code / QR first, order found from it
@@ -428,7 +449,7 @@ router.get("/admin/orders", ...admin, handle(async (req, res) => {
 router.get("/admin/no-shows", ...admin, handle(async (req, res) => {
   const since = new Date(Date.now() - 90 * 864e5);
   // a no-show the student later disputed still counts (the case decides whether it was one)
-  const list = await SurplusOrder.find({ $or: [{ state: "NO_SHOW" }, { stateBeforeDispute: "NO_SHOW" }], pickupEnd: { $gte: since } }).select("student brand pickupEnd ref").lean();
+  const list = await SurplusOrder.find({ $or: [{ state: "NO_SHOW" }, { stateBeforeDispute: "NO_SHOW" }], noShowExcused: { $ne: true }, pickupEnd: { $gte: since } }).select("student brand pickupEnd ref").lean();
   const by = new Map();
   for (const o of list) {
     const k = String(o.student);
@@ -438,7 +459,14 @@ router.get("/admin/no-shows", ...admin, handle(async (req, res) => {
     by.set(k, e);
   }
   const names = await namesOf([...by.keys()]);
-  ok(req, res, { since, note: "Recorded only; nobody is banned automatically.", students: [...by.values()].sort((a, b) => b.count - a.count).map((e) => ({ ...e, name: names.get(e.studentId) || "student", refs: e.refs.slice(0, 10) })) });
+  // fix/loyalty-boxes (D1): who is paused now (3 in 30 days → 7 days of no Surprise Box orders; nothing else)
+  const now = new Date();
+  const pauses = new Map((await require("../models/SurplusStudentPause").find({ student: { $in: [...by.keys()] }, liftedAt: null, until: { $gt: now } }).lean()).map((p) => [String(p.student), p]));
+  ok(req, res, { since, note: "3 no-shows in 30 days pause Surprise Box orders for 7 days; nothing else is blocked. An admin can lift a pause.",
+    students: [...by.values()].sort((a, b) => b.count - a.count).map((e) => {
+      const p = pauses.get(e.studentId);
+      return { ...e, name: names.get(e.studentId) || "student", refs: e.refs.slice(0, 10), pause: p ? { id: String(p._id), until: p.until } : null };
+    }) });
 }));
 
 router.get("/admin/cases", ...admin, handle(async (req, res) => {
@@ -627,6 +655,32 @@ router.post("/admin/brands/:brandId/block", ...admin, handle(async (req, res) =>
   ok(req, res, { brandId: String(req.params.brandId), blocked: r.block.active, reason: r.block.active ? r.block.reason : "", listingsChanged: r.listingsChanged });
 }));
 
+// fix/loyalty-boxes (D1): Surprise Box order pauses (3 no-shows in 30 days → 7 days); an admin can lift one early
+router.get("/admin/pauses", ...admin, handle(async (req, res) => {
+  const now = new Date();
+  const SurplusStudentPause = require("../models/SurplusStudentPause");
+  const noShows = require("../services/surplus/noShows");
+  const filter = req.query.status === "all" ? {} : { liftedAt: null, until: { $gt: now } };
+  const list = await SurplusStudentPause.find(filter).sort({ createdAt: -1 }).limit(200).lean();
+  const names = await namesOf(list.map((p) => p.student));
+  ok(req, res, list.map((p) => ({
+    id: String(p._id), student: { id: String(p.student), name: names.get(String(p.student)) || "student" },
+    startsAt: p.startsAt, until: p.until, untilText: `${noShows.karachiText(p.until)} (Karachi time)`, reason: p.reason, refs: p.refs,
+    active: !p.liftedAt && new Date(p.until) > now, liftedAt: p.liftedAt, liftReason: p.liftReason || "",
+  })));
+}));
+router.post("/admin/pauses/:id/lift", ...admin, handle(async (req, res) => {
+  if (!isId(req.params.id)) return fail(req, res, 404, "NOT_FOUND", "Pause not found");
+  const reason = String(req.body?.reason || "").trim();
+  let p;
+  try { p = await require("../services/surplus/noShows").lift(req.userId, req.params.id, reason); } catch (e) {
+    if (e.code && e.status) return fail(req, res, e.status, e.code, e.message);
+    throw e;
+  }
+  await adminLog.recordSafe({ adminId: req.userId, action: "surplus.pause.lift", targetType: "SurplusStudentPause", targetId: String(p._id), before: { active: true }, after: { active: false }, reason: reason.slice(0, 300) });
+  ok(req, res, { id: String(p._id), active: false, liftedAt: p.liftedAt });
+}));
+
 // Phase A: the permission each admin route needs (middleware/adminAccess.js; shadow mode until adminRbacEnforce).
 // { inline }: an own-or-admin route; its handler checks the permission itself.
 require("../middleware/adminAccess").applyPermissions(router, {
@@ -640,6 +694,8 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "PATCH /admin/listings/:id": "surplus.manage",
   "POST /admin/listings/:id/cancel": "surplus.manage",
   "POST /admin/brands/:brandId/block": "surplus.manage",
+  "GET /admin/pauses": "surplus.manage",
+  "POST /admin/pauses/:id/lift": "surplus.manage",
 }, "surplus.routes.js");
 
 module.exports = router;

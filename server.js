@@ -180,6 +180,13 @@ connectDB().then(() => {
     require("./services/surplus/sweep").start();
   }
 
+  // fix/loyalty-boxes (D3): "your reward ends in 3 days", every hour (FLAG_LOYALTY_V2)
+  if (jobEnabled("loyaltyExpiry")) {
+    const tickExpiry = () => require("./services/loyalty").expiryReminders().catch((e) => console.error(`[loyalty] expiry reminders failed: ${e.message}`));
+    setTimeout(tickExpiry, 60 * 1000).unref?.();
+    setInterval(tickExpiry, 60 * 60 * 1000).unref?.();
+  }
+
   // feat/app-growth: Google Play + App Store figures, daily at 02:00 Karachi (each store "not connected" until its
   // Railway variables are set)
   if (jobEnabled("storeImport")) {

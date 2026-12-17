@@ -35,6 +35,9 @@ const loyaltyProgramSchema = new mongoose.Schema(
       item: { type: String, default: "", trim: true, maxlength: 80 }, // the free item
       maxPerStudent: { type: Number, default: null, min: 1, max: 100 }, // rewards per student in this program period
       maxPerMonth: { type: Number, default: null, min: 1, max: 31 }, // rewards per student per Karachi month
+      // fix/loyalty-boxes (D3): a reward earned from now on must be used within this many days (null = the default,
+      // 60; 0 = never). Rewards earned before have no end and keep none.
+      expiryDays: { type: Number, default: null, min: 0, max: 365 },
     },
     tiers: { type: [tierSchema], default: [] },
     // empty = every offer / branch of the brand
@@ -47,6 +50,8 @@ const loyaltyProgramSchema = new mongoose.Schema(
     // visits older than this many months stop counting (0 = never)
     resetMonths: { type: Number, default: 12, min: 0, max: 60 },
     terms: { type: String, default: "", trim: true, maxlength: 1000 },
+    // fix/loyalty-boxes (D6): a Surprise Box picked up and paid counts as a visit (off unless the brand turns it on)
+    boxVisits: { type: Boolean, default: false },
     startsAt: { type: Date, default: null },
     endsAt: { type: Date, default: null },
     version: { type: Number, default: 1 },

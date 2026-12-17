@@ -30,6 +30,12 @@ const schema = new mongoose.Schema({
   paymentMode: { type: String, enum: ["pay_at_pickup"], default: "pay_at_pickup" },
   paymentState: { type: String, enum: ["unpaid", "paid_at_pickup"], default: "unpaid" },
   paidMarkedAt: { type: Date, default: null },
+  // fix/loyalty-boxes (D2): marked paid by the sweep 2 hours after the window (handed over, the brand never marked it);
+  // the brand may switch it to "not paid" within 7 days, with a reason (revenue follows paymentState)
+  paidAuto: { type: Boolean, default: undefined },
+  notPaid: { type: new mongoose.Schema({ at: Date, by: { type: ObjectId, ref: "User" }, reason: String }, { _id: false }), default: undefined },
+  // fix/loyalty-boxes (D1): a no-show whose support case was upheld doesn't count towards a pause
+  noShowExcused: { type: Boolean, default: undefined },
   state: { type: String, enum: STATES, default: "ORDER_PLACED" },
   stateBeforeDispute: { type: String, default: null },
   activeSlot: { type: String }, // set while active only

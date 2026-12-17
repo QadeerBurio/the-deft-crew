@@ -135,4 +135,30 @@ async function notifyRewardUsed(reward, breakdown, { gateway = null, breakdownTe
   }
 }
 
-module.exports = { notifyRow, notifyRewardUsed, messageFor, loyaltyPushOn, rewardPhrase };
+/** fix/loyalty-boxes (D3): "your reward at X ends in 3 days" (in-app always; push if the loyalty switch is on). The
+ *  caller claims the reward first (expiryNoticeAt), so this is sent once. */
+async function notifyExpiring(reward, { gateway = null } = {}) {
+  try {
+    const { name, ref } = await brandOf(reward.brand);
+    const day = new Date(reward.expiresAt).toLocaleDateString("en-GB", { timeZone: "Asia/Karachi", weekday: "short", day: "numeric", month: "short" });
+    const title = `Your reward at ${name} ends soon`;
+    const body = `Use ${reward.label || "your reward"} by ${day}: show your tdc QR at the counter.`;
+    const data = { type: "loyalty", event: "reward_expiring", recipientId: String(reward.student), screen: "OfferScreen", params: { brand: ref }, brandId: String(reward.brand), brandName: name, rewardId: String(reward._id) };
+    const notification = await Notification.create({ recipient: reward.student, title, description: body, type: "Offer", metadata: { ...data, skipPush: true } });
+    if (notification?._id) data.notificationId = String(notification._id);
+    let push = "pref_off";
+    if (await loyaltyPushOn(reward.student)) {
+      try {
+        const g = gateway || require("./engagement/pushGateway");
+        const r = await g.send(reward.student, { type: "loyalty", essential: true, title, body, data });
+        push = r?.sent ? "sent" : r?.reason || "not sent";
+      } catch (err) { push = `failed: ${String(err.message || err).slice(0, 80)}`; }
+    }
+    return { title, body, push };
+  } catch (err) {
+    console.error(`[loyalty] expiring-reward notification failed: ${err.message}`);
+    return { skipped: "error" };
+  }
+}
+
+module.exports = { notifyRow, notifyRewardUsed, notifyExpiring, messageFor, loyaltyPushOn, rewardPhrase };

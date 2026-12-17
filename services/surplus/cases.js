@@ -60,6 +60,14 @@ async function decideCase(adminId, caseId, { decision, note = "", now = new Date
     if (!isId(caseId) || !(await SurplusSupportCase.exists({ _id: caseId }))) throw new SurplusError(404, "NOT_FOUND", "Case not found");
     throw new SurplusError(409, "ALREADY_DECIDED", "This case is already decided");
   }
+  // fix/loyalty-boxes (S1): the order goes back to where it was before the case, with the decision in its history;
+  // an upheld case about a no-show excuses it (it no longer counts towards a pause)
+  const order = await SurplusOrder.findById(updated.order).lean();
+  if (order && order.state === "DISPUTED" && order.stateBeforeDispute) {
+    const excuse = decision === "upheld" && order.stateBeforeDispute === "NO_SHOW";
+    await move(order, order.stateBeforeDispute, { byRole: "admin", by: adminId, note: `case decided: ${decision.replace("_", " ")}`, now, set: excuse ? { noShowExcused: true } : {} })
+      .catch((e) => console.error(`[surplus] case ${updated._id}: order not restored: ${e.message}`));
+  }
   return updated;
 }
 

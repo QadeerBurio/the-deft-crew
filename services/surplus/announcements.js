@@ -1,7 +1,10 @@
 // services/surplus/announcements.js
 // "A new Surprise Box near you" (FLAG_SURPLUS_BOXES). When a box is published for the first time, every student
-// with the flag on, a push token and the same city as the box's branch (profile location, compared as typed:
-// services/surplus/city.js) gets one SurplusAnnouncement row, at most one per student per Karachi day.
+// with the flag on and a push token in the box's place gets one SurplusAnnouncement row, at most one per student per
+// Karachi day. fix/loyalty-boxes (D5): the place is the shared place-push rule (services/place/city.js
+// effectiveCityFilter, as "new event near you"): the student's effective city (own, else their university's) is the
+// branch's city, and students with no city at all get it too; a box whose branch has no known city goes to every
+// student. Read in batches of 1,000 (no cap); suspended accounts are left out.
 // Delivery goes through the pushGateway as an ordinary (non-essential) push with pref "deals", so the daily and
 // weekly caps, quiet hours and the "deals" opt-out apply; a sent push also leaves an in-app note. Quiet hours wait
 // until they end (if the box can still be ordered then); a box that is closed, sold out, past its cutoff or from a
@@ -16,9 +19,25 @@ const User = require("../../models/User");
 const { isEnabled } = require("../../config/featureFlags");
 const { dayKey } = require("../../utils/karachiTime");
 const { cityName, cityFilter } = require("./city");
+// a student's own city: the shared rule reads User.city; the profile's "location" (what Surprise Box always read) is
+// their own city too when City is empty, so a student who only typed a location keeps getting their own city's boxes
+const BLANK_CITY = { $or: [{ city: { $exists: false } }, { city: null }, { city: /^\s*$/ }] };
+const BLANK_LOCATION = { $or: [{ location: { $exists: false } }, { location: null }, { location: /^\s*$/ }] };
+/** the shared place rule (services/place/city.js effectiveCityFilter) with the profile location as the own city */
+async function placeFilter(cities) {
+  const shared = await require("../place/city").effectiveCityFilter(cities);
+  if (!shared) return null;
+  const [ownCity, ...rest] = shared.$or; // { city }, then the university / no-place parts (both need City empty)
+  return { $or: [
+    ownCity,
+    // every way the shared alias list writes the city ("Karachi", "khi", …)
+    { $and: [BLANK_CITY, { $or: [...new Set(cities.flatMap((c) => require("../place/city").spellings(c)))].map((c) => ({ location: cityFilter(cityName(c)) })) }] },
+    ...rest.map((part) => ({ $and: [part, BLANK_LOCATION] })),
+  ] };
+}
 
 const MAX_ATTEMPTS = 5;
-const MAX_STUDENTS = 5000;
+const BATCH = 1000;
 const MIN = 60 * 1000;
 const QUIET_END_HOUR = 9; // 09:00 Karachi (config/engagement.config.js push.quietEndHour)
 const backoff = (attempts) => Math.min(60, 2 ** attempts) * MIN;
@@ -51,23 +70,31 @@ async function onPublished(listing, { now = new Date(), drainNow = true } = {}) 
     if (!isEnabled("surplusBoxes", { id: String(listing.brand), role: "brand" })) return { queued: 0, reason: "brand outside the pilot" };
     if (await SurplusBrandBlock.exists({ brand: listing.brand, active: true })) return { queued: 0, reason: "brand blocked" };
     const city = cityName(listing.location?.city);
-    if (!city) return { queued: 0, reason: "no city" };
     const brand = await User.findById(listing.brand).select("brandName companyName name").lean();
     const payload = payloadFor(listing, brand?.brandName || brand?.companyName || brand?.name || "A brand");
-    const students = await User.find({ role: "student", "pushTokens.0": { $exists: true }, location: cityFilter(city) }).select("_id").limit(MAX_STUDENTS).lean();
+    const base = { role: "student", "pushTokens.0": { $exists: true }, accountStatus: { $nin: ["suspended", "banned", "deactivated"] } };
+    const cities = city ? require("../place/places").cities([city]) : [];
+    const place = cities.length ? await placeFilter(cities) : null;
+    const query = place ? { $and: [base, place] } : base;
     const day = dayKey(now);
-    let queued = 0;
-    for (const s of students) {
-      if (!isEnabled("surplusBoxes", { id: String(s._id), role: "student" })) continue;
-      try {
-        await SurplusAnnouncement.create({ listing: listing._id, brand: listing.brand, student: s._id, dayKey: day, key: `${s._id}:${day}`, payload, expiresAt: listing.orderCutoff, nextAttemptAt: now });
-        queued += 1;
-      } catch (err) {
-        if (err?.code !== 11000) throw err; // 11000: this student already has today's announcement
+    let queued = 0; let last = null;
+    for (;;) {
+      const page = await User.find(last ? { $and: [query, { _id: { $gt: last } }] } : query).select("_id").sort({ _id: 1 }).limit(BATCH).lean();
+      if (!page.length) break;
+      last = page[page.length - 1]._id;
+      for (const s of page) {
+        if (!isEnabled("surplusBoxes", { id: String(s._id), role: "student" })) continue;
+        try {
+          await SurplusAnnouncement.create({ listing: listing._id, brand: listing.brand, student: s._id, dayKey: day, key: `${s._id}:${day}`, payload, expiresAt: listing.orderCutoff, nextAttemptAt: now });
+          queued += 1;
+        } catch (err) {
+          if (err?.code !== 11000) throw err; // 11000: this student already has today's announcement
+        }
       }
+      if (page.length < BATCH) break;
     }
     if (drainNow && queued) setImmediate(() => drain({ limit: 500 }).catch((e) => console.error(`[surplus] announcements: ${e.message}`)));
-    return { queued, city };
+    return { queued, city: cities[0] || null, scope: place ? "city" : "everyone" };
   } catch (err) {
     console.error(`[surplus] announcements for a new box failed: ${err.message}`);
     return { queued: 0, error: err.message };

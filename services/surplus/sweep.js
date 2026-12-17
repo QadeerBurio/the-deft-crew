@@ -27,9 +27,13 @@ async function markNoShows(now, limit = 200) {
   let n = 0;
   for (const o of due) {
     try {
+      // fix/loyalty-boxes (S7): a paused (suspended) student's order is cancelled, not recorded as a no-show
+      if (await require("../suspension").pausedStudent(o.student)) { await require("./orders").cancelForPausedStudent(o.student, now); continue; }
       const updated = await move(o, "NO_SHOW", { byRole: "system", note: "not collected by the end of the pickup window", now });
       n += 1;
       await notifications.onOrderEvent(updated, "NO_SHOW", { drainNow: false });
+      // fix/loyalty-boxes (D1): the third no-show in 30 days pauses Surprise Box orders for 7 days
+      await require("./noShows").afterNoShow(updated, now).catch((e) => console.error(`[surplus sweep] no-show pause failed: ${e.message}`));
     } catch (err) {
       if (err.code !== "STALE_VERSION") throw err; // moved meanwhile (verified, cancelled): fine
     }
@@ -43,8 +47,11 @@ async function completeVerified(now, limit = 200) {
   let n = 0;
   for (const o of due) {
     try {
-      await move(o, "COMPLETED", { byRole: "system", note: "handed over; payment not marked by the brand", now });
+      // fix/loyalty-boxes (D2): marked paid, flagged "auto"; the brand can switch it to "not paid" within 7 days
+      const done = await move(o, "COMPLETED", { byRole: "system", note: "handed over; marked paid automatically (the brand can change it within 7 days)", now,
+        set: { paymentState: "paid_at_pickup", paidMarkedAt: now, paidAuto: true } });
       n += 1;
+      await require("./orders").boxVisit(done);
     } catch (err) {
       if (err.code !== "STALE_VERSION") throw err;
     }

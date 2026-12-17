@@ -327,6 +327,7 @@ const JOBS = {
   pushes: "every Expo push (utils/expoProjects.js); off = nothing reaches a phone",
   careerOutbox: "career/careerOutboxJob: hiring-timeline notifications (retries, interview reminders), every 5 minutes",
   surplusSweep: "surplus/sweep: Surprise Box holds expiry, listing close, no-shows, pickup reminders, notifications, every minute",
+  loyaltyExpiry: "loyalty expiryReminders: every hour, \"your reward ends in 3 days\" (push + in-app, once per reward) (fix/loyalty-boxes)",
   careerRetention: "career/careerRetentionJob: daily, anonymises hiring-timeline data 2 years after an application's last event (a dry run unless CAREER_RETENTION_MODE=apply)",
   pushReceipts: "engagement/pushGateway.checkReceipts: every 30 minutes, push receipts for logged pushes (delivered / failed) and dead tokens removed",
   pushCampaigns: "push/campaignJob.tick: every minute, starts due scheduled push campaigns and sends sending ones in batches (nothing while pushTargeting is off)",
@@ -635,7 +636,7 @@ function describeForcedOff() {
 
 /**
  * One startup line (no ids), e.g.
- * "[flags] defaults: student {resumeStudioV2 on, careerRatings on, …}, brand {loyaltyV2 on, surplusBoxes off}, employee {…}"
+ * "[flags] defaults: student {resumeStudioV2 on, careerRatings on, …}, brand {loyaltyV2 on, surplusBoxes on}, employee {…}"
  */
 function describeDefaults() {
   const word = (v) => (v === null ? "not set" : v ? "on" : "off");
