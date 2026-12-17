@@ -324,6 +324,9 @@ function advance(st, resume, out) {
       const e = list(resume.education)[0];
       if (!e) { st.phase = "study"; out.messages.push(QUESTIONS.education_study); return; }
       st.entryId = String(e._id || "");
+      // fix/coach-v3-flow: part of it known (e.g. the university from the profile): only the missing part is asked
+      if (st.v3 && !str(e.degree) && !str(e.fieldOfStudy) && !st.askedDegree) { st.phase = "degree"; out.messages.push(`which degree are you studying${str(e.institution) ? ` at ${str(e.institution)}` : ""}? (e.g. BBA, BS Computer Science)`); return; }
+      if (st.v3 && !str(e.institution) && !st.askedSchool) { st.phase = "school"; out.messages.push(`where are you studying ${str(e.degree || e.fieldOfStudy) || "it"}? (e.g. IBA Karachi)`); return; }
       if (!(e.startDate || e.endDate || e.current) && !st.askedYears) { st.phase = "years"; out.messages.push(QUESTIONS.education_years); return; }
       const extra = str(e.description) || list(resume.coursework).length;
       if (!extra && !st.askedExtra) { st.phase = "extra"; out.messages.push(QUESTIONS.education_extra); return; }
@@ -491,6 +494,24 @@ async function handleAnswer(st, doc, text, original, out) {
     }
     const e = entryOf(doc, "education", st.entryId) || list(doc.education)[0];
     if (!e) { st.phase = null; return; }
+    if (st.phase === "degree") {
+      st.askedDegree = true;
+      if (skip) { st.phase = null; return; }
+      const f = await pull(["programme"], "pull out the degree or programme (e.g. BBA, BS Computer Science).", text, original);
+      if (!f.programme) return askAgain(st, out, "which degree? one or two words is fine (e.g. \"BBA\")");
+      e.degree = f.programme;
+      out.cards.push(cardOf("education", e));
+      st.phase = null; return;
+    }
+    if (st.phase === "school") {
+      st.askedSchool = true;
+      if (skip) { st.phase = null; return; }
+      const f = await pull(["university"], "pull out the university, college or school.", text, original, ["university"]);
+      if (!f.university) return askAgain(st, out, "which university or college? (e.g. \"IBA Karachi\")");
+      e.institution = f.university;
+      out.cards.push(cardOf("education", e));
+      st.phase = null; return;
+    }
     if (st.phase === "years") { st.askedYears = true; if (skip) { st.phase = null; return; } const d = datesIn(text, original); if (!d.startDate && !d.endDate) return askAgain(st, out, "type the years, like \"2022 – 2026\""); Object.assign(e, d); if (d.endDate) e.current = false; out.cards.push(cardOf("education", e)); st.phase = null; return; }
     if (st.phase === "grade") {
       if (skip) { nextTopic(st); return; }
@@ -854,7 +875,7 @@ async function finish(doc, session, st, out) {
   const now = new Date();
   // fix/coach-v3-flow: never the exact same question twice in a row (rephrased with an example and "skip")
   let prevQ = ([...list(session.messages)].reverse().find((m) => m.from === "tdc" && !m.card) || {}).text || "";
-  if (st.v3) out.messages = out.messages.map((t) => { const next = prevQ && sameQuestion(t, prevQ) ? rephrase(st, t) : t; prevQ = next; return next; });
+  if (st.v3) out.messages = out.messages.map((t) => { const next = prevQ && sameQuestion(t, prevQ) ? rephrase(st, t) : t; prevQ = next; return tdcVoice(next); });
   const fresh = [...out.cards.filter(Boolean).map((c) => ({ from: "tdc", text: c.section === "known" ? c.title : `added to ${c.section} ✓`, card: c, at: now })), ...out.messages.map((t) => ({ from: "tdc", text: t, at: now }))];
   session.messages = [...list(session.messages), ...fresh].slice(-300);
   session.state = { ...st, pending: out.suggestions || null };
@@ -1024,6 +1045,17 @@ async function say(userId, resumeId, raw, ctx = {}) {
   }
   const res = await finish(doc, session, st, out);
   return { ...res, messages: res.messages };
+}
+// fix/coach-v3-flow: the tdc voice for every v3 coach line: sentences start lower case and "I" is "i", as in the rest
+// of the app. Quoted text (examples, the student's own words) and acronyms (CV, CGPA, BBA) are left as they are; so are
+// the words after "e.g." / "i.e." (often a name, e.g. Lahore).
+function tdcVoice(text) {
+  return String(text || "").split(/("[^"]*"|\u201c[^\u201d]*\u201d)/).map((part, i) => {
+    if (i % 2 === 1) return part; // a quoted part
+    return part
+      .replace(/(^|[.!?]\s+|:\s+(?=[A-Z][a-z]+\s))(?<!e\.g\.\s+|i\.e\.\s+)([A-Z])([a-z']*)/g, (m, lead, first, rest) => lead + first.toLowerCase() + rest)
+      .replace(/(^|[\s(])I(?=[\s'\u2019,.!?)])/g, "$1i");
+  }).join("");
 }
 // fix/coach-v3-flow: the same question as the last one (ignoring case, spaces and an added lead-in)
 const qNorm = (t) => String(t || "").toLowerCase().replace(/\s+/g, " ").trim();

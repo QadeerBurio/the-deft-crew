@@ -178,7 +178,7 @@ async function challengeOrRewrite(st, doc, out, did, h) {
   }
   st.phase = 'keep';
   out.suggestions = { kind: 'bullets', section: t, field: st.field || h.ENTRY[t].field, entryId: st.entryId, items, cards, replace: st.facts.replace ? true : undefined };
-  out.messages.push(st.facts.replace ? 'Here is that entry rewritten, with your old lines above each new one. Keep what is accurate: kept lines replace the old ones.' : 'Here is your entry, rewritten from your answers. Your words are above each line: keep what is accurate, or edit it.');
+  out.messages.push(st.facts.replace ? "here's that entry rewritten, with your old lines above each new one. keep what's accurate: kept lines replace the old ones." : "here's your entry, rewritten from your answers. your words are above each line: keep what's accurate, or edit it.");
   out.waiting = true;
 }
 // no coach lines: the student's own facts, spelling fixed, capitalised, each checked

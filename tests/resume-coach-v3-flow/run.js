@@ -34,6 +34,8 @@ const people = [
   ["developer", "Hiba Developer", { phone: "0300 6667778", city: "Islamabad" }, {}],
   ["off", "Usman Off", { phone: "0300 7778889", city: "Karachi" }, {}],
   ["noai", "Nida NoAI", { phone: "0300 8889990" }, {}],
+  ["edu", "Ayesha Edu", { phone: "0300 9990001", city: "Karachi", universityName: "IBA Karachi", education: [{ school: "IBA Karachi", degree: "BBA", startYear: "2022", endYear: "2026" }] }, {}],
+  ["eduuni", "Bilal Uni", { phone: "0300 9990002", city: "Karachi", universityName: "NED University" }, {}],
 ];
 for (const [k, name, extra, resume] of people) {
   P[k] = oid(); R[k] = oid();
@@ -54,6 +56,8 @@ const PULL = {
   "BS Design at NCA": { programme: "BS Design", university: "NCA" },
   "BS Computer Science at FAST": { programme: "BS Computer Science", university: "FAST" },
   "Lahore": { city: "Lahore" },
+  "BE Civil Engineering": { programme: "BE Civil Engineering" },
+  "civil engineer trainee": { targetRole: "civil engineer trainee" },
 };
 const TRIAGE_OFF = /cricket|weather|joke|movie|biryani/i;
 const calls = [];
@@ -115,6 +119,25 @@ const say = async (k, text) => { log(k, "student", text); const r = await call("
   check("…the card shows the city", r.json.data.messages.some((m) => m.card && m.card.section === "known" && m.card.lines.some((l) => l === "city: Karachi")));
   doc = await fresh("city");
   check("…and it's on the resume (filled from the profile, only because it was empty)", doc.personalInfo.city === "Karachi" && doc.personalInfo.firstName === "Sana");
+
+  console.log("-- education from the profile: only the missing part is asked");
+  r = await open("edu");
+  doc = await fresh("edu");
+  const e0 = (doc.education || [])[0] || {};
+  check("profile university + degree + years: education filled on the resume", e0.institution === "IBA Karachi" && e0.degree === "BBA" && String(e0.startDate).startsWith("2022") && String(e0.endDate).startsWith("2026"), JSON.stringify(doc.education));
+  r = await say("edu", "social media marketing intern");
+  check("…never \"what are you studying, and where?\" nor the years; the next is the degree's extras", !transcripts.edu.some((t) => /what are you studying|when did you start/.test(t)) && /achievement from your degree|relevant courses/.test(last(r)), transcripts.edu.join(" || "));
+  check("…the card shows the education", transcripts.edu.some((t) => /education: BBA, IBA Karachi/.test(t)));
+  r = await open("eduuni");
+  r = await say("eduuni", "civil engineer trainee");
+  check("only the university on the profile: just the degree is asked (named with the university)", /which degree are you studying at NED University\?/.test(last(r)) && !transcripts.eduuni.some((t) => /what are you studying, and where/.test(t)), last(r));
+  r = await say("eduuni", "BE Civil Engineering");
+  doc = await fresh("eduuni");
+  check("…saved to that entry, then only the years", (doc.education || []).length === 1 && doc.education[0].degree === "BE Civil Engineering" && doc.education[0].institution === "NED University" && /when did you start/.test(last(r)), JSON.stringify(doc.education) + " " + last(r));
+
+  console.log("-- tdc voice and plain missing items");
+  check("every v3 coach line starts lower case (the voice), outside quotes", Object.values(transcripts).flat().filter((t) => t.startsWith("coach: ") && !t.startsWith("coach: [card]")).every((t) => !/^coach: [A-Z][a-z]/.test(t)), Object.values(transcripts).flat().filter((t) => /^coach: [A-Z][a-z]/.test(t)).slice(0, 3).join(" || "));
+  check("missing items in plain words (never \"add 2 more entries\")", !Object.values(transcripts).flat().some((t) => /more entries/.test(t)));
 
   console.log("-- 2. profile + a saved (V2-format) resume");
   const before = await fresh("saved");

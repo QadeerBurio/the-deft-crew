@@ -214,8 +214,11 @@ function resumeStrengthV3(resume, page, opts) {
     const needProject = !waivedP && !solid.some((e) => e.section === 'projects');
     const need = Math.max(needCount, needProject ? 1 : 0);
     if (need) {
-      gap('projects', 'projects', true, needProject && need === 1 ? 'add a project with a line on what you made or did'
-        : 'add ' + plural(need, 'more entry', 'more entries') + ' with a line on what you did (' + (needProject ? 'one of them a project' : waivedP ? 'a project, role or activity' : 'a project, role or activity') + ')', { need: need });
+      // fix/coach-v3-flow: the missing items in plain words (an entry is a project, a job or a society / volunteer role)
+      const text = needProject
+        ? (need === 1 ? 'add a project with a line on what you made or did' : 'add a project and one more project, job or society role, each with a line on what you did')
+        : (need === 1 ? 'add one more project, job or society role with a line on what you did' : 'add two of these, each with a line on what you did: a project, a job or a society role');
+      gap('projects', 'projects', true, text, { need: need });
       // a project that is there but doesn't say what they did can count once it does: offer that too
       es.filter((e) => e.section === 'projects' && e.lines.length && !e.lines.some(contributionLine)).forEach((e) => {
         gap('project_detail', 'projects', true, 'explain what you personally made, researched or tested for "' + (e.title || 'your project') + '"', { entry: e.title, entryId: e.id || undefined, short: 'explain what you personally made, researched or tested' });

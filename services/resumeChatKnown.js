@@ -49,7 +49,7 @@ function prefill(doc, facts) {
   if (typeof doc.markModified === 'function') doc.markModified('personalInfo');
   const uni = universityOf(u, p);
   const degree = str(p.fieldOfStudy) || str(list(u.education)[0] && list(u.education)[0].degree);
-  if (!list(doc.education).length && uni) {
+  if (!list(doc.education).length && (uni || degree)) {
     const e0 = list(u.education)[0] || {};
     const year = (y) => (/^(19|20)\d{2}$/.test(str(y)) ? new Date(Date.UTC(+str(y), 0, 1)) : undefined);
     const entry = { institution: uni, degree };
