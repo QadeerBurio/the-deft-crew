@@ -113,7 +113,10 @@ const userSchema = new mongoose.Schema(
     // every suspend / extend / lift on this account (newest last, at most 50); admins only
     suspensionHistory: {
       type: [new mongoose.Schema({
-        action: { type: String, enum: ["suspend", "extend", "lift", "auto_lift", "appeal_lift"] },
+        action: { type: String, enum: ["suspend", "extend", "lift", "auto_lift", "appeal_lift", "ban"] },
+        // which path wrote it when not the Suspended accounts page (suspension.applyFrom): admin_safety, safety_report,
+        // social_report, confession_strikes, confession_blacklist
+        source: { type: String, default: undefined },
         code: { type: String },
         note: { type: String, maxlength: 500 },
         until: { type: Date, default: null },

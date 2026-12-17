@@ -91,6 +91,43 @@ async function afterChange(u, io, nowState = null) {
   }
 }
 
+// ---- the other ban / suspend paths (reports, confession safety, the safety queue) ----
+const SOURCES = ["admin_safety", "safety_report", "social_report", "confession_strikes", "confession_blacklist"];
+
+/** The fields a status change writes: status "suspended" (until: a date or null = no end), "banned" or "active" (lift) */
+function stateOf(status, { until = null, reason = "" } = {}) {
+  if (status === "active") return { accountStatus: "active", suspensionExpiry: null, suspensionReason: "" };
+  if (status === "banned") return { accountStatus: "banned", suspensionReason: String(reason || "").slice(0, 200) };
+  return { accountStatus: "suspended", suspensionExpiry: until || null, suspensionReason: String(reason || "").slice(0, 200) };
+}
+
+/**
+ * suspension batch 2b: a ban / suspension / lift decided by another path, written the same way as the Suspended
+ * accounts page: a history row (with its source), the caches cleared, the account's live sockets and AI chat streams
+ * dropped. Each path keeps its own rules: duration and reason (opts.until, opts.reason), its own extra fields
+ * (opts.extraSet), its own conditions (opts.filter), its admin rule (checked by the caller as before).
+ * opts.session: inside a transaction; then nothing is cleared here: call settle() after the commit.
+ * → true when an account was written
+ */
+async function applyFrom(source, userId, { status, until = null, reason = "", by = null, extraSet = {}, filter = {}, session = null, io = null, now = new Date() } = {}) {
+  if (!SOURCES.includes(source)) throw new Error(`suspension.applyFrom: unknown source ${source}`);
+  if (!["suspended", "banned", "active"].includes(status)) throw new Error(`suspension.applyFrom: unknown status ${status}`);
+  if (!isId(userId)) return false;
+  const state = stateOf(status, { until, reason });
+  const action = status === "active" ? "lift" : status === "banned" ? "ban" : "suspend";
+  const row = { ...historyRow(action, { code: null, note: String(reason || "").slice(0, 500), until: status === "suspended" ? until || null : null, by: isId(by) ? by : null, at: now }), source };
+  const r = await User.updateOne({ _id: userId, ...filter }, { $set: { ...state, ...extraSet }, ...pushHistory(row) }, session ? { session } : {});
+  const written = !!(r.matchedCount ?? r.n);
+  if (written && !session) await settle(userId, state, io);
+  return written;
+}
+
+/** After applyFrom (or its transaction's commit): caches cleared, live sockets and AI chat streams dropped when locked */
+async function settle(userId, state = null, io = null) {
+  const u = await User.findById(userId).select("_id role accountStatus suspensionExpiry").lean();
+  if (u) await afterChange(u, io, state || u);
+}
+
 const nameOf = (u) => u.brandName || u.companyName || u.name || "there";
 
 async function mail(u, subject, paragraphs, kind) {
@@ -331,6 +368,6 @@ async function pausedStudent(studentId) {
 module.exports = {
   suspend, extend, lift, autoLift, sendLiftNotices, endOf, suspendedNow,
   hiddenOwners, hiddenJobIds, ownerNin, dropHidden, isHidden, bustHidden, pausedStudent,
-  eventNin, eventHidden, trackStream, dropStreams,
+  eventNin, eventHidden, trackStream, dropStreams, applyFrom, settle, SOURCES,
   SuspensionError, DURATIONS, CODES, ROLES, ROLE_WORD,
 };

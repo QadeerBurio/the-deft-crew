@@ -499,19 +499,15 @@ router.post('/admin/reports/:reportId/action', auth, async (req, res) => {
 
       case 'suspend_user':
         if (!require("../services/adminAccess").adminCan(req, "students.suspend")) return res.status(403).json(require("../middleware/adminAccess").DENIED("students.suspend"));
-        reportedUser.accountStatus = 'suspended';
-        reportedUser.suspensionReason = reason || `Reported for ${report.reason}`;
-        reportedUser.suspensionExpiry = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
-        await reportedUser.save();
+        // suspension batch 2b: through services/suspension (history row, caches, sockets and chat streams), same 7 days
+        await require("../services/suspension").applyFrom("social_report", reportedUser._id, { status: "suspended", until: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000), reason: reason || `Reported for ${report.reason}`, by: req.user._id, io: req.app.get("io") || null });
         report.actionTaken = 'user_suspended';
         actionResult = { suspended: true };
         break;
 
       case 'ban_user':
         if (!require("../services/adminAccess").adminCan(req, "students.suspend")) return res.status(403).json(require("../middleware/adminAccess").DENIED("students.suspend"));
-        reportedUser.accountStatus = 'banned';
-        reportedUser.suspensionReason = reason || `Permanently banned for ${report.reason}`;
-        await reportedUser.save();
+        await require("../services/suspension").applyFrom("social_report", reportedUser._id, { status: "banned", reason: reason || `Permanently banned for ${report.reason}`, by: req.user._id, io: req.app.get("io") || null });
         report.actionTaken = 'user_banned';
         actionResult = { banned: true };
         break;

@@ -105,6 +105,9 @@ const input = (fields = {}) => ({ reason: "child_exploitation", description: "Ha
       const access = await call("POST", intakeUrl, { tok: token(subject, "student"), body: input() });
       check("suspension blocks authenticated HTTP access with enforcement enabled", suspension.status === 200 &&
         access.status === 401 && access.json?.code === "ACCOUNT_SUSPENDED", suspension.text);
+      const hist = (fake.STORE.get(coll("User")) || []).find((u) => String(u._id) === String(subject))?.suspensionHistory || [];
+      check("…history row: suspend, source safety_report, a 1-day end (suspension batch 2b)", hist.length === 1 && hist[0].action === "suspend" &&
+        hist[0].source === "safety_report" && Math.abs(new Date(hist[0].until) - Date.now() - 864e5) < 60e3, JSON.stringify(hist));
     } finally { delete process.env.FLAG_ACCOUNT_STATUS_ENFORCE; }
   } catch (error) {
     check("test runner completed", false, error.message);
