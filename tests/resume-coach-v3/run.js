@@ -5,7 +5,8 @@
 //   the review: each recruiter flag opens the right step; "grew by 1" challenged and dropped; the empty project asked
 //     about; "businesses toper" rewritten (before/after card, spelling fixed); skills regrouped (Team work → soft,
 //     "Comkincia" asked, never added); the speed claim and the React-on-a-BBA claim challenged
-//   a fresh interview: the social media kit's 3 joggers, then the generic ones (< 2 solid entries, max 3); probing
+//   a fresh interview (feat/coach-v3-ux, the short order): target, education in one question, the best project, one more
+//     entry, the summary, then "keep improving" (skills, roles, the kit's joggers); probing
 //     follow-ups; rewrites with no invented number, employer or tool; skills only with evidence; the summary last
 //   fact guard: topper → "Top of class" only when the student wrote topper / toper / first position; "ranked" elsewhere
 //     dropped; never a new number, employer or tool
@@ -144,16 +145,15 @@ const NUM = /\b\d+\b/g;
   r = await call("GET", `/api/resume/ai/quality/${R1}`, { tok: T.S });
   check(`after the review the score rises (${q0.score} → ${r.json.data.score}) and "grew by 1" / "Comkincia" are gone`, r.json.data.score > q0.score && !r.json.data.recruiterFlags.some((f) => f.code === "nonsense_metric" || /Comkincia/.test(f.text)), JSON.stringify(r.json.data.recruiterFlags));
 
-  console.log("-- a fresh interview: discovery, probing, rewrite, skills, summary last");
+  console.log("-- a fresh interview (feat/coach-v3-ux: the short order): target → education → the best project → one more → summary, then keep improving");
   r = await call("GET", `/api/resume/ai/chat/${R2}`, { tok: T.N });
   check("starts with the target role", /job or internship do you want/.test(last(r)), allText(r));
   r = await say(T.N, R2, "social media marketing intern");
+  check("education in one question (degree, where, until when)", /what are you studying, where, and until when\?/.test(last(r)), allText(r));
   r = await say(T.N, R2, "BBA at Indus University");
+  check("only the missing years after that", /when did you start, and when do you finish/.test(last(r)), allText(r));
   r = await say(T.N, R2, "2022 to 2026");
-  r = await say(T.N, R2, "skip");
-  check("after education: the social media kit's first jogger", /run or posted for a page/.test(last(r)), allText(r));
-  r = await say(T.N, R2, "no");
-  check("jogger 2 (posts, reels, designs)", /posts, reels, videos or designs/.test(last(r)), allText(r));
+  check("then the best project, with the social media kit's hint (no jogger questions first, no education extras)", /tell me about your best project: what was it, and what did you make\? e\.g\. a class campaign, a brand analysis, posts you made for a page/.test(last(r)), allText(r));
   r = await say(T.N, R2, "I made Instagram posts in Canva for a class assignment");
   check("a project is started from the answer; outcome asked", (await fresh(R2)).projects.length === 1 && /what came out of it/.test(last(r)), allText(r));
   r = await say(T.N, R2, "it grew user base by 1");
@@ -162,16 +162,9 @@ const NUM = /\b\d+\b/g;
   s = r.json.data.suggestions || {};
   check("the rewrite: no \"by 1\", no invented \"20 posts\"", JSON.stringify(s.items) === JSON.stringify(["Designed Instagram posts in Canva for a class assignment"]) && s.cards?.length === 1, JSON.stringify(s.items));
   r = await keepAll(T.N, R2, r);
-  check("back to discovery: jogger 3 (class campaign)", /class campaign, brand analysis or marketing plan/.test(last(r)), allText(r));
-  r = await say(T.N, R2, "no");
-  check("fewer than 2 solid entries: the generic joggers (certificate first)", /certificate, workshop or online course/.test(last(r)), allText(r));
-  r = await say(T.N, R2, "no");
-  check("generic 2: volunteering", /volunteered anywhere/.test(last(r)), allText(r));
-  r = await say(T.N, R2, "no");
-  check("generic 3: society", /society, club or team/.test(last(r)), allText(r));
-  r = await say(T.N, R2, "no");
-  check("max 3 generic joggers, then the projects step with the kit's hint", /a class campaign, a brand analysis, posts you made for a page/.test(last(r)), allText(r));
+  check("then one more entry: a project, job or society role", /one more project, job or society role\?/.test(last(r)), allText(r));
   r = await say(T.N, R2, "a React food delivery app for class, I made the food delivery app in React, delivered within 15 minutes");
+  check("a project given there is kept as a project (outcome asked)", (await fresh(R2)).projects.length === 2 && /what came out of it/.test(last(r)), allText(r));
   r = await say(T.N, R2, "skip");
   check("the speed claim is challenged first", /"within 15 minutes": did that really happen/.test(last(r)), allText(r));
   r = await say(T.N, R2, "skip");
@@ -180,9 +173,14 @@ const NUM = /\b\d+\b/g;
   s = r.json.data.suggestions || {};
   check("never an invented number, employer or tool: React, 15 minutes and Foodpanda lines dropped", JSON.stringify(s.items) === JSON.stringify(["Designed the app screens for a class food delivery app", "Planned the launch posts for the app"]), JSON.stringify(s.items));
   r = await keepAll(T.N, R2, r);
-  check("2 projects: \"another project?\"", /another project/.test(last(r)), allText(r));
-  for (const step of ["no", "no", "no", "no", "no", "no"]) r = await say(T.N, R2, step);
-  check("skills: the kit's evidenced skills are offered (Canva, Communication)", /your entries also show Canva, Communication/.test(last(r)), allText(r));
+  const sumCall = calls.filter((c) => c.kind === "summaryV3").pop();
+  check("the summary comes in the short chat, from the kept lines", !!sumCall && sumCall.u.kept.includes("Designed Instagram posts in Canva for a class assignment"), JSON.stringify(sumCall && sumCall.u));
+  s = r.json.data.suggestions || {};
+  check("summary: aimed at the role; the one with an invented employer (Foodpanda) is dropped", s.kind === "summary" && s.items.length === 1 && /social media marketing/.test(s.items[0]) && !/Foodpanda/.test(s.items[0]), JSON.stringify(s.items));
+  r = await keepAll(T.N, R2, r);
+  check("then the question budget: finish, or keep improving", /want to finish now, or keep improving\?/.test(last(r)) && r.json.data.progress.question.n <= 10, allText(r) + " " + JSON.stringify(r.json.data.progress));
+  r = await say(T.N, R2, "keep improving");
+  check("keep improving → skills: the kit's evidenced skills are offered (Canva, Communication)", /your entries also show Canva, Communication/.test(last(r)), allText(r));
   r = await say(T.N, R2, "yes");
   check("then the student's own skills", /any other skills/.test(last(r)), allText(r));
   r = await say(T.N, R2, "Comkincia, Team work, content creation, Figma");
@@ -198,11 +196,8 @@ const NUM = /\b\d+\b/g;
   const sk = doc.skills.map((x) => `${x.name}/${x.group}`).sort();
   check("skills grouped correctly and evidence-backed only (no Comkincia, no unbacked Content Creation / Figma)", JSON.stringify(sk) === JSON.stringify(["Canva/tools", "Communication/soft", "Teamwork/soft"]), JSON.stringify(sk));
   r = await say(T.N, R2, "skip");
-  const sumCall = calls.filter((c) => c.kind === "summaryV3").pop();
-  check("the summary is written last, from the kept lines and skills (after the skills step)", !!sumCall && sumCall.u.skills.includes("Teamwork") && sumCall.u.kept.includes("Designed Instagram posts in Canva for a class assignment"), JSON.stringify(sumCall && sumCall.u));
-  s = r.json.data.suggestions || {};
-  check("summary: aimed at the role; the one with an invented employer (Foodpanda) is dropped", s.kind === "summary" && s.items.length === 1 && /social media marketing/.test(s.items[0]) && !/Foodpanda/.test(s.items[0]), JSON.stringify(s.items));
-  r = await keepAll(T.N, R2, r);
+  r = await say(T.N, R2, "skip");
+  check("still later: the social media kit's memory joggers (after the short chat)", /run or posted for a page/.test(last(r)), allText(r));
   doc = await fresh(R2);
   const said = ["social media marketing intern", "BBA at Indus University", "2022 to 2026", "I made Instagram posts in Canva for a class assignment", "it grew user base by 1", "a React food delivery app for class, I made the food delivery app in React, delivered within 15 minutes", "I designed the app screens and planned the launch posts, a friend coded it", "with my class group on the food app"].join(" ");
   const resumeText = [doc.professionalSummary.summary, ...doc.projects.map((p) => p.description)].join(" ");

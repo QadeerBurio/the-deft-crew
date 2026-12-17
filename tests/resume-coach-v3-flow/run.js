@@ -126,7 +126,7 @@ const say = async (k, text) => { log(k, "student", text); const r = await call("
   const e0 = (doc.education || [])[0] || {};
   check("profile university + degree + years: education filled on the resume", e0.institution === "IBA Karachi" && e0.degree === "BBA" && String(e0.startDate).startsWith("2022") && String(e0.endDate).startsWith("2026"), JSON.stringify(doc.education));
   r = await say("edu", "social media marketing intern");
-  check("…never \"what are you studying, and where?\" nor the years; the next is the degree's extras", !transcripts.edu.some((t) => /what are you studying|when did you start/.test(t)) && /achievement from your degree|relevant courses/.test(last(r)), transcripts.edu.join(" || "));
+  check("…never \"what are you studying?\" nor the years; the next is the best project (feat/coach-v3-ux: no education extras in the short chat)", !transcripts.edu.some((t) => /what are you studying|when did you start/.test(t)) && /tell me about your best project/.test(last(r)), transcripts.edu.join(" || "));
   check("…the card shows the education", transcripts.edu.some((t) => /education: BBA, IBA Karachi/.test(t)));
   r = await open("eduuni");
   r = await say("eduuni", "civil engineer trainee");
@@ -158,7 +158,7 @@ const say = async (k, text) => { log(k, "student", text); const r = await call("
   let n = 0; let sawExperience = false; let closedByNo = false;
   for (let i = 0; i < 25; i++) {
     const q = last(r);
-    if (/work|interned|tutored|freelanced/i.test(q) && /role|worked/i.test(q)) sawExperience = true;
+    if (/one more project, job or society role|job, internship|worked, interned/i.test(q)) sawExperience = true;
     if (r.json.data.done) { closedByNo = true; break; }
     if (/want to finish now/.test(q)) break;
     r = await say("fresher", NO[n++ % NO.length]);
@@ -168,7 +168,7 @@ const say = async (k, text) => { log(k, "student", text); const r = await call("
   check("\"no\" never closed the chat", !closedByNo, transcripts.fresher.slice(-6).join(" || "));
   check("experience \"no\": a fresher-friendly next step", transcripts.fresher.some((t) => /let's add a project or course instead/.test(t)));
   check("the reply lists not-applicable items, never as missing", (r.json.data.notApplicable || []).some((x) => x.key === "experience") && !(r.json.data.gaps || []).some((g) => g.section === "experience"), JSON.stringify({ na: r.json.data.notApplicable, gaps: (r.json.data.gaps || []).map((g) => g.key) }));
-  check("when only skipped items are left: the student is asked, not closed", /want to finish now\? you can come back anytime/.test(last(r)) && !r.json.data.done, last(r));
+  check("when only skipped items are left (or the short chat is done): the student is asked, not closed", /want to finish now, or keep improving\? you can come back anytime/.test(last(r)) && !r.json.data.done, last(r));
   r = await say("fresher", "keep going");
   check("\"keep going\": the chat carries on", !r.json.data.done && questions(r).length > 0, texts(r).join(" | "));
   r = await say("fresher", "finish");

@@ -32,7 +32,7 @@ const SKIP_RE = /^\s*(no+|nope|nah|na|none|none yet|nothing|nothing yet|not yet|
 const YES_RE = /^\s*(yes|yeah|yep|yup|sure|ok|okay|haan|han|ji|ji haan|jee|of course)\s*[.!]*\s*$/i;
 // fix/coach-v3-flow: the student ends the chat (the app's finish button sends "finish"); a confirm comes first
 const FINISH_RE = /^\s*(finish|finished|finish now|done|i'?m done|i am done|stop|end|end chat|that'?s all|that'?s it|bas|khatam|khatam karo|bas karo)\s*[.!]*\s*$/i;
-const KEEP_GOING_RE = /^\s*(no|nope|nah|keep going|continue|not yet|go on|carry on|nahi|nahin|abhi nahi)\s*[.!]*\s*$/i;
+const KEEP_GOING_RE = /^\s*(no|nope|nah|keep going|keep improving|improve|continue|not yet|go on|carry on|nahi|nahin|abhi nahi)\s*[.!]*\s*$/i;
 // fix/coach-v3-flow: resume information given out of order ("i made a website" to the city question): which section
 const RESUME_INFO = [
   [/\b(?:i|we)\s+(?:have\s+)?(?:made|built|build|created|developed|designed|coded|programmed|launched|wrote|write|make)\b[^.]*\b(?:website|web\s?site|app|application|game|bot|blog|portfolio|store|shop|tool|system|model|dashboard|project|page|prototype|api)\b|\bmy\s+(?:project|website|app|portfolio)\b|\b(?:final[- ]year|fyp|semester|class)\s+project\b/i, "projects"],
@@ -41,6 +41,8 @@ const RESUME_INFO = [
   [/\b(?:i\s+(?:did|took|completed|finished|passed)\s+(?:a|an|the)?\s*(?:course|certificate|certification|workshop|bootcamp)|certificate\s+(?:in|from)|certified\s+in|coursera|udemy|edx|google\s+certificate)\b/i, "certifications"],
   [/\b(?:i\s+won|won\s+(?:a|an|the|first|second|third)|award(?:ed)?|scholarship|dean'?s\s+list|first\s+position|gold\s+medal)\b/i, "awards"],
 ];
+// feat/coach-v3-ux: words that make an answer to the job question a job (so "Backend Engineer at X, I built the API" stays a job)
+const JOB_WORDS = /\b(?:intern|internship|engineer|developer|manager|analyst|officer|associate|assistant|executive|consultant|designer|tutor|teacher|coordinator|representative|trainee|job|company|present|currently)\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?\s+\d{4}\b/i;
 // words that make an answer an education answer (so "BS CS at FAST, I made a website" stays an education answer)
 const EDU_WORDS = /\b(?:bs|bsc|ba|bba|mba|bcom|ms|msc|mphil|phd|be|bds|mbbs|llb|degree|bachelor|master|diploma|university|uni|college|school|institute|matric|intermediate|inter|o[- ]?levels?|a[- ]?levels?|fsc|ics|semester|year)\b/i;
 const resumeInfoIn = (text) => { const t = String(text || ""); for (const [re, section] of RESUME_INFO) if (re.test(t)) return section; return null; };
@@ -151,10 +153,25 @@ const PLAN = {
 };
 // coach v3: discovery (the role kit's memory joggers) after education; skills after every entry (evidence first);
 // the summary last
+// feat/coach-v3-ux: the most valuable first (target → the best project → one more project, job or role → summary); what
+// follows comes after the question budget, when the student chooses "keep improving"
 const PLAN_V3 = {
-  fresher: ["contact", "target", "education", "discovery", "projects", "activities", "experience", "certifications", "awards", "languages", "skills", "summary"],
-  experienced: ["contact", "target", "experience", "education", "projects", "certifications", "awards", "languages", "skills", "summary"],
+  fresher: ["contact", "target", "education", "projects", "experience", "summary", "skills", "activities", "discovery", "certifications", "awards", "languages"],
+  experienced: ["contact", "target", "experience", "education", "projects", "summary", "skills", "certifications", "awards", "languages"],
 };
+// feat/coach-v3-ux: v3's own short wording (two short lines at most, an e.g. the app shows in grey); V2 keeps QUESTIONS
+const QUESTIONS_V3 = {
+  target: "what job or internship do you want next?",
+  education_study: "what are you studying, where, and until when? e.g. BBA at IBA Karachi, 2022 – 2026",
+  education_years: "when did you start, and when do you finish? e.g. 2022 – 2026",
+  experience: "any job, internship, tutoring or freelance work? what was your role? e.g. tutor, 3 O level students",
+  activities: "any society, club or volunteer role? what did you do? e.g. events team, business society",
+  result: "what came out of it? a demo, a grade, a number? e.g. used by 30 customers",
+  another: "one more project, job or society role? tell me what you did. e.g. organised a charity drive",
+};
+const ux = () => require("./resumeChatUx");
+const RETRY_RE = /^\s*(try again|retry|another version|rewrite it|write it again|again)\s*[.!]*\s*$/i;
+const SUMMARY_RE = /^\s*(?:please\s+)?write\s+(?:my\s+)?summary(?:\s+for\s+me)?\s*[.!]*\s*$/i;
 const ENTRY = {
   projects: { field: "projects", lines: "description", noun: "project", ask: "tell me about a project: a class assignment, presentation, final-year or personal project counts. What was the topic, and what did you make or investigate?", again: "what was the project called, or what did it do? (e.g. \"a weather app for my class\")" },
   experience: { field: "workExperience", lines: "achievements", noun: "role", ask: "where have you worked, interned, tutored or freelanced, and what was your role? (or say no)", again: "where was it, and what was your role? (e.g. \"intern at Daraz\" or \"tutor for O level maths\")" },
@@ -307,6 +324,8 @@ function advance(st, resume, out) {
       st.topic = "done"; st.phase = null; out.done = true; out.messages.push("the rest is best done in the builder: open it to finish."); return;
     }
     if (!st.topic) {
+      // feat/coach-v3-ux: the question budget (fresher ~8, experienced ~10): then the student chooses
+      if (st.v3 && !st.extended && st.i < st.plan.length && (((st.qn || 0) >= ux().budgetOf(st) && st.plan[st.i] !== "summary") || (st.plan.indexOf("summary") >= 0 && st.i > st.plan.indexOf("summary")))) { st.resumeTo = { budget: true }; st.topic = "finish"; st.phase = "confirm"; out.messages.push("that's the key stuff done. want to finish now, or keep improving? you can come back anytime."); out.waiting = true; return; }
       if (st.i >= st.plan.length) { st.topic = "gaps"; continue; }
       st.topic = st.plan[st.i]; st.phase = null; st.entryId = null; st.facts = {}; st.originals = []; st.tries = 0;
     }
@@ -318,18 +337,18 @@ function advance(st, resume, out) {
     }
     if (t === "target") {
       if (str(resume.targetJob && resume.targetJob.jobTitle) || str(list(resume.targetJobs)[0] && resume.targetJobs[0].jobTitle)) { nextTopic(st); continue; }
-      st.phase = "ask"; out.messages.push(QUESTIONS.target); return;
+      st.phase = "ask"; out.messages.push(st.v3 ? QUESTIONS_V3.target : QUESTIONS.target); return;
     }
     if (t === "education") {
       const e = list(resume.education)[0];
-      if (!e) { st.phase = "study"; out.messages.push(QUESTIONS.education_study); return; }
+      if (!e) { st.phase = "study"; out.messages.push(st.v3 ? QUESTIONS_V3.education_study : QUESTIONS.education_study); return; }
       st.entryId = String(e._id || "");
       // fix/coach-v3-flow: part of it known (e.g. the university from the profile): only the missing part is asked
       if (st.v3 && !str(e.degree) && !str(e.fieldOfStudy) && !st.askedDegree) { st.phase = "degree"; out.messages.push(`which degree are you studying${str(e.institution) ? ` at ${str(e.institution)}` : ""}? (e.g. BBA, BS Computer Science)`); return; }
       if (st.v3 && !str(e.institution) && !st.askedSchool) { st.phase = "school"; out.messages.push(`where are you studying ${str(e.degree || e.fieldOfStudy) || "it"}? (e.g. IBA Karachi)`); return; }
       if (!(e.startDate || e.endDate || e.current) && !st.askedYears) { st.phase = "years"; out.messages.push(QUESTIONS.education_years); return; }
       const extra = str(e.description) || list(resume.coursework).length;
-      if (!extra && !st.askedExtra) { st.phase = "extra"; out.messages.push(QUESTIONS.education_extra); return; }
+      if (!extra && !st.askedExtra && !st.v3) { st.phase = "extra"; out.messages.push(QUESTIONS.education_extra); return; } // v3: a tip, not a chat question
       nextTopic(st); continue;
     }
     if (t === "discovery") {
@@ -342,7 +361,7 @@ function advance(st, resume, out) {
         // experience on the experienced track, projects always: the minimum decides whether to ask "another?"
         const have = list(resume[ENTRY[t].field]).length;
         if (have && !st.entryId && st.asked === 0 && minimumMet(resume, t, st)) { st.phase = "more"; out.messages.push(`you have ${have} ${have === 1 ? ENTRY[t].noun : `${ENTRY[t].noun === "activity" ? "activities" : `${ENTRY[t].noun}s`}`} already. another one? (or say no)`); return; }
-        st.phase = "entry"; out.messages.push(st.v3 && t === "projects" ? v3().projectAsk(resume, have) : have ? `let's add another ${ENTRY[t].noun}. ${ENTRY[t].ask.replace(/^tell me about a project: /, "")}` : ENTRY[t].ask); return;
+        st.phase = "entry"; out.messages.push(st.v3 && t === "projects" ? v3().projectAsk(resume, have) : st.v3 && t === "experience" ? (st.track === "fresher" ? QUESTIONS_V3.another : QUESTIONS_V3.experience) : st.v3 && t === "activities" ? QUESTIONS_V3.activities : have ? `let's add another ${ENTRY[t].noun}. ${ENTRY[t].ask.replace(/^tell me about a project: /, "")}` : ENTRY[t].ask); return;
       }
       return; // a phase is waiting for an answer
     }
@@ -482,6 +501,8 @@ async function handleAnswer(st, doc, text, original, out) {
   }
   if (t === "education") {
     if (st.phase === "study") {
+      // feat/coach-v3-ux: one short reminder, then on (education comes back as a tip)
+      if (skip && st.v3) { if (st.tries >= 1) { out.messages.push("ok, we'll come back to education later."); nextTopic(st); return; } return askAgain(st, out, "recruiters check education first. what are you studying, and where? e.g. BBA at IBA Karachi"); }
       if (skip) { out.messages.push("education is the first thing a recruiter checks, so we need it."); return askAgain(st, out, QUESTIONS.education_study); }
       const f = await pull(["programme", "university", "year"], "pull out the programme (degree / subject), the university or college, and the year or semester.", text, original, ["university"]);
       if (!f.programme && !f.university) return askAgain(st, out, "what is the degree, and which university or college? (e.g. \"BS Computer Science at FAST\")");
@@ -592,13 +613,15 @@ const notApplicable = (resume) => list(resume && resume.settings && resume.setti
 async function detour(st, doc, section, english, original, out) {
   const back = { topic: st.topic, phase: st.phase };
   for (const k of ["jogger", "challenge", "skillQ", "summaryAfterTarget", "collectSummaryFacts"]) delete st[k];
-  Object.assign(st, { topic: section, phase: section === "certifications" || section === "awards" ? "ask" : "entry", entryId: null, field: null, facts: {}, originals: [], tries: 0, asked: 0, askedTools: false, askedResult: false, challenged: [], fromDetour: !!back.topic && back.topic !== section });
+  Object.assign(st, { topic: section, phase: section === "certifications" || section === "awards" ? "ask" : "entry", entryId: null, field: null, facts: {}, originals: [], tries: 0, asked: 0, askedTools: false, askedResult: false, challenged: [], fromDetour: !!back.topic && back.topic !== section && !(ENTRY[back.topic] && back.phase === "entry") });
+  st.originals.push(original); // the student's own words: the fact guard checks numbers and names against them
   if (section === "projects") {
     const f = await pull(["name", "did", "tools"], "pull out what the project was (a short name or description, e.g. \"website\"), what the student personally did in it, and any tools or technologies named.", english, original);
     const generic = (english.match(/\b(website|web\s?site|mobile app|app|application|game|bot|blog|portfolio|online store|store|dashboard|tool|prototype)\b/i) || [])[1];
     const name = str(f.name, 80) || (generic ? generic : "");
     if (!name) return askAgain(st, out, "nice, a project! what was it, and what did you make?");
-    st.originals.push(original);
+    // feat/coach-v3-ux: it already says what they did: the normal project steps (result, challenges, the rewrite)
+    if (list(f.did).length && str(f.name)) { st.phase = "entry"; st.asked = 0; return entryAnswer(st, doc, english, original, out, false, nameIn(original, english)); }
     doc.projects.push({ name: name.charAt(0).toUpperCase() + name.slice(1), description: "", technologies: list(f.tools) });
     st.entryId = String(doc.projects[doc.projects.length - 1]._id);
     st.field = "projects";
@@ -622,7 +645,7 @@ const RESUME_KEYS = ["topic", "phase", "entryId", "field", "facts", "originals",
 function askFinish(st, out, lead, question, fromGaps = false) {
   if (st.topic !== "finish") st.resumeTo = fromGaps ? { fromGaps: true } : { ...Object.fromEntries(RESUME_KEYS.filter((k) => st[k] !== undefined).map((k) => [k, st[k]])), question: question || "" };
   st.topic = "finish"; st.phase = "confirm";
-  out.messages.push(`${lead ? `${lead} ` : ""}want to finish now? you can come back anytime. (say "finish", or "keep going")`);
+  out.messages.push(`${lead ? `${lead} ` : ""}want to finish now, or keep improving? you can come back anytime.`);
   out.waiting = true;
 }
 function finishNow(st, doc, out) {
@@ -638,6 +661,8 @@ function finishNow(st, doc, out) {
 function keepGoing(st, doc, out) {
   const back = st.resumeTo || {};
   delete st.resumeTo;
+  // feat/coach-v3-ux: past the question budget: carry on with the rest of the plan (no more budget stops)
+  if (back.budget) { st.extended = true; st.topic = back.topic || null; st.phase = null; out.messages.push("ok, let's keep improving."); return; }
   if (!back.fromGaps && back.topic && back.topic !== "finish" && back.topic !== "done") {
     for (const k of RESUME_KEYS) { if (k in back) st[k] = back[k]; else delete st[k]; }
     out.messages.push(back.question ? `ok, let's keep going. ${back.question}` : "ok, let's keep going.");
@@ -703,7 +728,7 @@ async function entryAnswer(st, doc, text, original, out, skip, named) {
     st.asked += 1;
     out.cards.push(cardOf(E.field, entryOf(doc, E.field, st.entryId)));
     st.phase = t !== "projects" && !(entry.startDate || entry.current) ? "dates" : "did";
-    if (st.phase === "did" && (t === "projects" ? !factsFor(st).length : thin(st.facts.did))) { out.messages.push(st.v3 ? await v3().ownQuestion(st, plainOf(doc), out, t === "projects" ? projectQuestion(st.facts.name) : QUESTIONS.did) : t === "projects" ? projectQuestion(st.facts.name) : QUESTIONS.did); out.waiting = true; return; }
+    if (st.phase === "did" && (t === "projects" ? !factsFor(st).length : thin(st.facts.did))) { out.messages.push(st.v3 ? await v3().ownQuestion(st, plainOf(doc), out, t === "projects" ? projectQuestionFor(st, st.facts.name) : QUESTIONS.did) : t === "projects" ? projectQuestionFor(st, st.facts.name) : QUESTIONS.did); out.waiting = true; return; }
     if (st.phase === "dates") { out.messages.push(QUESTIONS.dates); out.waiting = true; return; }
     return followUp(st, doc, out);
   }
@@ -722,11 +747,11 @@ async function entryAnswer(st, doc, text, original, out, skip, named) {
     }
     if (skip && thin(st.facts.did)) { out.messages.push("even one thing helps: what did you do most days?"); if ((st.tries += 1) > 1) { nextTopic(st); return; } out.waiting = true; return; }
     if (!skip) {
-      if (t === "projects" && onlyTeamClaim(text)) return askAgain(st, out, projectQuestion(st.facts.name));
+      if (t === "projects" && onlyTeamClaim(text)) return askAgain(st, out, projectQuestionFor(st, st.facts.name));
       const f = await pull(["did", "tools"], "list what the student personally did, as short phrases in their words, and any tools named. Do not assign team actions to the student.", text, original);
       st.facts.did = [...new Set([...list(st.facts.did), ...list(f.did)])];
       st.facts.tools = [...new Set([...list(st.facts.tools), ...list(f.tools)])];
-      if (!list(f.did).length && thin(st.facts.did)) return askAgain(st, out, t === "projects" ? projectQuestion(st.facts.name) : QUESTIONS.did);
+      if (!list(f.did).length && thin(st.facts.did)) return askAgain(st, out, t === "projects" ? projectQuestionFor(st, st.facts.name) : QUESTIONS.did);
     }
     if (t === "projects" && list(st.facts.tools).length) e.technologies = [...new Set([...list(e.technologies), ...st.facts.tools])];
     return followUp(st, doc, out);
@@ -755,6 +780,8 @@ async function entryAnswer(st, doc, text, original, out, skip, named) {
 const onlyTeamClaim = (text) => /\b(?:we|our team|our group|the team|the group)\b/i.test(text) &&
   !/\b(?:I|my contribution|my part|my role)\b/i.test(text);
 
+// feat/coach-v3-ux: v3's short version (the app shows the e.g. in grey)
+const projectQuestionFor = (st, name) => (st && st.v3 ? `what did you do yourself in ${name || "this project"}? e.g. "i built the menu page in html"` : projectQuestion(name));
 function projectQuestion(name) {
   return "For " + (name || "this project") + ", " + QUESTIONS.did_project +
     ' Example: "I built the ride request screen so students could enter their pickup point."';
@@ -775,17 +802,17 @@ async function followUp(st, doc, out, afterResult = false) {
   const did = t === "projects" ? (st.v3 ? v3().projectFactsV3(st) : projectFacts(st)) : list(st.facts.did);
   if (t === "projects" && !did.length) {
     st.phase = "did";
-    return askAgain(st, out, projectQuestion(st.facts.name));
+    return askAgain(st, out, projectQuestionFor(st, st.facts.name));
   }
-  if (t === "projects" && !list(st.facts.tools).length && !st.askedTools) { st.phase = "tools"; out.messages.push(st.v3 ? v3().toolsQuestion(plainOf(doc)) : QUESTIONS.tools); out.waiting = true; return; }
+  if (t === "projects" && !list(st.facts.tools).length && !st.askedTools && !st.v3) { st.phase = "tools"; out.messages.push(st.v3 ? v3().toolsQuestion(plainOf(doc)) : QUESTIONS.tools); out.waiting = true; return; }
   const hasNumber = numbersIn(latinDigits([...list(st.facts.did), st.facts.result || ""].join(" "))).size > 0 || !!st.facts.result;
   if ((t === "projects" || !hasNumber) && !st.askedResult && !afterResult) {
     st.phase = "result";
     out.messages.push(t === "projects"
       ? (!st.v3 && list(st.facts.did).some(unverifiedPerformance)
         ? "Was that a goal, a prototype test, or something you measured with real users? Tell me how you know, or say skip and I will write the bullet without that claim."
-        : "What came out of it? A submitted report, working demo, class presentation, test or grade all count. A result or number is optional. Say skip if unsure.")
-      : QUESTIONS.result);
+        : st.v3 ? QUESTIONS_V3.result : "What came out of it? A submitted report, working demo, class presentation, test or grade all count. A result or number is optional. Say skip if unsure.")
+      : st.v3 ? QUESTIONS_V3.result : QUESTIONS.result);
     out.waiting = true;
     return;
   }
@@ -820,6 +847,7 @@ function afterEntry(st, doc, out) {
   if (st.review || st.focus || st.fromDiscovery || st.fromDetour) { nextTopic(st); return; }
   const t = st.topic;
   const met = t === "projects" ? minimumMet(plainOf(doc), "projects", st) : t === "experience" ? minimumMet(plainOf(doc), "experience", st) || trackOf(plainOf(doc)) === "fresher" : true;
+  if (st.v3) { delete st.retries; nextTopic(st); return; } // feat/coach-v3-ux: on to the next most useful thing (one more entry is the next step's question)
   Object.assign(st, { phase: met ? "more" : "entry", entryId: null, field: null, facts: {}, originals: [], tries: 0, askedTools: false, askedResult: false });
   out.messages.push(met ? `another ${ENTRY[t].noun}? (or say no)` : st.v3 ? `let's add one more ${ENTRY[t].noun}: freshers need 2 entries that say what they did (a society or work role counts too). ${ENTRY[t].again}` : `let's add one more ${ENTRY[t].noun}: freshers need at least 2. ${ENTRY[t].again}`);
   out.waiting = true;
@@ -873,6 +901,11 @@ async function finish(doc, session, st, out) {
   doc.set("settings.gate", true); // made / edited with the gap check
   await doc.save();
   const now = new Date();
+  // feat/coach-v3-ux: "question n of ~8": counted once per new question
+  if (st.v3 && !out.done && out.messages.length && st.topic && !["finish", "done", "gaps"].includes(st.topic) && st.phase !== "keep" && st.phase !== "keep_summary") {
+    const key = `${st.topic}:${st.phase}:${st.entryId || ""}`;
+    if (key !== st.lastQKey) { st.qn = (st.qn || 0) + 1; st.lastQKey = key; }
+  }
   // fix/coach-v3-flow: never the exact same question twice in a row (rephrased with an example and "skip")
   let prevQ = ([...list(session.messages)].reverse().find((m) => m.from === "tdc" && !m.card) || {}).text || "";
   if (st.v3) out.messages = out.messages.map((t) => { const next = prevQ && sameQuestion(t, prevQ) ? rephrase(st, t) : t; prevQ = next; return tdcVoice(next); });
@@ -884,8 +917,19 @@ async function finish(doc, session, st, out) {
   await session.save();
   const plain = plainOf(doc);
   const res = { messages: fresh, suggestions: out.suggestions || null, state: publicState(st), done: session.done, gaps: strengthOf(st, plain).gaps.filter((g) => g.section !== "page"), notApplicable: notApplicable(plain), resume: plain };
-  if (st.v3) res.quality = v3().qualityOf(plain, spellOf(st, plain));
+  if (st.v3) {
+    res.quality = v3().qualityOf(plain, spellOf(st, plain));
+    Object.assign(res, uxOf(st, plain, res.quality, session, res.gaps));
+  }
   return res;
+}
+// feat/coach-v3-ux: what the redesigned chat shows around the messages (services/resumeChatUx.js)
+function uxOf(st, plain, quality, session, gaps) {
+  const u = ux();
+  const strength = strengthOf(st, plain);
+  const out = { progress: u.progressOf(st, plain, quality), tips: u.tipsOf(st, plain, strength), chips: u.chipsFor(st, plain) };
+  if (session && session.done) out.finish = u.finishCardOf(st, plain, session, quality, gaps || strength.gaps);
+  return out;
 }
 
 /** open the chat (first question, or where it left off); topic: a gap key from the gap check ("help me write this"),
@@ -911,6 +955,7 @@ async function start(userId, resumeId, { topic, entryId, alt, review } = {}, ctx
   const out = { messages: [], cards: [], suggestions: null, ctx: { ...ctx, userId } };
   // fix/coach-v3-flow: a fresh chat starts from what tdc already knows (the account and profile fill only empty fields),
   // shows it ("here's what i already have", each item editable) and then asks only for what's missing
+  if (st.v3 && typeof st.scoreStart !== "number") st.scoreStart = v3().qualityOf(plainOf(doc), []).score; // feat/coach-v3-ux: "before" on the finish screen
   if (st.v3 && !list(session.messages).length && !st.knownShown) {
     const known = require("./resumeChatKnown");
     known.prefill(doc, await known.profileFacts(userId));
@@ -972,6 +1017,7 @@ async function start(userId, resumeId, { topic, entryId, alt, review } = {}, ctx
     await refreshSpell(st, plain, userId);
     res.quality = v3().qualityOf(plain, spellOf(st, plain));
     res.gaps = strengthOf(st, plain).gaps.filter((g) => g.section !== "page");
+    Object.assign(res, uxOf(st, plain, res.quality, session, res.gaps));
     await Resume().updateOne({ _id: doc._id, user: userId }, { $set: { quality: v3().storedQuality(res.quality) } });
     if (before !== st.spell.key) { session.state = { ...(session.state || {}), spell: st.spell }; session.markModified("state"); await session.save(); }
   }
@@ -1015,12 +1061,33 @@ async function say(userId, resumeId, raw, ctx = {}) {
     nextTopic(st);
     if (!none) out.messages.push("Skipped for now.");
   }
+  else if (st.v3 && st.phase === "keep" && RETRY_RE.test(original)) {
+    // feat/coach-v3-ux: ↺ try again: the same facts, a new rewrite (twice at most)
+    if ((st.retries || 0) >= 2) { out.messages.push("that's the best i can write without guessing. keep it, or edit it."); out.waiting = true; }
+    else { st.retries = (st.retries || 0) + 1; await followUp(st, doc, out, true); }
+  }
+  else if (st.v3 && (st.phase === "keep" || st.phase === "keep_summary") && SKIP_RE.test(original)) {
+    // feat/coach-v3-ux: skip a draft: nothing written; on to the next thing (it can be added later)
+    const wasSummary = st.phase === "keep_summary" || st.topic === "summary";
+    out.messages.push(wasSummary ? "ok, you can add a summary later." : "ok, i've left those lines out. you can add them later.");
+    if (wasSummary) nextTopic(st); else afterEntry(st, doc, out);
+  }
+  else if (st.v3 && SUMMARY_RE.test(original) && st.topic !== "finish") {
+    // feat/coach-v3-ux: "write my summary for me": written from the kept facts only (the fact guard as always)
+    for (const k of ["jogger", "challenge", "skillQ"]) delete st[k];
+    Object.assign(st, { topic: "summary", phase: "write", entryId: null, facts: {}, originals: [], tries: 0 });
+    out.needSummary = true;
+  }
   else if (st.phase === "keep" || st.phase === "keep_summary") { out.messages.push(st.phase === "keep" ? "keep the lines you like above, then tap \"next\" (or tell me what to change)." : "keep the summary you like above, then tap \"next\"."); out.waiting = true; out.suggestions = (session.state || {}).pending || null; }
   else {
     const tri = SKIP_RE.test(original) ? { kind: "answer", english: original } : await triage(original, question);
     // fix/coach-v3-flow: resume information out of order (a project, job, course, achievement) is kept, wherever it comes
-    const info = st.v3 && tri.kind !== "abusive" && !SKIP_RE.test(original) ? resumeInfoIn(tri.english || original) : null;
-    const offPlan = info && (tri.kind === "offtopic" || st.topic === "contact" || st.topic === "target" || (st.topic === "education" && (st.phase !== "study" || !EDU_WORDS.test(tri.english || original))));
+    let info = st.v3 && tri.kind !== "abusive" && !SKIP_RE.test(original) ? resumeInfoIn(tri.english || original) : null;
+    // feat/coach-v3-ux: the fresher's "one more project, job or society role?": a job or a role when it reads like one,
+    // else a project
+    if (st.v3 && st.topic === "experience" && st.phase === "entry" && info && info !== "experience" && JOB_WORDS.test(tri.english || original)) info = null;
+    if (st.v3 && st.track === "fresher" && st.topic === "experience" && st.phase === "entry" && !st.entryId && !SKIP_RE.test(original) && tri.kind === "answer" && !info && !JOB_WORDS.test(tri.english || original)) info = "projects";
+    const offPlan = info && (tri.kind === "offtopic" || (ENTRY[st.topic] && st.phase === "entry") || st.topic === "contact" || st.topic === "target" || (st.topic === "education" && (st.phase !== "study" || !EDU_WORDS.test(tri.english || original))));
     if (tri.kind === "abusive") repeat("let's keep it friendly so i can help with your resume.");
     else if (offPlan && info !== st.topic) await detour(st, doc, info, tri.english || original, original, out);
     else if (tri.kind === "offtopic") repeat(st.v3 ? "that's not something i can help with here, but i'd love to help with your resume." : "i can only help with your resume here.");

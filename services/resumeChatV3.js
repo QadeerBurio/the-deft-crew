@@ -87,8 +87,9 @@ function toolsQuestion(resume) {
 }
 function projectAsk(resume, have) {
   const kit = kitFor(targetRoleOf(resume));
-  if (!kit) return have ? `let's add another project. ${chat().ENTRY.projects.ask.replace(/^tell me about a project: /, '')}` : chat().ENTRY.projects.ask;
-  return `${have ? "let's add another project. " : ''}tell me about a project: ${kit.projectHint}, or any class assignment. What was it about, and what did you make?`;
+  if (!kit) return `tell me about your ${have ? 'next' : 'best'} project: what was it, and what did you make? e.g. a class assignment or a personal project`;
+  // feat/coach-v3-ux: two short lines and an e.g. (the app shows it in grey)
+  return `tell me about your ${have ? 'next' : 'best'} project: what was it, and what did you make? e.g. ${kit.projectHint}`;
 }
 async function ownQuestion(st, resume, out, fixed) {
   if (st.facts.probed) return fixed;
@@ -145,7 +146,8 @@ async function challengeOrRewrite(st, doc, out, did, h) {
   const t = st.topic;
   const plain = plainOf(doc);
   const degree = degreeOf(plain);
-  const issues = issuesIn({ degree, texts: [...list(st.facts.did), st.facts.result || ''], tools: list(st.facts.tools), project: t === 'projects' }).filter((i) => !list(st.challenged).includes(i.code));
+  const issues = issuesIn({ degree, texts: [...list(st.facts.did), st.facts.result || ''], tools: list(st.facts.tools), project: t === 'projects' }).filter((i) => !list(st.challenged).includes(i.code))
+    .filter((i) => i.code !== 'tech_fit' || degree); // feat/coach-v3-ux: no degree yet (experienced: asked after the job): nothing to check against
   if (issues.length) {
     const i = issues[0];
     st.challenged = [...list(st.challenged), i.code];
