@@ -138,6 +138,27 @@ const ROUTES = {
   // admin router, applying in the auth router; every other path of both: never gated
   "/api/admin": [["GET", /^\/exchange\/all$/, "scholarships", []]],
   "/api/auth": [["POST", /^\/exchange\/(apply|track-external)$/, "scholarships"]],
+  // ---------- phase 3 (owner, 17 Dec 2026) ----------
+  "/api/traveler": [
+    // never: a booking a student already has (view, cancel)
+    ["GET", /^\/bookings$/, null], ["PUT", /^\/bookings\/[^/]+\/cancel$/, null],
+    ["GET", /^\/packages$/, "travel", []], ["GET", /^\/savings$/, "travel", []], ["GET", /^\/history$/, "travel", []],
+    ["POST", /^\/travel-prompt$/, "aiTravel"],
+    ["*", /^\//, "travel"],
+  ],
+  "/api/bookings": [
+    ["GET", /^\/my-bookings$/, null], ["PUT", /^\/cancel\/[^/]+$/, null], ["GET", /^\/[^/]+$/, null],
+    ["POST", /^\/$/, "travel"],
+  ],
+  "/api/v1/travel": [["*", /^\//, "aiTravel"]],
+  "/api/crew": [
+    // never: anyone checking a credential, the student's own credential document
+    ["GET", /^\/verify\/[^/]+$/, null], ["GET", /^\/credentials\/[^/]+\/pdf$/, null],
+    ["GET", /^\/config$/, "crew", { applyInApp: false }], ["GET", /^\/daily-card$/, "crew", { success: true, data: { card: null } }],
+    ["*", /^\//, "crew"], // other reads: 404, as these routes already answer while the ambassador programme is off
+  ],
+  "/api/membership": [["POST", /^\/request-upgrade$/, "membership"]],
+  // points, streaks, the daily drop: no route is gated (display only; nothing stops counting): the app hides that UI
   "/api/v1/chat": [
     ["GET", /^\/sessions$/, "ai", { success: true, count: 0, data: [] }], ["GET", /^\/history\/[^/]+$/, "ai", { success: true, count: 0, data: [] }],
     ["GET", /^\/suggestions$/, "ai", { success: true, data: [] }],
