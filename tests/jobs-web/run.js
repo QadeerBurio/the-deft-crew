@@ -193,7 +193,8 @@ const PDF = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(2000, 32), Bu
   r = await call("GET", "/api/jobs/my-applications", { auth: `Bearer ${webToken}`, site: false });
   check("the web token is not an app token (401 on the app's routes)", r.status === 401, `${r.status}`);
   r = await call("GET", "/api/jobs-web/me", { cookie: `tdc_jobs=${token(ids.S, "student")}` });
-  check("an app token in the cookie → 401", r.status === 401 && r.json?.code === "SIGNED_OUT");
+  // fix/health-server (#11): /me treats "not signed in" as 200 { user: null } (not an error on every page)
+  check("an app token in the cookie → not signed in (200 { user: null })", r.status === 200 && r.json?.user === null, `${r.status} ${r.text}`);
   r = await call("GET", "/api/jobs-web/me", { cookie, site: false });
   check("the cookie without the forwarder → 403", r.status === 403);
   r = await call("GET", "/api/jobs-web/me", { cookie });
@@ -274,7 +275,7 @@ const PDF = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(2000, 32), Bu
   check("the resume copy is gone; the link answers 404", R("JobApplicationResumeCopy").length === 0 && (await call("GET", copyPath, { site: false })).status === 404);
   check("their report stays, without them", R("JobReport").length === 3 && !JSON.stringify(R("JobReport")).includes(String(ids.S)));
   r = await call("GET", "/api/jobs-web/me", { cookie });
-  check("their old cookie → 401 (account gone)", r.status === 401);
+  check("their old cookie → not signed in (account gone: 200 { user: null }, the cookie cleared)", r.status === 200 && r.json?.user === null && /tdc_jobs=;/.test(String((r.headers["set-cookie"] || [])[0] || "")), `${r.status} ${r.text}`);
 
   server.close();
   const failed = h.results.filter((x) => !x).length;

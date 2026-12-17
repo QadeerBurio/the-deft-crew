@@ -57,14 +57,14 @@ function cleanLayout(l) {
 const strengthOn = (req) => flagEnabled('resumeV2', { id: String(req.userId || (req.user && req.user._id) || ''), role: req.userRole || (req.user && req.user.role) || 'student' });
 const { perUser } = require('../utils/userRateLimit');
 const resumeAiLimit = perUser('resume_ai'); // one count for both AI helpers (P3 #7)
-const OpenAI = require('openai');
 const axios = require('axios');
 const { importResume } = require('../services/resumeImport');
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-  timeout: 45000,
-  maxRetries: 2
-});
+// fix/health-server (#5): no OpenAI client here any more (it was never used, and building it without OPENAI_API_KEY
+// threw while this file loaded, so all of /api/resume disappeared). The AI services make their own when they run;
+// the AI routes below answer 503 AI_UNAVAILABLE when the key isn't set, and everything else works without it.
+const aiReady = (req, res, next) => (String(process.env.OPENAI_API_KEY || '').trim()
+  ? next()
+  : res.status(503).json({ success: false, code: 'AI_UNAVAILABLE', message: 'AI features are not available right now. Please try again later.' }));
 
 // Middleware to reject guest users on write endpoints
 const rejectGuest = (req, res, next) => {
@@ -408,7 +408,7 @@ router.get('/primary', auth, async (req, res) => {
 // ========== AI ENHANCE TEXT (Lightweight) ==========
 // POST /api/resume/enhance-text
 // P3 #7 (owner): OPENAI_MODEL, never asks for numbers the student didn't give (services/resumeAi.js), per-user limit
-router.post('/enhance-text', auth, rejectGuest, resumeAiLimit, async (req, res) => {
+router.post('/enhance-text', auth, rejectGuest, aiReady, resumeAiLimit, async (req, res) => {
   try {
     const { text, context } = req.body || {};
     if (typeof text !== 'string' || !text.trim()) {
@@ -425,7 +425,7 @@ router.post('/enhance-text', auth, rejectGuest, resumeAiLimit, async (req, res) 
 // ========== AI SKILL SUGGESTIONS (Lightweight) ==========
 // POST /api/resume/suggest-skills
 // P3 #7 (owner): no assumed role (no role and no skills → no suggestions), OPENAI_MODEL, per-user limit
-router.post('/suggest-skills', auth, rejectGuest, resumeAiLimit, async (req, res) => {
+router.post('/suggest-skills', auth, rejectGuest, aiReady, resumeAiLimit, async (req, res) => {
   try {
     const { currentSkills, targetRole } = req.body || {};
     const suggestions = await require('../services/resumeAi').suggestSkills({ currentSkills, targetRole });
@@ -1342,7 +1342,7 @@ router.post('/:id/duplicate', auth, rejectGuest, checkResumeLimit, async (req, r
 // POST /api/resume/:id/tailor
 // Duplicates the source resume, tailors it to target job requirements using GPT-4o-mini,
 // saves it as a new version draft, and triggers asynchronous career intelligence enrichment.
-router.post('/:id/tailor', auth, rejectGuest, checkResumeLimit, async (req, res) => {
+router.post('/:id/tailor', auth, rejectGuest, aiReady, checkResumeLimit, async (req, res) => {
   try {
     const { jobId, jobDescription } = req.body;
     if (!jobId && !jobDescription) {
@@ -1464,7 +1464,7 @@ router.post('/:id/check-fit', auth, async (req, res) => {
 // ========== OPTIMIZE RESUME (FLOW C - INSTANT AI MATCH) ==========
 // POST /api/resume/:id/optimize
 // Optimizes and tailors an existing parsed resume for a target job role & template.
-router.post('/:id/optimize', auth, rejectGuest, checkResumeLimit, async (req, res) => {
+router.post('/:id/optimize', auth, rejectGuest, aiReady, checkResumeLimit, async (req, res) => {
   try {
     const { jobTitle, jobDescription, jobId, template, industry, jobType } = req.body;
     if (!jobTitle) {
@@ -1526,7 +1526,7 @@ router.post('/:id/optimize', auth, rejectGuest, checkResumeLimit, async (req, re
 // ========== AI RESUME INTELLIGENCE ENGINE - FULL OPTIMIZATION ==========
 // POST /api/resume/:id/ai-optimize
 // Implements the MASTER PROMPT requirements for world-class AI resume optimization
-router.post('/:id/ai-optimize', auth, rejectGuest, async (req, res) => {
+router.post('/:id/ai-optimize', auth, rejectGuest, aiReady, async (req, res) => {
   try {
     const resume = await Resume.findOne({ _id: req.params.id, user: req.user._id });
     if (!resume) {
@@ -1655,7 +1655,7 @@ router.post('/:id/ai-optimize', auth, rejectGuest, async (req, res) => {
 // ========== AI-ENHANCED PDF GENERATION ==========
 // GET /api/resume/:id/ai-pdf
 // Generates a Fortune 500-level PDF using AI-optimized content
-router.get('/:id/ai-pdf', auth, async (req, res) => {
+router.get('/:id/ai-pdf', auth, aiReady, async (req, res) => {
   try {
     const resume = await Resume.findOne({ _id: req.params.id, user: req.user._id });
     if (!resume) {

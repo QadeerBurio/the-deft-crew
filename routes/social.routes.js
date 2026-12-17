@@ -1325,28 +1325,8 @@ router.post('/posts/favorite/:id', auth, async (req, res) => {
   }
 });
 
-// --- Delete Comment from Post ---
-router.delete('/posts/comment/:postId/:commentId', auth, async (req, res) => {
-  try {
-    const post = await Post.findById(req.params.postId);
-    if (!post) return res.status(404).json({ error: "Post not found" });
-
-    const comment = post.comments.find(c => c._id.toString() === req.params.commentId);
-    if (!comment) return res.status(404).json({ error: "Comment not found" });
-
-    if (comment.user.toString() !== req.user._id.toString()) {
-      return res.status(403).json({ error: "You can only delete your own comments" });
-    }
-
-    post.comments = post.comments.filter(c => c._id.toString() !== req.params.commentId);
-    await post.save();
-
-    res.json({ success: true, message: "Comment deleted" });
-  } catch (err) {
-    console.error("Delete Comment Error:", err);
-    res.status(500).json({ error: "Server error" });
-  }
-});
+// (fix/health-server #6: a second DELETE /posts/comment/:postId/:commentId used to be here; Express always ran the one
+// above, which also removes the comment's replies, so this copy never ran and is gone)
 
 // --- Delete Post ---
 router.delete('/posts/:id', auth, async (req, res) => {
