@@ -36,6 +36,13 @@ const loyaltyRewardSchema = new mongoose.Schema(
     promoCodeId: { type: mongoose.Schema.Types.ObjectId, default: null },
     reservedOfferPct: { type: Number, default: null }, // the offer's own % when the code was made
     usedNotifiedAt: { type: Date, default: null }, // the student was told "reward used, you saved PKR X" (once)
+    // fix/loyalty-boxes (D3): use by (rewards earned before have none: they never expire); an available reward past it
+    // is expired (computed, the row isn't rewritten); the "3 days left" push once
+    expiresAt: { type: Date, default: null },
+    expiryNoticeAt: { type: Date, default: null },
+    // fix/loyalty-boxes (L2): voided when the visit that earned it was reversed
+    voidReason: { type: String, default: "" },
+    voidedAt: { type: Date, default: null },
   },
   { timestamps: true }
 );
@@ -45,5 +52,6 @@ loyaltyRewardSchema.index({ useKey: 1 }, { unique: true, partialFilterExpression
 
 // brand revenue (feat/brand-revenue): the revenue query's index, and any write clears the 60 s revenue cache
 loyaltyRewardSchema.index({ brand: 1, status: 1, usedAt: 1 });
+loyaltyRewardSchema.index({ status: 1, expiresAt: 1 }, { partialFilterExpression: { expiresAt: { $type: "date" } } });
 require("../services/revenueCache").hookSchema(loyaltyRewardSchema);
 module.exports = mongoose.models.LoyaltyReward || mongoose.model("LoyaltyReward", loyaltyRewardSchema);

@@ -114,8 +114,10 @@ async function move(order, to, { byRole, by = null, note = "", version = null, s
   return updated;
 }
 
-/** A brand moves its own order (confirm, preparing, ready, cancel, complete after handover) */
-async function merchantTransition(brandId, orderId, { to, version, reason = "", markPaid = false, now = new Date() }) {
+/** A brand moves its own order (confirm, preparing, ready, cancel, complete after handover).
+ *  fix/loyalty-boxes (D7): a brand cancelling one order puts its boxes back on sale, unless removeBox ("cancel and
+ *  remove the box": the boxes stay off sale, as before). */
+async function merchantTransition(brandId, orderId, { to, version, reason = "", markPaid = false, removeBox = false, now = new Date() }) {
   const order = isId(orderId) ? await SurplusOrder.findOne({ _id: orderId, brand: brandId }).lean() : null;
   if (!order) throw new SurplusError(404, "NOT_FOUND", "Order not found");
   if (!policy.merchantNext(order.state).includes(to)) throw new SurplusError(409, "INVALID_TRANSITION", `Can't move this order from ${order.state} to ${to}`, { allowed: policy.merchantNext(order.state) });
@@ -123,8 +125,59 @@ async function merchantTransition(brandId, orderId, { to, version, reason = "", 
   if (to === "COMPLETED" && markPaid !== true) throw new SurplusError(400, "PAYMENT_NOT_MARKED", "Mark that the student paid at pickup to complete the order");
   const set = to === "COMPLETED" ? { paymentState: "paid_at_pickup", paidMarkedAt: now } : to === "MERCHANT_CANCELLED" ? { cancelReason: String(reason).trim().slice(0, 300) } : {};
   const updated = await move(order, to, { byRole: "brand", by: brandId, note: reason, version, set, now });
+  if (to === "MERCHANT_CANCELLED" && removeBox !== true) await restoreStock(order.listing, order.qty, now);
+  if (to === "COMPLETED") await boxVisit(updated);
   if (["CONFIRMED", "READY_FOR_PICKUP", "MERCHANT_CANCELLED", "COMPLETED"].includes(to)) await notify(updated, to);
   return updated;
+}
+
+// fix/loyalty-boxes (D6): a box picked up and paid counts as a loyalty visit where the brand turned that on; never
+// fails the order it follows
+async function boxVisit(order) {
+  if (!order || order.state !== "COMPLETED" || order.paymentState !== "paid_at_pickup") return null;
+  try { return await require("../loyalty").creditBoxOrder(order); } catch (e) { console.error(`[surplus] loyalty visit for a box failed: ${e.message}`); return null; }
+}
+
+/**
+ * fix/loyalty-boxes (D2): the brand corrects an order the sweep marked paid ("auto"): not paid (reason required) or
+ * paid again, within 7 days of the auto mark. Revenue follows paymentState; a loyalty visit from it is reversed.
+ */
+const PAYMENT_FIX_DAYS = 7;
+async function setPayment(brandId, orderId, { paid, reason = "", now = new Date() }) {
+  const order = isId(orderId) ? await SurplusOrder.findOne({ _id: orderId, brand: brandId }).lean() : null;
+  if (!order) throw new SurplusError(404, "NOT_FOUND", "Order not found");
+  if (order.state !== "COMPLETED" || order.paidAuto !== true) throw new SurplusError(409, "NOT_AUTO_PAID", "Only an order tdc marked paid for you can be changed here");
+  if (now.getTime() > new Date(order.paidMarkedAt).getTime() + PAYMENT_FIX_DAYS * 864e5) throw new SurplusError(409, "TOO_LATE", `Payment can be changed within ${PAYMENT_FIX_DAYS} days`);
+  const why = String(reason || "").trim();
+  if (paid !== true && why.length < 3) throw new SurplusError(400, "REASON_REQUIRED", "Say why it wasn't paid");
+  const want = paid === true ? "paid_at_pickup" : "unpaid";
+  if (order.paymentState === want) return order;
+  const note = paid === true ? "payment: paid" : `payment: not paid (${why.slice(0, 200)})`;
+  const set = paid === true ? { paymentState: "paid_at_pickup", paidMarkedAt: now, notPaid: null } : { paymentState: "unpaid", notPaid: { at: now, by: brandId, reason: why.slice(0, 300) } };
+  const updated = await SurplusOrder.findOneAndUpdate(
+    { _id: order._id, version: order.version, paymentState: order.paymentState },
+    { $set: set, $inc: { version: 1 }, $push: { history: { from: order.state, to: order.state, byRole: "brand", by: brandId, note, at: now } } },
+    { returnDocument: "after" }
+  ).lean();
+  if (!updated) throw new SurplusError(409, "STALE_VERSION", "This order changed meanwhile. Reload it and try again.");
+  if (paid === true) await boxVisit(updated);
+  else await require("../loyalty").reverseBoxOrder(updated, why).catch((e) => console.error(`[surplus] loyalty reversal for a box failed: ${e.message}`));
+  return updated;
+}
+
+/** fix/loyalty-boxes (S7): a paused (suspended) student's orders not yet handed over are cancelled, not no-shows */
+async function cancelForPausedStudent(studentId, now = new Date()) {
+  const open = await SurplusOrder.find({ student: studentId, state: { $in: policy.AWAITING_PICKUP } }).lean();
+  let n = 0;
+  for (const o of open) {
+    try {
+      const updated = await move(o, "CUSTOMER_CANCELLED", { byRole: "system", note: "account paused", now });
+      await restoreStock(o.listing, o.qty, now);
+      await notify(updated, "CUSTOMER_CANCELLED");
+      n += 1;
+    } catch (e) { if (e.code !== "STALE_VERSION") console.error(`[surplus] cancel for a paused account failed: ${e.message}`); }
+  }
+  return n;
 }
 
 /**
@@ -156,25 +209,29 @@ async function cancelByStudent(studentId, orderId, { version = null, now = new D
   return updated;
 }
 
-// wrong codes per brand: 10 in 10 minutes, then wait (codes can't be guessed through the portal)
-const attempts = new Map();
-function tooManyWrongCodes(brandId, now) {
-  const k = String(brandId);
-  const list = (attempts.get(k) || []).filter((t) => now - t < 10 * 60000);
-  attempts.set(k, list);
-  return list.length >= 10;
+// wrong codes per brand: 10 in a 10-minute slot, then wait (codes can't be guessed through the portal).
+// fix/loyalty-boxes (S6): counted in the database (RedemptionGuard), so every server and a restart share the count
+const WRONG_MAX = 10;
+const WRONG_SLOT_MS = 10 * 60000;
+const wrongKey = (brandId, now) => `surplus-wrong-code:${brandId}:${Math.floor(now / WRONG_SLOT_MS)}`;
+async function tooManyWrongCodes(brandId, now) {
+  const row = await require("../../models/RedemptionGuard").findOne({ key: wrongKey(brandId, now) }).select("count").lean();
+  return !!row && row.count >= WRONG_MAX;
 }
-const wrongCode = (brandId, now) => attempts.set(String(brandId), [...(attempts.get(String(brandId)) || []), now.getTime()]);
+async function wrongCode(brandId, now) {
+  const t = now.getTime();
+  try { await require("../../models/RedemptionGuard").takeSlot(wrongKey(brandId, t), 1e9, 0, new Date(t + 2 * WRONG_SLOT_MS)); } catch (e) { /* never fails the reply */ }
+}
 
 /**
  * The brand verifies a pickup code (typed, or the QR) at the order's branch.
  * @param input { code | qr, branchId, markPaid }
  */
 async function verifyPickup(brandId, { code, qr, branchId, markPaid = false, now = new Date() }) {
-  if (tooManyWrongCodes(brandId, now.getTime())) throw new SurplusError(429, "TOO_MANY_ATTEMPTS", "Too many wrong codes. Wait a few minutes and try again.");
+  if (await tooManyWrongCodes(brandId, now.getTime())) throw new SurplusError(429, "TOO_MANY_ATTEMPTS", "Too many wrong codes. Wait a few minutes and try again.");
   if (!isId(branchId) || !(await Branch.exists({ _id: branchId, brand: brandId }))) throw new SurplusError(403, "WRONG_BRANCH", "Choose one of your branches");
   const parsed = pickupCode.parse(qr || code);
-  if (!pickupCode.looksValid(parsed.code)) { wrongCode(brandId, now); throw new SurplusError(400, "INVALID_CODE", "That code isn't valid"); }
+  if (!pickupCode.looksValid(parsed.code)) { await wrongCode(brandId, now); throw new SurplusError(400, "INVALID_CODE", "That code isn't valid"); }
   const hash = pickupCode.hashOf(parsed.code);
   let order;
   if (parsed.orderId) order = await SurplusOrder.findOne({ _id: parsed.orderId, brand: brandId, pickupCodeHash: hash }).lean();
@@ -183,7 +240,7 @@ async function verifyPickup(brandId, { code, qr, branchId, markPaid = false, now
     if (found.length > 1) throw new SurplusError(409, "SCAN_QR", "Scan the student's QR code for this one");
     order = found[0];
   }
-  if (!order) { wrongCode(brandId, now); throw new SurplusError(404, "CODE_NOT_FOUND", "No order of yours has this code"); }
+  if (!order) { await wrongCode(brandId, now); throw new SurplusError(404, "CODE_NOT_FOUND", "No order of yours has this code"); }
   if (!same(order.branch, branchId)) throw new SurplusError(403, "WRONG_BRANCH", "This order is for another branch", { branchName: order.disclosures?.branchName || null });
   if (order.pickupCodeUsedAt) throw new SurplusError(409, "CODE_USED", "This code was already used", { ref: order.ref });
   // feat/account-suspension: a suspended student's pickup code is paused (the order stays as it is)
@@ -196,7 +253,10 @@ async function verifyPickup(brandId, { code, qr, branchId, markPaid = false, now
   // single use: only one verification can match pickupCodeUsedAt: null
   let updated = await move(order, "PICKUP_VERIFIED", { byRole: "brand", by: brandId, now, set: { pickupCodeUsedAt: now }, extraFilter: { pickupCodeUsedAt: null } })
     .catch((e) => { if (e.code === "STALE_VERSION") throw new SurplusError(409, "CODE_USED", "This code was already used", { ref: order.ref }); throw e; });
-  if (markPaid === true) updated = await move(updated, "COMPLETED", { byRole: "brand", by: brandId, now, set: { paymentState: "paid_at_pickup", paidMarkedAt: now } });
+  if (markPaid === true) {
+    updated = await move(updated, "COMPLETED", { byRole: "brand", by: brandId, now, set: { paymentState: "paid_at_pickup", paidMarkedAt: now } });
+    await boxVisit(updated);
+  }
   await notify(updated, updated.state);
   return updated;
 }
@@ -209,4 +269,4 @@ function pickupFor(order) {
   return { code, qr: pickupCode.qrFor(order._id, code), validUntil: order.pickupEnd };
 }
 
-module.exports = { placeOrder, merchantTransition, cancelByStudent, verifyPickup, pickupFor, move, newRef, adminCancel, notifyCancelled };
+module.exports = { placeOrder, merchantTransition, cancelByStudent, verifyPickup, pickupFor, move, newRef, adminCancel, notifyCancelled, setPayment, cancelForPausedStudent, boxVisit, PAYMENT_FIX_DAYS };

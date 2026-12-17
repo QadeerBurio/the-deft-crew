@@ -137,9 +137,14 @@ function rewardView(p) {
   return {
     visitsNeeded: r.visitsNeeded, kind: r.kind, value: r.kind === "percent" ? Math.min(Number(r.value), capPctOf(p)) : r.value ?? null,
     item: r.kind === "item" ? r.item : "", label: rewardLabel(r, p), maxPerStudent: r.maxPerStudent ?? null, maxPerMonth: r.maxPerMonth ?? null,
-    combine: combineOf(p),
+    combine: combineOf(p), expiryDays: expiryDaysOf(p),
   };
 }
+// fix/loyalty-boxes (D3): days a NEW reward stays usable (null in the program = the default 60; 0 = no end)
+const DEFAULT_EXPIRY_DAYS = 60;
+const expiryDaysOf = (p) => (p?.reward?.expiryDays == null ? DEFAULT_EXPIRY_DAYS : Number(p.reward.expiryDays));
+// an available reward past its use-by is expired (rewards earned before expiry existed have no date: never)
+const isExpired = (r, now = new Date()) => !!r && r.status === "available" && !!r.expiresAt && new Date(r.expiresAt) <= now;
 
 // ---------- a reward applied to a bill ----------
 /**
@@ -196,9 +201,12 @@ async function rewardState(program, brandId, studentId, session = null) {
   const after = Number(program.countAfterVersion) || 0;
   const rewards = (await LoyaltyReward.find({ program: program._id, student: studentId, status: { $ne: "void" } }).sort({ earnedAt: 1 }).session(session).lean())
     .filter((r) => r.programVersion > after); // rewards from an ended period never count or reopen
-  const lastUsed = [...rewards].reverse().find((r) => r.status === "used") || null;
-  const available = rewards.find((r) => r.status === "available") || null;
-  const since = lastUsed ? new Date(lastUsed.usedAt) : null;
+  // fix/loyalty-boxes (D3): a reward ends its cycle when used, or when it expired unused (then the card starts again)
+  const nowTs = new Date();
+  const endOf = (r) => (r.status === "used" ? r.usedAt : isExpired(r, nowTs) ? r.expiresAt : null);
+  const lastUsed = rewards.filter(endOf).sort((a, b) => new Date(endOf(a)) - new Date(endOf(b))).pop() || null;
+  const available = rewards.find((r) => r.status === "available" && !isExpired(r, nowTs)) || null;
+  const since = lastUsed ? new Date(endOf(lastUsed)) : null;
   // the visit on which a reward was used doesn't start the next card (after use the card restarts at 0)
   const usedOn = new Set(rewards.filter((r) => r.redemptionId).map((r) => String(r.redemptionId)));
   const entries = await LoyaltyLedger.find({ brand: brandId, student: studentId }).session(session).lean();
@@ -208,7 +216,7 @@ async function rewardState(program, brandId, studentId, session = null) {
   const thisMonth = rewards.filter((r) => monthKey(r.earnedAt) === monthKey(now)).length;
   const limit = program.reward?.maxPerStudent && rewards.length >= program.reward.maxPerStudent ? "program-limit"
     : program.reward?.maxPerMonth && thisMonth >= program.reward.maxPerMonth ? "monthly-limit" : null;
-  return { stamps: visits, visitsToday, needed, available, limit, cycleKey: `${after}:${lastUsed ? lastUsed._id : "start"}`, earned: rewards.length, lastUsedAt: lastUsed ? lastUsed.usedAt : null };
+  return { stamps: visits, visitsToday, needed, available, limit, cycleKey: `${after}:${lastUsed ? lastUsed._id : "start"}`, earned: rewards.length, lastUsedAt: since };
 }
 // what the app and the brand see
 function stampsView(program, st, justEarned = false) {
@@ -219,7 +227,7 @@ function stampsView(program, st, justEarned = false) {
     needed: st.needed,
     visitsToReward: st.available ? 0 : Math.max(0, st.needed - shown),
     reward: rewardView(program),
-    available: st.available ? { id: String(st.available._id), label: st.available.label, kind: st.available.kind, value: st.available.value, item: st.available.item, earnedAt: st.available.earnedAt } : null,
+    available: st.available ? { id: String(st.available._id), label: st.available.label, kind: st.available.kind, value: st.available.value, item: st.available.item, earnedAt: st.available.earnedAt, expiresAt: st.available.expiresAt || null } : null,
     limitReached: st.available ? null : st.limit,
     justEarned: !!justEarned,
   };
@@ -234,8 +242,10 @@ async function earnRewardIfDue(program, brandId, studentId) {
       const st = await rewardState(program, brandId, studentId, session);
       if (st.available || st.limit || !st.needed || st.stamps < st.needed) return null;
       const r = program.reward;
+      const days = expiryDaysOf(program);
       const [doc] = await LoyaltyReward.create([{
         program: program._id, programVersion: program.version, brand: brandId, student: studentId, cycleKey: st.cycleKey, status: "available",
+        expiresAt: days > 0 ? new Date(Date.now() + days * DAY_MS) : null, // fix/loyalty-boxes (D3)
         kind: r.kind, value: r.kind === "item" ? null : Number(r.value), item: r.kind === "item" ? r.item : "", label: rewardLabel(r, program), visitsNeeded: r.visitsNeeded, earnedAt: new Date(),
       }], { session });
       return doc.toObject();
@@ -260,9 +270,12 @@ async function useReward({ rewardId, brandId, actor, billAmount = null, useKey =
     throw new LoyaltyError(409, "ALREADY_USED", "This reward was already used");
   }
   if (r.status !== "available") throw new LoyaltyError(409, "NOT_AVAILABLE", "This reward can't be used");
+  if (isExpired(r)) throw new LoyaltyError(409, "REWARD_EXPIRED", `This reward expired on ${karachiDate(r.expiresAt)}`);
   if (!enabledFor(brandId, r.student)) throw new LoyaltyError(409, "NOT_ENABLED", "Loyalty isn't on for this student");
   const program = await withPeriod(await LoyaltyProgram.findById(r.program).lean());
   if (!program || program.status !== "active" || r.programVersion <= (Number(program.countAfterVersion) || 0)) throw new LoyaltyError(409, "PROGRAM_NOT_ACTIVE", "This reward's program isn't running");
+  // fix/loyalty-boxes (L5): a % reward needs the bill, so what it saved is recorded (and shows in revenue)
+  if (r.kind === "percent" && (billAmount == null || billAmount === "")) throw new LoyaltyError(400, "BILL_REQUIRED", "Enter the bill amount to apply a % off reward");
   let bill = null;
   if (billAmount != null && billAmount !== "") {
     bill = Number(billAmount);
@@ -318,6 +331,7 @@ async function planReward({ rewardId, brandId, studentId, bill, offerPct, combin
   if (!r || !same(r.brand, brandId) || !same(r.student, studentId)) throw new LoyaltyError(404, "REWARD_NOT_FOUND", "This reward isn't this student's at your brand");
   if (r.status === "used") throw Object.assign(new LoyaltyError(409, "ALREADY_USED", "This reward was already used"), { earlier: await earlierUseOf(r) });
   if (r.status !== "available") throw new LoyaltyError(409, "NOT_AVAILABLE", "This reward can't be used");
+  if (isExpired(r)) throw new LoyaltyError(409, "REWARD_EXPIRED", `This reward expired on ${karachiDate(r.expiresAt)}`);
   if (!enabledFor(brandId, studentId)) throw new LoyaltyError(409, "NOT_ENABLED", "Loyalty isn't on for this student");
   const program = await withPeriod(await LoyaltyProgram.findById(r.program).lean());
   if (!program || program.status !== "active" || r.programVersion <= (Number(program.countAfterVersion) || 0)) throw new LoyaltyError(409, "PROGRAM_NOT_ACTIVE", "This reward's program isn't running");
@@ -410,7 +424,7 @@ async function readyRewardFor({ brandId, studentId, bill = null, offerPct = 0 })
   const st = await rewardState(program, brandId, studentId);
   if (!st.available) return null;
   const a = st.available;
-  const view = { id: String(a._id), kind: a.kind, value: a.kind === "percent" ? Math.min(Number(a.value), capOf(program)) : a.value, item: a.item, label: a.label, combine: combineOf(program), earnedAt: a.earnedAt };
+  const view = { id: String(a._id), kind: a.kind, value: a.kind === "percent" ? Math.min(Number(a.value), capOf(program)) : a.value, item: a.item, label: a.label, combine: combineOf(program), earnedAt: a.earnedAt, expiresAt: a.expiresAt || null };
   const b = Number(bill);
   return { ...view, breakdown: Number.isFinite(b) && b > 0 ? breakdownOf({ bill: b, offerPct, reward: a, combine: combineOf(program), capPct: program.adminMaxDiscountPct ?? null }) : null };
 }
@@ -433,11 +447,12 @@ const offerCovered = (p, offerId) => !(p.eligibleOfferIds || []).length || p.eli
 const branchCovered = (p, branchId) => !(p.branchIds || []).length || !branchId || p.branchIds.some((b) => same(b, branchId));
 
 // ---------- visits, from the ledger ----------
+// fix/loyalty-boxes (L6): months counted on the Karachi calendar (UTC+5 all year), not the server's
 function windowStart(program, now = new Date()) {
   if (!program.resetMonths) return null;
-  const d = new Date(now);
-  d.setMonth(d.getMonth() - Number(program.resetMonths));
-  return d;
+  const k = new Date(new Date(now).getTime() + 5 * 3600e3);
+  k.setUTCMonth(k.getUTCMonth() - Number(program.resetMonths));
+  return new Date(k.getTime() - 5 * 3600e3);
 }
 
 function tally(entries, program, now = new Date()) {
@@ -527,7 +542,39 @@ async function onVerifiedRedemption(redemptionId, opts = {}) {
   if (!program) return none("no-program");
   if (!offerCovered(program, offer._id)) return none("offer-not-in-program");
   if (!branchCovered(program, opts.branchId)) return none("branch-not-in-program");
+  return creditVisit(program, { redemptionId, brandId, studentId, offerId: offer._id, bill: Number(r.billAmount) || null, saved: Number(r.savedAmount) || null, at }, opts);
+}
 
+/**
+ * fix/loyalty-boxes (D6): a Surprise Box picked up and paid counts as a visit where the brand's running program says
+ * so (boxVisits, off by default). The order is the "redemption" (one ledger row per order, the same daily limit and
+ * notifications as any visit). Offer limits don't apply (a box isn't an offer); branch limits do.
+ */
+async function creditBoxOrder(order, opts = {}) {
+  const none = (reason) => ({ credited: false, reason });
+  if (!order || !isId(order._id) || order.paymentState !== "paid_at_pickup") return none("not-paid");
+  if (!enabledFor(order.brand, order.student)) return none("not-enabled");
+  const program = await activeProgram(order.brand);
+  if (!program) return none("no-program");
+  if (program.boxVisits !== true) return none("box-visits-off");
+  if (!branchCovered(program, order.branch)) return none("branch-not-in-program");
+  const p = order.priceSnapshot || {};
+  const total = Number(p.total) || 0;
+  const usual = (Number(p.listPrice) || 0) * (Number(order.qty) || 1);
+  return creditVisit(program, { redemptionId: order._id, brandId: order.brand, studentId: order.student, offerId: null, bill: usual || total || null, saved: usual > total ? usual - total : null, at: order.paidMarkedAt || new Date() },
+    { ...opts, source: "surprise-box", branchId: order.branch });
+}
+/** the box turned out not paid (the brand's correction): its visit, if it counted, is reversed */
+async function reverseBoxOrder(order, reason) {
+  try {
+    return await reverseRedemption({ redemptionId: order._id, reason: `Surprise Box not paid: ${String(reason || "").slice(0, 200)}`, actor: order.brand, source: "box" });
+  } catch (err) {
+    if (["NOT_CREDITED", "NOT_COUNTED", "ALREADY_REVERSED"].includes(err?.code)) return null;
+    throw err;
+  }
+}
+
+async function creditVisit(program, { redemptionId, brandId, studentId, offerId, bill, saved, at }, opts = {}) {
   const key = `credit:${redemptionId}`;
   const existing = await LoyaltyLedger.findOne({ idempotencyKey: key }).lean();
   if (existing) return { credited: existing.visitsDelta > 0, duplicate: true, entry: existing };
@@ -555,15 +602,15 @@ async function onVerifiedRedemption(redemptionId, opts = {}) {
       type: "CREDIT",
       visitsDelta: counts ? 1 : 0,
       redemptionId,
-      offer: offer._id,
+      offer: offerId,
       branch: isId(opts.branchId) ? opts.branchId : null,
       source: String(opts.source || ""),
       reason: counts ? "" : "daily-limit",
       visitNumber: counts ? visits + 1 : null,
       tierName: tier.name,
       discountPct: opts.discountPct == null ? null : Number(opts.discountPct),
-      billAmount: Number(r.billAmount) || null,
-      savedAmount: Number(r.savedAmount) || null,
+      billAmount: bill,
+      savedAmount: saved,
       actor: isId(opts.actor) ? opts.actor : null,
       idempotencyKey: key,
       effectiveAt: at,
@@ -611,7 +658,7 @@ async function creditSafe(redemptionId, opts) {
 
 // ---------- reversal (refund / void / fraud): an admin, or a store order refunded after it counted ----------
 // source: "admin" (default, the admin route) or "store" (services/storeOrders.js reverseOrder)
-const REVERSAL_SOURCES = new Set(["admin", "store"]);
+const REVERSAL_SOURCES = new Set(["admin", "store", "box"]); // box: fix/loyalty-boxes (D2/D6), a box marked not paid
 async function reverseRedemption({ redemptionId, reason, actor, source = "admin" }) {
   if (!REVERSAL_SOURCES.has(source)) throw new LoyaltyError(400, "INVALID_SOURCE", "Unknown reversal source");
   const why = String(reason || "").trim();
@@ -647,6 +694,7 @@ async function reverseRedemption({ redemptionId, reason, actor, source = "admin"
       data: { redemptionId: String(redemptionId), brand: String(credit.brand), student: String(credit.student), reason: why.slice(0, 500) },
     });
     await require("./loyaltyNotify").notifyRow(result.entry, result.progress);
+    await voidRewardOf(credit, why).catch((e) => console.error(`[loyalty] voiding a reward after a reversal failed: ${e.message}`));
     return result;
   } catch (err) {
     if (err?.code === 11000) throw new LoyaltyError(409, "ALREADY_REVERSED", "This credit was already reversed");
@@ -654,8 +702,44 @@ async function reverseRedemption({ redemptionId, reason, actor, source = "admin"
   }
 }
 
+/**
+ * fix/loyalty-boxes (L2): a waiting reward whose card included the reversed visit is no longer earned: it becomes
+ * "void" (kept, with the reason). A reward whose card started after that visit, or one already used, stays.
+ */
+async function voidRewardOf(credit, why) {
+  const rewards = (await LoyaltyReward.find({ program: credit.program, student: credit.student, status: { $ne: "void" } }).lean());
+  const waiting = rewards.find((r) => r.status === "available" && new Date(r.earnedAt) >= new Date(credit.effectiveAt));
+  if (!waiting) return null;
+  // where its card started: the latest reward that ended (used, or expired) before it was earned
+  const endOf = (r) => (r.status === "used" ? r.usedAt : r.status === "available" && r.expiresAt && new Date(r.expiresAt) <= new Date(waiting.earnedAt) ? r.expiresAt : null);
+  const starts = rewards.filter((r) => !same(r._id, waiting._id)).map(endOf).filter((d) => d && new Date(d) <= new Date(waiting.earnedAt)).map((d) => new Date(d).getTime());
+  const cardStart = starts.length ? Math.max(...starts) : 0;
+  if (new Date(credit.effectiveAt).getTime() <= cardStart) return null;
+  // the cycle key is freed (kept inside the new one), so the card can earn its reward again with the next visits
+  return LoyaltyReward.findOneAndUpdate({ _id: waiting._id, status: "available" }, { $set: { status: "void", voidedAt: new Date(), voidReason: `visit reversed: ${String(why).slice(0, 200)}`, cycleKey: `${waiting.cycleKey}:void:${waiting._id}` } }, { returnDocument: "after" }).lean();
+}
+
+/**
+ * fix/loyalty-boxes (D3): "your reward ends in 3 days" (push + in-app, once per reward), for rewards with a use-by.
+ * The loyaltyExpiry job runs it every hour.
+ */
+async function expiryReminders(now = new Date(), { limit = 500 } = {}) {
+  const soon = new Date(now.getTime() + 3 * DAY_MS);
+  const due = await LoyaltyReward.find({ status: "available", expiresAt: { $gt: now, $lte: soon }, expiryNoticeAt: null }).limit(limit).lean();
+  let sent = 0;
+  for (const r of due) {
+    if (!enabledFor(r.brand, r.student)) continue;
+    const claimed = await LoyaltyReward.findOneAndUpdate({ _id: r._id, expiryNoticeAt: null, status: "available" }, { $set: { expiryNoticeAt: now } }, { returnDocument: "after" }).lean();
+    if (!claimed) continue;
+    const out = await require("./loyaltyNotify").notifyExpiring(claimed);
+    if (out?.push === "sent") sent += 1;
+  }
+  return { due: due.length, sent };
+}
+const karachiDate = (d) => new Date(d).toLocaleDateString("en-GB", { timeZone: "Asia/Karachi", day: "numeric", month: "short", year: "numeric" });
+
 // ---------- program writes (routes/loyalty.routes.js) ----------
-const RULE_FIELDS = ["tiers", "eligibleOfferIds", "branchIds", "maxDiscountPct", "adminMaxDiscountPct", "maxVisitsPerDay", "resetMonths", "terms", "startsAt", "endsAt", "status", "mode", "reward"];
+const RULE_FIELDS = ["tiers", "eligibleOfferIds", "branchIds", "maxDiscountPct", "adminMaxDiscountPct", "maxVisitsPerDay", "resetMonths", "terms", "startsAt", "endsAt", "status", "mode", "reward", "boxVisits"];
 
 // reward settings: visits needed 1-10, what (% off 1-100, within the admin cap if one is set; PKR off; or a named
 // item), how it works with the offer (stack / replace), optional limits
@@ -682,6 +766,12 @@ function cleanReward(raw, capPct) {
     if (item.length < 2 || item.length > 80) throw new LoyaltyError(400, "INVALID_REWARD", "Name the free item (2 to 80 characters)");
     out.item = item;
   }
+  // fix/loyalty-boxes (D3): days a new reward stays usable: empty = the default (60), 0 = no end, else 7 to 365
+  if (r.expiryDays != null && r.expiryDays !== "") {
+    const d = Number(r.expiryDays);
+    if (!Number.isInteger(d) || !(d === 0 || (d >= 7 && d <= 365))) throw new LoyaltyError(400, "INVALID_REWARD", "Use within: 7 to 365 days, or 0 for no end");
+    out.expiryDays = d;
+  } else out.expiryDays = null;
   for (const [k, max] of [["maxPerStudent", 100], ["maxPerMonth", 31]]) {
     if (r[k] == null || r[k] === "") continue;
     const v = Number(r[k]);
@@ -717,6 +807,7 @@ async function cleanInput(body, brandId, current = null, isAdmin = false) {
     out[k] = v;
   }
   if (has("terms")) out.terms = String(body.terms || "").trim().slice(0, 1000);
+  if (has("boxVisits")) out.boxVisits = body.boxVisits === true; // fix/loyalty-boxes (D6)
   for (const k of ["startsAt", "endsAt"]) {
     if (!has(k)) continue;
     const v = body[k] ? new Date(body[k]) : null;
@@ -927,13 +1018,19 @@ async function myCards(studentId, { historyPerBrand = 10 } = {}) {
     if (!enabledFor(b, studentId)) continue;
     const program = await activeProgram(b);
     const mine = rows.filter((r) => String(r.brand) === b);
-    const rewards = program ? await LoyaltyReward.find({ brand: b, student: studentId, status: { $ne: "void" } }).sort({ earnedAt: -1 }).lean() : [];
+    // fix/loyalty-boxes (L1): only this program period's rewards (an ended period's can't be used, so never "ready")
+    const after = Number(program?.countAfterVersion) || 0;
+    const rewards = program ? (await LoyaltyReward.find({ program: program._id, student: studentId, status: { $ne: "void" } }).sort({ earnedAt: -1 }).lean()).filter((r) => r.programVersion > after) : [];
     const card = { brandId: b, brandName: names.get(b) || "", program: program ? publicProgram(program) : null, active: !!program };
     if (program && modeOf(program) === "reward") card.stamps = stampsView(program, await rewardState(program, b, studentId));
     else if (program) card.progress = progressOf(program, tally(mine.slice().reverse(), program).visits);
     card.rewardsEarned = rewards.length;
     card.rewardsUsed = rewards.filter((r) => r.status === "used").length;
-    card.rewardReady = rewards.some((r) => r.status === "available");
+    const ready = rewards.find((r) => r.status === "available" && !isExpired(r));
+    card.rewardReady = !!ready;
+    // fix/loyalty-boxes (D3): "use by" for the waiting reward (null: no end)
+    card.readyReward = ready ? { id: String(ready._id), label: ready.label, kind: ready.kind, expiresAt: ready.expiresAt || null } : null;
+    card.rewardsExpired = rewards.filter((r) => isExpired(r)).length;
     const reversed = new Set(mine.filter((r) => r.type === "REVERSAL" && r.reverses).map((r) => String(r.reverses)));
     card.history = [
       ...mine.filter((r) => r.type === "CREDIT").slice(0, historyPerBrand).map((r) => ({
@@ -943,6 +1040,7 @@ async function myCards(studentId, { historyPerBrand = 10 } = {}) {
       ...rewards.slice(0, historyPerBrand).flatMap((r) => [
         { kind: "reward-earned", at: r.earnedAt, label: r.label },
         ...(r.status === "used" ? [{ kind: "reward-used", at: r.usedAt, label: r.label }] : []),
+        ...(isExpired(r) ? [{ kind: "reward-expired", at: r.expiresAt, label: r.label }] : []),
       ]),
     ].sort((x, y) => new Date(y.at) - new Date(x.at)).slice(0, historyPerBrand);
     card.lastVisitAt = mine.find((r) => r.type === "CREDIT" && r.visitsDelta > 0)?.effectiveAt || null;
@@ -968,7 +1066,7 @@ async function members(brandId, { filter = "all", now = new Date() } = {}) {
   const rows = (await LoyaltyLedger.find({ brand: brandId }).lean()).filter((r) => (Number(r.programVersion) || 0) > after);
   const rewards = program ? (await LoyaltyReward.find({ brand: brandId, status: { $ne: "void" } }).lean()).filter((r) => r.programVersion > after) : [];
   const ids = [...new Set([...rows.map((r) => String(r.student)), ...rewards.map((r) => String(r.student))])];
-  const users = new Map((await User.find({ _id: { $in: ids } }).select("university").populate({ path: "university", select: "name" }).lean()).map((u) => [String(u._id), u]));
+  const users = new Map((await User.find({ _id: { $in: ids } }).select("name university").populate({ path: "university", select: "name" }).lean()).map((u) => [String(u._id), u]));
   const isReward = program && modeOf(program) === "reward";
   const list = [];
   for (const id of ids) {
@@ -981,6 +1079,7 @@ async function members(brandId, { filter = "all", now = new Date() } = {}) {
     list.push({
       studentId: id,
       label: "tdc verified user",
+      firstName: String(users.get(id)?.name || "").trim().split(/\s+/)[0] || "student", // fix/loyalty-boxes (D4): first name + university only
       university: users.get(id)?.university?.name || "",
       visits: isReward ? Math.min(visits, Number(program.reward?.visitsNeeded) || visits) : visits,
       visitsNeeded: isReward ? Number(program.reward?.visitsNeeded) || null : null,
@@ -1011,11 +1110,12 @@ async function members(brandId, { filter = "all", now = new Date() } = {}) {
 function membersCsv(view) {
   const esc = (v) => { const s = v == null ? "" : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const head = ["student", "university", "visits", "visits needed", "rewards earned", "rewards used", "saved with rewards (PKR)", "reward ready", "last visit"];
-  const lines = view.members.map((m) => [m.label, m.university, m.visits, m.visitsNeeded ?? "", m.rewardsEarned, m.rewardsUsed, m.rewardSavings || 0, m.rewardReady ? "yes" : "no", m.lastVisitAt ? new Date(m.lastVisitAt).toISOString().slice(0, 10) : ""].map(esc).join(","));
+  const lines = view.members.map((m) => [m.firstName || m.label, m.university, m.visits, m.visitsNeeded ?? "", m.rewardsEarned, m.rewardsUsed, m.rewardSavings || 0, m.rewardReady ? "yes" : "no", m.lastVisitAt ? new Date(m.lastVisitAt).toISOString().slice(0, 10) : ""].map(esc).join(","));
   return [head.join(","), ...lines].join("\n") + "\n";
 }
 
 module.exports = {
+  creditBoxOrder, reverseBoxOrder, expiryReminders, voidRewardOf, isExpired, expiryDaysOf, DEFAULT_EXPIRY_DAYS, _windowStart: windowStart,
   rewardStateOf: rewardState,
   DEFAULT_TIERS,
   outcomeOf,

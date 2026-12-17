@@ -83,7 +83,11 @@ async function afterChange(u, io, nowState = null) {
   if (u.role === "brand") {
     try { await require("../utils/cache").clearOfferCaches({ brandId: String(u._id) }); } catch (e) { console.warn(`[suspension] offer caches: ${e.message}`); }
   }
-  if (nowState && accountStatus.lockOf({ ...u, ...nowState }).locked) dropStreams(u._id); // suspension batch 2: live AI chat streams end now (u is the account before the change)
+  if (nowState && accountStatus.lockOf({ ...u, ...nowState }).locked) {
+    dropStreams(u._id); // suspension batch 2: live AI chat streams end now (u is the account before the change)
+    // fix/loyalty-boxes (S7): a paused student's Surprise Box orders not yet handed over are cancelled (boxes back on sale)
+    if (u.role === "student" || !u.role) await require("./surplus/orders").cancelForPausedStudent(u._id).catch((e) => console.warn(`[suspension] surprise box orders: ${e.message}`));
+  }
   if (io && typeof io.fetchSockets === "function") {
     try {
       for (const s of await io.fetchSockets()) if (s.data?.verified?.id === String(u._id)) s.disconnect(true);

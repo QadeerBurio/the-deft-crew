@@ -384,7 +384,7 @@ const inH = (h) => new Date(Date.now() + h * H).toISOString();
 
   // ---------- admin: no-shows, blocking a brand ----------
   r = await call("GET", `${B}/admin/no-shows`, { tok: T.admin });
-  check("admin: repeat no-shows listed for review, nobody banned", r.status === 200 && r.json.data.students.some((s) => s.studentId === String(ids.S3) && s.count === 1) && /nobody is banned/.test(r.json.data.note));
+  check("admin: repeat no-shows listed for review, nobody banned", r.status === 200 && r.json.data.students.some((s) => s.studentId === String(ids.S3) && s.count === 1) && /nothing else is blocked/.test(r.json.data.note) && r.json.data.students.every((s) => s.pause === null)); // fix/loyalty-boxes D1: 1 no-show, no pause
   r = await call("GET", `${B}/admin/brands`, { tok: T.admin });
   check("admin: brands with upheld cases first", r.json.data[0].name === "Alpha Bakery" && r.json.data[0].upheldCases === 1);
   r = await call("POST", `${B}/admin/brands/${ids.A}/block`, { tok: T.admin, body: { blocked: true } });

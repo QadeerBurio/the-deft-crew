@@ -204,6 +204,9 @@ router.post("/quotes", auth, role("brand"), handle(async (req, res) => {
   if (String(offer.brand) !== String(req.userId)) return fail(req, res, 403, "NOT_YOUR_OFFER", "This offer belongs to another brand");
   const paused = await require("../services/suspension").pausedStudent(studentId); // feat/account-suspension: codes paused
   if (paused) return fail(req, res, 403, paused.code, paused.message);
+  // fix/loyalty-boxes (L4): only a student who claimed or redeemed one of this brand's offers (no looking up anyone else)
+  const known = await Offer.exists({ brand: req.userId, $or: [{ claimedBy: studentId }, { "redemptions.student": studentId }] });
+  if (!known) return fail(req, res, 404, "NOT_YOUR_CUSTOMER", "This student hasn't claimed one of your offers");
   const q = await loyalty.quoteFor({ brandId: req.userId, studentId, offerId, branchId });
   // discountPercentage: what to apply now (the loyalty % when loyalty applies, else the offer's)
   const discountPercentage = q.applies ? q.discountPct : Number(offer.discountPercentage) || 0;

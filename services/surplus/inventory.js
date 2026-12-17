@@ -70,6 +70,9 @@ async function createHold({ studentId, listingId, qty, idempotencyKey, now = new
   if (!/^[A-Za-z0-9_-]{8,80}$/.test(key)) throw new SurplusError(400, "IDEMPOTENCY_KEY_REQUIRED", "idempotencyKey (8-80 letters, digits, - or _) is required");
   const again = await SurplusInventoryHold.findOne({ student: studentId, idempotencyKey: key }).lean();
   if (again) return { hold: again, created: false };
+  // fix/loyalty-boxes (D1): 3 no-shows in 30 days → Surprise Box orders paused for 7 days (only this)
+  const paused = await require("./noShows").activePause(studentId, now);
+  if (paused) throw new SurplusError(403, "ORDERS_PAUSED", require("./noShows").pauseMessage(paused), { until: paused.until });
   assertConfigured("hold");
   const n = Number(qty);
   if (!Number.isInteger(n) || n < 1 || n > policy.MAX_PER_LISTING) throw new SurplusError(400, "INVALID_QTY", `Choose 1 to ${policy.MAX_PER_LISTING} boxes`);
