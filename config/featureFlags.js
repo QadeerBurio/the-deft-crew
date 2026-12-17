@@ -438,10 +438,16 @@ const forcedOffCounts = () => Object.fromEntries(Object.keys(FLAGS).filter((k) =
 // role defaults: every listed feature is ON for every account of the role, unless an admin turned that role's
 // default off (FeatureDefault row enabled: false). No row = on. Travelers get none; admins only the push one.
 // The push flags (PUSH_DEFAULTS above) work differently: on or "not set" (Railway decides), see there.
+// feat/features-defaults (owner, 17 Dec 2026): Event Creator (+ team, paid events) and Store Connect (+ the WooCommerce
+// plugin) on by default for the roles that can use them; each role has its switch on the portal Features page.
+// (The public Events sign-up page still asks the Railway value: eventCreatorV1 "on" there.)
+const EVENT_CREATOR = ["eventCreatorV1", "eventTeamV1", "eventPaidV1"];
+const STORE_CONNECT = ["storeConnectV1", "storeConnectWooPlugin"];
 const ROLE_DEFAULTS = {
-  student: ["resumeStudioV2", "careerRatings", "loyaltyV2", "careerTimeline", "careerMatching", "surplusBoxes", "launchV2", "launchLinks", "metaSheetEarlyV1", "resumeCoachV3", "ambassadorPopupV1", ...PUSH_DEFAULTS.student],
-  brand: ["loyaltyV2", "surplusBoxes", ...PUSH_DEFAULTS.brand],
-  employee: ["careerTimeline", "careerMatching", "careerRatings", "employerFirstHireFree"],
+  student: ["resumeStudioV2", "careerRatings", "loyaltyV2", "careerTimeline", "careerMatching", "surplusBoxes", "launchV2", "launchLinks", "metaSheetEarlyV1", "resumeCoachV3", "ambassadorPopupV1", "eventPaidV1", ...PUSH_DEFAULTS.student],
+  brand: ["loyaltyV2", "surplusBoxes", ...EVENT_CREATOR, ...STORE_CONNECT, ...PUSH_DEFAULTS.brand],
+  employee: ["careerTimeline", "careerMatching", "careerRatings", "employerFirstHireFree", ...EVENT_CREATOR],
+  organizer: [...EVENT_CREATOR],
   admin: [...PUSH_DEFAULTS.admin],
 };
 const DEFAULT_ROLES = Object.keys(ROLE_DEFAULTS);
