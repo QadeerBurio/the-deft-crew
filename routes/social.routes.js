@@ -1285,10 +1285,11 @@ router.get('/users/mention-search', auth, async (req, res) => {
       return res.json({ users: [] });
     }
 
-    const searchRegex = new RegExp('^' + q.trim(), 'i');
+    const searchRegex = new RegExp('^' + q.trim().slice(0, 50).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'); // input escaped
+    const hidden = await require("../services/suspension").hiddenOwners(); // suspension batch 2: locked accounts can't be mentioned
 
     const users = await User.find({
-      _id: { $in: connectionIds },
+      _id: { $in: connectionIds.filter((id) => !hidden.has(String(id))) },
       name: searchRegex
     })
       .select('name profileImage username headline')

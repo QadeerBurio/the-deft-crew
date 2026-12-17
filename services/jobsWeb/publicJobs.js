@@ -166,7 +166,7 @@ async function company(slug, now = new Date()) {
 let facetCache = { at: 0, value: null };
 async function facets(now = new Date()) {
   if (facetCache.value && now.getTime() - facetCache.at < 5 * 60e3) return facetCache.value;
-  const base = liveQuery(now);
+  const base = { ...liveQuery(now), ...(await require("../suspension").ownerNin("postedBy")) }; // suspension batch 2: counts match the list
   const [byCategory, internships, remote, total, ...byCity] = await Promise.all([
     Promise.all(CATEGORIES.map((c) => Job.countDocuments({ ...base, category: c }))),
     Job.countDocuments({ ...base, type: "Internship" }),

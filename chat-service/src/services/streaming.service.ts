@@ -27,6 +27,7 @@ export class StreamingService {
     res: Response,
     onComplete?: (fullReply: string, tokens: { prompt: number; completion: number }) => Promise<void>
   ): Promise<void> {
+    if (res.writableEnded) return; // suspension batch 2: ended before the model was asked
     if (!openaiService.openaiClient) {
       res.write(`data: ${JSON.stringify({ error: 'OpenAI API key missing' })}\n\n`);
       if (typeof (res as any).flush === 'function') {
@@ -54,6 +55,11 @@ export class StreamingService {
       let fullText = '';
       
       for await (const chunk of stream) {
+        // suspension batch 2: the reply was ended from outside (account locked): stop reading, save nothing
+        if (res.writableEnded) {
+          (stream as any).controller?.abort?.();
+          return;
+        }
         const token = chunk.choices[0]?.delta?.content || '';
         if (token) {
           fullText += token;
@@ -80,13 +86,14 @@ export class StreamingService {
         await onComplete(fullText, { prompt: promptTokens, completion: completionTokens });
       }
     } catch (err: any) {
+      if (res.writableEnded) return;
       logger.error('Error encountered during SSE streaming:', err.message);
       res.write(`data: ${JSON.stringify({ error: err.message || 'Stream generation failed' })}\n\n`);
       if (typeof (res as any).flush === 'function') {
         (res as any).flush();
       }
     } finally {
-      res.end();
+      if (!res.writableEnded) res.end();
     }
   }
 }

@@ -180,6 +180,7 @@ router.get('/feed', softAuth, async (req, res) => {
     const query = {
       isExpired: false,
       ...PUBLISHED,
+      ...(await require('../services/suspension').eventNin()), // suspension batch 2: events of locked accounts are hidden
     };
     // Phase 2 audience: the default feed is public and older events (All Events); ?scope=campus is only the signed-in
     // student's own university's events (My Campus), decided from their account, never from a parameter
@@ -279,7 +280,7 @@ router.get('/feed', softAuth, async (req, res) => {
 
 router.get('/latest', async (req, res) => {
   try {
-    const events = await Event.find({ isExpired: false, status: 'approved', ...audience.PUBLIC })
+    const events = await Event.find({ isExpired: false, status: 'approved', ...audience.PUBLIC, ...(await require('../services/suspension').eventNin()) })
       .sort({ createdAt: -1 })
       .limit(10);
     res.json(events);
@@ -298,6 +299,7 @@ router.get('/search', softAuth, async (req, res) => {
     const events = await Event.find({
       isExpired: false,
       ...PUBLISHED,
+      ...(await require('../services/suspension').eventNin()),
       $and: [await audience.visibleFilter(req)], // public events, plus the signed-in student's own university's
       $or: [
         { title: regex },
@@ -325,6 +327,7 @@ router.get('/category/:category', async (req, res) => {
       isExpired: false,
       ...PUBLISHED,
       ...audience.PUBLIC,
+      ...(await require('../services/suspension').eventNin()),
       $or: [
         { type: new RegExp(`^${category}$`, 'i') },
         { categories: new RegExp(`^${category}$`, 'i') },
@@ -345,6 +348,7 @@ router.get('/provider/:provider', async (req, res) => {
       isExpired: false,
       ...PUBLISHED,
       ...audience.PUBLIC,
+      ...(await require('../services/suspension').eventNin()),
     }).sort({ createdAt: -1 });
     res.json(events);
   } catch (err) {
@@ -1585,6 +1589,7 @@ router.get('/:id', softAuth, async (req, res) => {
     if (!isObjectId(req.params.id)) return res.status(404).json({ message: 'Event not found' });
     const event = await Event.findById(req.params.id).select('+ownerMeta');
     if (!event || !(await canSeeEvent(req, event))) return res.status(404).json({ message: 'Event not found' });
+    if (await require('../services/suspension').eventHidden(event)) return res.status(404).json({ message: 'Event not found' }); // suspension batch 2
     // Event Creator (Phase 1): an organizer's published event counts its page views (the organizer's stats); never awaited
     if (isPublished(event)) Event.updateOne({ _id: event._id, 'ownerMeta.workspaceId': { $exists: true } }, { $inc: { viewCount: 1 } }).catch(() => {});
     // Phase 3a: an organizer's event says so (the app offers "share my contact details with the organizer"); who owns

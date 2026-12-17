@@ -77,12 +77,13 @@ const historyRow = (action, { code = null, note = "", until = null, by = null, a
 const pushHistory = (row) => ({ $push: { suspensionHistory: { $each: [row], $slice: -HISTORY_MAX } } });
 
 /** After any change: caches, live sockets (io: the socket.io server, when the route has one) */
-async function afterChange(u, io) {
+async function afterChange(u, io, nowState = null) {
   accountStatus.bust(u._id);
   bustHidden();
   if (u.role === "brand") {
     try { await require("../utils/cache").clearOfferCaches({ brandId: String(u._id) }); } catch (e) { console.warn(`[suspension] offer caches: ${e.message}`); }
   }
+  if (nowState && accountStatus.lockOf({ ...u, ...nowState }).locked) dropStreams(u._id); // suspension batch 2: live AI chat streams end now (u is the account before the change)
   if (io && typeof io.fetchSockets === "function") {
     try {
       for (const s of await io.fetchSockets()) if (s.data?.verified?.id === String(u._id)) s.disconnect(true);
@@ -134,7 +135,7 @@ async function suspend(targetId, input = {}, ctx = {}) {
   }
   await actionLog.recordSafe({ admin: ctx.adminId, action: "account.suspend", targetType: "User", targetId: String(u._id),
     before: { accountStatus: u.accountStatus || "active" }, after: { accountStatus: "suspended", until, code, emailed }, reason: note, requestId: ctx.requestId });
-  await afterChange(u, ctx.io);
+  await afterChange(u, ctx.io, set);
   return { id: String(u._id), accountStatus: "suspended", until, permanent: !until, untilText: until ? accountStatus.karachiText(until) : null, code, emailed };
 }
 
@@ -227,7 +228,7 @@ async function sendLiftNotices(now = new Date()) {
 const HIDDEN_TTL = 60_000;
 let hidden = { at: 0, ids: new Set(), list: [] };
 let hiddenJobs = { at: 0, ids: new Set() };
-function bustHidden() { hidden = { at: 0, ids: new Set(), list: [] }; hiddenJobs = { at: 0, ids: new Set() }; }
+function bustHidden() { hidden = { at: 0, ids: new Set(), list: [] }; hiddenJobs = { at: 0, ids: new Set() }; hiddenWs = { at: 0, list: [] }; try { require("./jobsWeb/publicJobs")._resetCache(); } catch { /* not loaded */ } }
 
 /** Ids (strings) of accounts locked out now (flag, admins and ended suspensions as in lockOf). Cached 60 s. */
 async function hiddenOwners(now = new Date()) {
@@ -264,6 +265,54 @@ async function hiddenJobIds() {
   return hiddenJobs.ids;
 }
 
+/** Ids of organizer workspaces whose owner is locked out (cached with hiddenOwners). */
+let hiddenWs = { at: 0, list: [] };
+async function hiddenWorkspaces() {
+  const ids = await hiddenOwners();
+  if (!ids.size) return [];
+  if (hiddenWs.at && Date.now() - hiddenWs.at < HIDDEN_TTL) return hiddenWs.list;
+  const rows = await require("../models/OrganizerMembership").find({ userId: { $in: hidden.list } }).select("workspaceId").lean();
+  hiddenWs = { at: Date.now(), list: rows.map((r) => r.workspaceId) };
+  return hiddenWs.list;
+}
+
+/** suspension batch 2: a query part keeping events of locked owners out (the admin creator, or the organizer
+ *  workspace's owner): {} when nobody is locked (queries stay exactly as before) */
+async function eventNin() {
+  const ids = await hiddenOwners();
+  if (!ids.size) return {};
+  const ws = await hiddenWorkspaces();
+  return { creator: { $nin: hidden.list }, ...(ws.length ? { "ownerMeta.workspaceId": { $nin: ws } } : {}) };
+}
+
+/** Is this event's owner locked out? (event loaded with +ownerMeta) */
+async function eventHidden(event) {
+  if (!event) return false;
+  const ids = await hiddenOwners();
+  if (!ids.size) return false;
+  if (event.creator && ids.has(String(event.creator?._id || event.creator))) return true;
+  const w = event.ownerMeta?.workspaceId;
+  return !!w && (await hiddenWorkspaces()).some((x) => String(x) === String(w));
+}
+
+// suspension batch 2: live AI chat streams (chat-service SSE, same process): ended when their account is locked
+const streams = new Map(); // userId → Set of end(reason) callbacks
+function trackStream(userId, end) {
+  const id = String(userId || "");
+  if (!id || typeof end !== "function") return () => {};
+  if (!streams.has(id)) streams.set(id, new Set());
+  streams.get(id).add(end);
+  return () => { const set = streams.get(id); if (set) { set.delete(end); if (!set.size) streams.delete(id); } };
+}
+function dropStreams(userId) {
+  const set = streams.get(String(userId || ""));
+  if (!set) return 0;
+  let n = 0;
+  for (const end of [...set]) { try { end(); n++; } catch { /* already closed */ } }
+  streams.delete(String(userId));
+  return n;
+}
+
 /** Is this owner's content hidden now? */
 async function isHidden(id) {
   if (id == null) return false;
@@ -282,5 +331,6 @@ async function pausedStudent(studentId) {
 module.exports = {
   suspend, extend, lift, autoLift, sendLiftNotices, endOf, suspendedNow,
   hiddenOwners, hiddenJobIds, ownerNin, dropHidden, isHidden, bustHidden, pausedStudent,
+  eventNin, eventHidden, trackStream, dropStreams,
   SuspensionError, DURATIONS, CODES, ROLES, ROLE_WORD,
 };

@@ -19,6 +19,7 @@ router.use(async (req, res, next) => {
       if (/^\/public\/job\//.test(req.path) && ids.has(String(body._id || ""))) return res.status(404) && json({ message: "Job not found" });
       const out = { ...body };
       for (const k of ["jobs", "recommendations", "bookmarks"]) if (Array.isArray(out[k])) out[k] = keep(out[k]);
+      if (req.path.replace(/\/$/, "") === "/bookmarks" && Array.isArray(out.bookmarks) && typeof out.total === "number") out.total = out.bookmarks.length; // suspension batch 2
       return json(out);
     }
     return json(Array.isArray(body) ? keep(body) : body);
