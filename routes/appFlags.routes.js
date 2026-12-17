@@ -26,7 +26,11 @@ router.get('/flags/me', auth, (req, res) => {
   // per user: never cached by a shared cache
   res.set('Cache-Control', 'private, no-store');
   const user = req.isGuest ? { role: 'guest' } : { id: String(req.userId), role: req.userRole };
-  res.json(clientFlags(user));
+  // feat/university-rules: campusOff_<group> is true only when a university rule switches that group off for this
+  // student (missing = available, so an older server or a guest never hides anything)
+  const campus = {};
+  if (user.id) for (const g of require('../utils/featureGroups').GROUP_KEYS) if (require('../services/universityRules').groupOff(g, user.id)) campus[`campusOff_${g}`] = true;
+  res.json({ ...clientFlags(user), ...campus });
 });
 
 // ---------- which builds carry the Meta IDs (chore/meta-build-guard) ----------

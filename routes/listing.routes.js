@@ -131,6 +131,7 @@ router.get('/', async (req, res) => {
     }
 
     Object.assign(query, await require("../services/suspension").ownerNin("ownerId")); // feat/account-suspension: suspended owners' listings hidden
+    { const campusNin = require("../services/universityRules").nin("skillshare", "ownerId", getUserId(req)); if (campusNin.ownerId) query.$and = [...(query.$and || []), campusNin]; } // feat/university-rules
 
     const pageNum = parseInt(page, 10);
     const limitNum = parseInt(limit, 10);
@@ -223,7 +224,8 @@ router.get('/:id', async (req, res) => {
       .lean();
       
     // feat/account-suspension: a suspended owner's listing is hidden
-    if (!listing || await require("../services/suspension").isHidden(listing.ownerId?._id || listing.ownerId)) {
+    if (!listing || await require("../services/suspension").isHidden(listing.ownerId?._id || listing.ownerId)
+      || require("../services/universityRules").hiddenFrom("skillshare", listing.ownerId?._id || listing.ownerId, getUserId(req))) { // feat/university-rules
       return res.status(404).json({ error: 'Listing not found' });
     }
 

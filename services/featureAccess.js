@@ -26,6 +26,9 @@ const User = require("../models/User");
 const adminLog = require("./adminActionLog");
 const { withTransaction } = require("../utils/transaction");
 const flags = require("../config/featureFlags");
+// feat/university-rules: rules per university, refreshed with the rest (the flag step reads them synchronously)
+const universityRules = require("./universityRules");
+flags.setUniversityCheck((flag, userId) => universityRules.flagOff(flag, userId));
 
 const { FLAGS } = flags;
 const GRANTABLE = FeatureAccess.GRANTABLE;
@@ -67,6 +70,8 @@ async function load() {
     flags.setAdminAccess(byFlag);
     flags.setDefaults(defaults);
     flags.setAccountRoles(others.map((u) => [String(u._id), u.role]));
+    // university rules: their own failure keeps their last set and never stops the rest
+    await universityRules.load().catch((e) => console.error(`[university-rules] could not load, keeping the last set (${e.name || "Error"})`));
     const first = !loaded;
     loaded = true;
     return { ok: true, first };

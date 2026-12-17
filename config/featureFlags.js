@@ -24,6 +24,9 @@
 //     1. a Railway value that is only "off" (off / false / 0 / no) is the kill switch: off for everyone
 //     2. the account's own row (FeatureAccess): enabled true = forced on, enabled false = forced OFF. An admin "off"
 //        beats the student default and the Railway rules
+//     2b. a university rule (feat/university-rules, services/universityRules.js): the flag, or a group it belongs to,
+//        switched off for the students of some universities. Off only; the kill switch and the account's own row
+//        come first, and no launch switch turns it back on
 //     3. the default for the account's role: ON for the features ROLE_DEFAULTS lists (student, brand, employee), unless
 //        a FeatureDefault row turns it off for that role; travelers have none. The push flags (PUSH_DEFAULTS): a role
 //        switch only turns ON; off = not set, so the Railway rules decide (no row = on; admins: pushTargeting only)
@@ -550,6 +553,9 @@ function railwayMatch(flag, user) {
  *   { killed, forced: "on" | "off" | null, studentDefault: true | false | null, fromRailway, granted, source, effective }
  *   source: "kill" | "account" | "default" | "railway" (which step decided)
  */
+// feat/university-rules: set by services/featureAccess.js (no require cycle); (flag, userId) → true when a rule turns it off
+let universityOff = () => false;
+function setUniversityCheck(fn) { universityOff = typeof fn === "function" ? fn : () => false; }
 function flagState(flag, user = null) {
   const def = FLAGS[flag];
   if (!def) return { killed: false, forced: null, studentDefault: null, fromRailway: false, granted: false, source: "railway", effective: false };
@@ -563,11 +569,12 @@ function flagState(flag, user = null) {
   let source; let effective;
   if (killed) { source = "kill"; effective = false; }
   else if (forced) { source = "account"; effective = forced === "on"; }
+  else if (user?.id && universityOff(flag, String(user.id))) { source = "university"; effective = false; }
   else if (studentDefault !== null) { source = "default"; effective = studentDefault; }
   else { source = "railway"; effective = fromRailway; }
   // r9: a master switch turns the flag on when nothing above said "off" on purpose (kill switch, the account forced
   // off, the role's default turned off by an admin)
-  if (!effective && !killed && forced !== "off" && studentDefault !== false) {
+  if (!effective && !killed && forced !== "off" && studentDefault !== false && source !== "university") {
     const master = LAUNCH_V2.includes(flag) ? "launchV2" : LAUNCH_LINKS.includes(flag) ? "launchLinks" : null;
     if (master && flagState(master, user).effective) { source = master; effective = true; }
   }
@@ -680,7 +687,7 @@ function describeJobs() {
 }
 
 module.exports = {
-  FLAGS, JOBS, isEnabled, clientFlags, publicFlags, jobEnabled, describeJobs, describeFlags, parseRules, isStaging, envName,
+  FLAGS, JOBS, isEnabled, setUniversityCheck, clientFlags, publicFlags, jobEnabled, describeJobs, describeFlags, parseRules, isStaging, envName,
   flagState, isKilled, railwayIds, railwayCoversRole, pilotConfigured, setAdminAccess, applyAdminAccess, adminAccessCounts, describeAdminAccess,
   forcedOffCounts, describeForcedOff, STUDENT_DEFAULTABLE, setDefaults, applyDefault, studentDefaultOf, describeDefaults,
   ROLE_DEFAULTS, DEFAULT_ROLES, DEFAULTABLE_FLAGS, defaultable, roleDefaultOf, roleDefaultSet, setBuiltInDefaults,

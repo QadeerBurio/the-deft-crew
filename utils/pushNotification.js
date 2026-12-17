@@ -413,6 +413,8 @@ const sendToUser = async (userId, title, body, extraDataIn = {}) => {
     const user = await User.findById(userId).select('pushTokens role accountStatus suspensionExpiry').lean();
     // feat/account-suspension: a suspended account gets no pushes (only while enforcement is on, as everywhere)
     if (user && require('../services/accountStatus').lockOf(user).locked) return { sent: false, reason: 'suspended' };
+    // feat/university-rules: a push of a group switched off for the student's campus (security / account / payment never)
+    if (!require('../services/universityRules').pushAllowed(userId, extraData.type, extraData)) return { sent: false, reason: 'campus_rule' };
     // N-2 (pushBudgetV1 on for this account): the shared daily budget and quiet hours (not for personal pushes)
     if (user && budget.configured() && budget.onFor({ _id: userId, role: user.role }) && (user.pushTokens || []).some((e) => e?.token && Expo.isExpoPushToken(e.token))) {
       const b = await budget.allow({ _id: userId, role: user.role }, budgetClass || budget.classify(extraData.type, extraData.notificationType));

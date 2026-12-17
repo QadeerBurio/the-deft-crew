@@ -595,6 +595,8 @@ router.get('/feed', auth, async (req, res) => {
 
     // feat/account-suspension: suspended authors' posts are left out too (like blocked ones)
     const hiddenAuthors = [...(await require("../services/suspension").hiddenOwners())].filter((id) => !blockedUserIds.includes(id));
+    // feat/university-rules: students whose campus rule hides their posts (never my own)
+    hiddenAuthors.push(...require("../services/universityRules").hiddenAuthors("social").filter((id) => id !== String(userId) && !blockedUserIds.includes(id) && !hiddenAuthors.includes(id)));
     const excludedAuthors = blockedUserIds.concat(hiddenAuthors);
 
     // Exclude posts from blocked users
@@ -736,7 +738,8 @@ router.get('/feed', auth, async (req, res) => {
         // SAFE: Process comments - handle null/undefined
         try {
           if (postObj.comments && Array.isArray(postObj.comments)) {
-            postObj.comments = postObj.comments.filter(comment => comment !== null && comment !== undefined);
+            const campus = require("../services/universityRules"); // feat/university-rules: hidden students' comments
+            postObj.comments = postObj.comments.filter(comment => comment !== null && comment !== undefined && !campus.hiddenFrom("social", comment.user?._id || comment.user, userId));
           } else {
             postObj.comments = [];
           }
@@ -780,6 +783,8 @@ router.get('/profile/:userId', auth, async (req, res) => {
   try {
     const userId = req.params.userId;
     const currentUserId = req.user._id;
+    // feat/university-rules: a student whose campus rule hides their content: not shown to others
+    if (require("../services/universityRules").hiddenFrom("social", userId, currentUserId)) return res.status(404).json({ error: "User not found", message: "User not found" });
 
     // Check if current user has blocked this user
     const isBlocked = await BlockedUser.findOne({
@@ -1282,7 +1287,8 @@ router.get('/users/mention-search', auth, async (req, res) => {
     }
 
     const searchRegex = new RegExp('^' + q.trim().slice(0, 50).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i'); // input escaped
-    const hidden = await require("../services/suspension").hiddenOwners(); // suspension batch 2: locked accounts can't be mentioned
+    const hidden = new Set(await require("../services/suspension").hiddenOwners()); // suspension batch 2: locked accounts can't be mentioned
+    for (const id of require("../services/universityRules").hiddenAuthors("social")) hidden.add(id); // feat/university-rules
 
     const users = await User.find({
       _id: { $in: connectionIds.filter((id) => !hidden.has(String(id))) },
@@ -1369,8 +1375,16 @@ router.get('/posts/:id', auth, async (req, res) => {
       .populate('likes', 'name profileImage');
     
     // feat/account-suspension: a suspended author's post is hidden
-    if (!post || await require("../services/suspension").isHidden(post.author?._id || post.author)) {
+    if (!post || await require("../services/suspension").isHidden(post.author?._id || post.author)
+      || require("../services/universityRules").hiddenFrom("social", post.author?._id || post.author, req.userId)) { // feat/university-rules
       return res.status(404).json({ error: "Post not found" });
+    }
+    // feat/university-rules: comments by students whose campus rule hides them (a plain copy; nothing saved)
+    const campus = require("../services/universityRules");
+    if (Array.isArray(post.comments) && campus.hiddenAuthors("social").length) {
+      const out = typeof post.toObject === "function" ? post.toObject() : { ...post };
+      out.comments = (out.comments || []).filter((c) => !campus.hiddenFrom("social", c?.user?._id || c?.user, req.userId));
+      return res.json(out);
     }
     
     res.json(post);
@@ -1402,7 +1416,7 @@ const hotScore = (c, now) => (engagement(c) + 1) / Math.pow(Math.max(0, (now - n
 const safetyOn = (req) => !isGuestReq(req) && featureFlags.isEnabled('confessionSafety', { id: String(req.user?._id || req.userId || ''), role: req.userRole });
 const myIdOf = (req) => (isGuestReq(req) ? '' : String(req.user?._id || req.user?.id || ''));
 // a comment others may see: live (or written before statuses existed); my own held comment is shown to me
-const commentVisible = (c, meId) => Confession.isLive(c) || (!!meId && String(c?.user?._id || c?.user || '') === meId);
+const commentVisible = (c, meId) => (Confession.isLive(c) && !require("../services/universityRules").hiddenFrom("social", c?.user?._id || c?.user, meId)) || (!!meId && String(c?.user?._id || c?.user || '') === String(meId)); // feat/university-rules: hidden students' comments
 // the confessions a viewer may see: live ones, plus their own held ("under review") ones
 // the sender of confession mention notifications: no real account, so nobody learns who commented
 const ANON_CONFESSION_SENDER = new mongoose.Types.ObjectId(require('../config/notificationCategories').ANON_CONFESSION_SENDER_ID);
@@ -1893,6 +1907,7 @@ router.get('/confessions/feed', auth, async (req, res) => {
     // feat/account-suspension: suspended authors' confessions are left out
     const hiddenConfessors = await require("../services/suspension").ownerNin("authorId");
     if (hiddenConfessors.authorId) filter.$and.push(hiddenConfessors);
+    { const campusNin = require("../services/universityRules").nin("social", "authorId", req.userId); if (campusNin.authorId) filter.$and.push(campusNin); } // feat/university-rules
 
     // Ranked feed choices are available independently of the composer and card rollout.
     const v2 = v2On(req);
@@ -2274,6 +2289,7 @@ router.get('/stories', auth, async (req, res) => {
       if (!story.author) continue;
       
       const storyAuthorId = story.author._id.toString();
+      if (require("../services/universityRules").hiddenFrom("social", storyAuthorId, currentUserId)) continue; // feat/university-rules
       const canView = await canViewStories(currentUserId, storyAuthorId);
       
       if (canView) {
@@ -2566,6 +2582,7 @@ router.get('/users/search', async (req, res) => {
     // feat/account-suspension: suspended accounts don't show in search
     const hiddenUsers = await require("../services/suspension").ownerNin("_id");
     if (hiddenUsers._id) query.$and = [...(query.$and || []), hiddenUsers];
+    { const campusNin = require("../services/universityRules").nin("social", "_id", req.userId); if (campusNin._id) query.$and = [...(query.$and || []), campusNin]; } // feat/university-rules
 
     // Get total count for pagination
     const total = await User.countDocuments(query);

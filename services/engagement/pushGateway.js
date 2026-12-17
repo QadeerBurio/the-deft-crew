@@ -28,6 +28,8 @@ async function send(userId, msg) {
   } = msg;
   // Emoji / dot / sound follow the feature (new offer = 🤑 + deal sound)
   const mood = featureMood(type, msg.mood);
+  // feat/university-rules: a push of a group switched off for the student's campus is not sent (admin tests exempt)
+  if (!skipCaps && !require('../universityRules').pushAllowed(userId, type, data)) return { sent: false, reason: 'campus_rule' };
 
   try {
     // Admin/system pushes (skipCaps) don't need an engagement profile.
