@@ -148,6 +148,8 @@ const groupsFor = (userId) => Object.fromEntries(groups.GROUP_KEYS.map((g) => [g
 const hiddenAuthors = (group) => [...(hidden.get(group) || [])];
 const isHidden = (group, userId) => !!userId && !!hidden.get(group)?.has(String(userId));
 function pushAllowed(userId, type, data) {
+  // phase 3: "campaigns" switches off receiving every admin campaign, whatever its category
+  if (String(type || "") === "campaign" && groups.isGroup("campaigns") && groupOff("campaigns", userId)) return false;
   const g = groups.groupOfPush(type, data);
   return !g || !groupOff(g, userId);
 }
@@ -229,6 +231,13 @@ function whatTheyLose(kind, key, hideExisting) {
   if (e.homeTools.includes("dashboard")) out.push("no \"skillsshare\" in Home tools");
   if (e.campus.includes("Dashboard")) out.push("no SkillsShare on the Campus tab");
   if ((e.buttons || []).includes("aiAssistant")) out.push("no AI assistant button on Home");
+  // phase 2 / 3 entry points (registry: explore, homeTools, campus, cards)
+  for (const x of e.explore.filter((v) => v !== "Social")) out.push(`no ${x === "Brands" ? "discounts" : x === "Travelling" ? "travel" : x.toLowerCase()} tile in Explore`);
+  for (const x of e.homeTools.filter((v) => !["social", "dashboard"].includes(v))) out.push(`no "${x === "discount" ? "discounts" : x === "traveling" ? "travel" : x === "scholar" ? "scholarships" : x}" in Home tools`);
+  for (const x of e.campus.filter((v) => v !== "Dashboard")) out.push(`no ${x === "Career" ? "jobs" : x === "ResumeDashboard" ? "resume" : x === "Exchange" ? "scholarships" : x} on the Campus tab`);
+  if ((e.cards || []).includes("dailyDrop")) out.push("no daily drop card or streak on Home");
+  if ((e.cards || []).includes("crewDaily")) out.push("no crew card on Home");
+  if (g.displayOnly) out.push("everything still counts: the streak, the daily drop, points earned elsewhere, badges and levels");
   if (g.pushTypes.length) out.push(`no ${g.label} notifications`);
   if (g.content) out.push(hideExisting ? "their existing posts / listings are hidden from other students while the rule is on" : "their existing posts / listings stay visible to others");
   out.push('a link or an old notification into it shows "this isn\'t available for your campus yet"');

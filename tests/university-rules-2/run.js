@@ -99,7 +99,7 @@ const PHASE2 = ["discounts", "rewards", "loyalty", "surpriseBox", "events", "job
   await access.load();
 
   console.log("── the registry");
-  check("12 groups: phase 1 + discounts, rewards, loyalty, Surprise Box, events, jobs, resume, scholarships", groups.GROUP_KEYS.join() === "social,messages,skillshare,ai," + PHASE2.join());
+  check("12 groups: phase 1 + discounts, rewards, loyalty, Surprise Box, events, jobs, resume, scholarships", groups.GROUP_KEYS.slice(0, 12).join() === "social,messages,skillshare,ai," + PHASE2.join());
   check("pushes map to their group", groups.groupOfPush("new_job") === "jobs" && groups.groupOfPush("new_offer") === "discounts" && groups.groupOfPush("loyalty") === "loyalty" && groups.groupOfPush("scholarship") === "scholarships" && groups.groupOfPush("try_resume") === "resume");
   check("own tickets / bookings / payments / redemptions: no group (never dropped)", ["Event", "event", "Booking", "Payment", "redemption", "System"].every((t) => groups.groupOfPush(t) === null));
   check("campaigns by category: deals near you → discounts, events, rewards; campus news / tdc news → none",
@@ -109,7 +109,7 @@ const PHASE2 = ["discounts", "rewards", "loyalty", "surpriseBox", "events", "job
     && groups.groupOfRoute("ResumeBuilder") === "resume" && groups.groupOfRoute("Exchange") === "scholarships" && groups.groupOfRoute("SurpriseBoxes") === "surpriseBox" && groups.groupOfRoute("Rewards") === "rewards");
   check("dependencies said (never switched together): rewards, loyalty, Surprise Box need discounts; jobs need resume",
     ["rewards", "loyalty", "surpriseBox"].every((g) => groups.GROUPS[g].needs.includes("discounts")) && groups.GROUPS.jobs.needs.includes("resume"));
-  check("points, streaks, the daily drop, travel: not in phase 2 (phase 3)", !groups.GROUP_KEYS.some((g) => /points|streak|drop|travel/.test(g)));
+  check("points, streaks, the daily drop, travel: not in phase 2 (they come in phase 3)", !groups.GROUP_KEYS.slice(0, 12).some((g) => /points|streak|drop|travel/.test(g)));
 
   console.log("── restrict each phase 2 group for Mehran");
   for (const key of PHASE2) {

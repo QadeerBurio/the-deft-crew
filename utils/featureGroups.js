@@ -143,6 +143,68 @@ Object.assign(GROUPS, {
   },
 });
 
+// Phase 3 (owner, 17 Dec 2026): travel, AI travel, crew / ambassador / invites, membership (DeftPro), campaign receiving,
+// points / streaks / the daily drop. Points is display only: nothing a student does stops counting (the drop, the
+// streak, points from other features, badges, levels); the student just doesn't see that UI and gets no such pushes.
+// Never gated anywhere: a booking a student already has (view, cancel), a payment, a credential's public check.
+Object.assign(GROUPS, {
+  travel: {
+    label: "Travel",
+    what: "Travel packages and booking new trips (a booking a student already has stays reachable).",
+    flags: [],
+    pushTypes: ["try_traveling", "travel", "travel_package"],
+    routes: ["Travelling", "Booking"],
+    entries: { tabs: [], explore: ["Travelling"], homeTools: ["traveling"], campus: [] },
+    content: false, phase: 3, needs: [],
+  },
+  aiTravel: {
+    label: "AI travel planner",
+    what: "Planning a trip by chatting with the AI (inside Travel).",
+    flags: [],
+    pushTypes: [],
+    routes: [],
+    entries: { tabs: [], explore: [], homeTools: [], campus: [] },
+    content: false, phase: 3, needs: ["travel"],
+  },
+  crew: {
+    label: "Crew, ambassadors & invites",
+    what: "The campus ambassador programme, squad missions, invite links and their rewards, the ambassador popup.",
+    flags: ["ambassadorV2", "ambassadorPopupV1", "growthV2", "squadMission"],
+    pushTypes: ["crew", "ambassador", "squad", "referral_joined", "invite"],
+    routes: ["AmbassadorIntro", "AmbassadorApply", "AmbassadorHub"],
+    entries: { tabs: [], explore: [], homeTools: [], campus: [], cards: ["crewDaily"] },
+    content: false, phase: 3, needs: [],
+  },
+  membership: {
+    label: "Membership (DeftPro)",
+    what: "DeftPro and the membership tiers: upgrading and their pages (a student's own card and payments stay).",
+    flags: [],
+    pushTypes: ["membership", "deftpro", "upgrade"],
+    routes: ["DeftPro", "FounderCircle", "MainCharacter"],
+    entries: { tabs: [], explore: [], homeTools: [], campus: [] },
+    content: false, phase: 3, needs: [],
+  },
+  campaigns: {
+    label: "Push campaigns (receiving)",
+    what: "Receiving the admins' push campaigns, of any category.",
+    flags: [],
+    pushTypes: ["campaign"],
+    routes: [],
+    entries: { tabs: [], explore: [], homeTools: [], campus: [] },
+    content: false, phase: 3, needs: [],
+  },
+  points: {
+    label: "Points, streaks & the daily drop",
+    what: "Seeing points, levels, badges, the streak and the daily drop. Display only: everything still counts (the streak, the drop, points earned elsewhere, badges), and their pushes stop.",
+    flags: [],
+    pushTypes: ["daily_drop", "streak", "streak_milestone", "streak_warning", "streak_broken", "freeze_used", "freeze_reset", "points", "rs",
+      "level_up", "badge", "badge_earned", "tier_unlocked", "card_sorted", "fully_sorted"],
+    routes: ["Points", "WhyPoints", "Badges"],
+    entries: { tabs: [], explore: [], homeTools: [], campus: [], cards: ["dailyDrop", "streak"] },
+    content: false, phase: 3, needs: [], displayOnly: true,
+  },
+});
+
 const NEVER_FLAGS = ["accountStatusEnforce", "socketTokenRequired", "adminRbacEnforce", "adminSessionsV1", "referralVerifyGate", "launchV2", "launchLinks"];
 const NEVER_PUSH_TYPES = ["System", "system", "Security", "security", "Payment", "payment", "transaction", "transactional", "Card", "Booking",
   "account", "account_suspended", "account_active", "suspension", "Welcome", "app_update", "alert", "redemption"];
@@ -160,6 +222,7 @@ const groupsOfFlag = (flag) => GROUP_KEYS.filter((g) => GROUPS[g].flags.includes
 function groupOfPush(type, data) {
   const t = String(type || "");
   if (!t || NEVER_PUSH_TYPES.includes(t)) return null;
+  // a campaign: the group of its category (deals → discounts …); "campaigns" (receiving any) is checked as well
   if (t === "campaign") return CAMPAIGN_GROUP[data && data.category] || null;
   if (GROUPS.messages.pushTypes.includes(t)) {
     const route = data && data.route;
