@@ -1085,7 +1085,11 @@ router.get('/voucher-campaigns', async (req, res, next) => {
 
 router.post('/voucher-campaigns', async (req, res, next) => {
   try {
-    const campaign = await VoucherCampaign.create({ ...await voucherCampaigns.validate(req.body || {}), createdBy: req.userId });
+    const fields = await voucherCampaigns.validate(req.body || {});
+    // fix/brand-voucher-visibility: an open / draw / spin campaign tells the students it's for ("a new voucher for you"),
+    // now if it's live, else when it's activated
+    const campaign = await VoucherCampaign.create({ ...fields, createdBy: req.userId, announcement: voucherCampaigns.announcementFor(fields) });
+    if (campaign.announcement?.status === 'queued') rewardAnnouncements.kick();
     await recordSafe('voucher.campaign.created', String(campaign._id), { actor: req.userId, subject: { kind: 'VoucherCampaign', id: campaign._id } });
     const { unlockDigest, ...created } = campaign.toObject();
     res.status(201).json(created);
@@ -1101,7 +1105,12 @@ router.patch('/voucher-campaigns/:id', async (req, res, next) => {
     const current = await VoucherCampaign.findById(req.params.id).lean();
     if (!current) return res.sendStatus(404);
     if (req.body.active && !voucherCampaigns.approvalReady(current)) return res.status(409).json({ message: 'Complete campaign approvals before activating it.' });
-    const campaign = await VoucherCampaign.findByIdAndUpdate(req.params.id, { $set: { active: req.body.active } }, { returnDocument: 'after' });
+    let campaign = await VoucherCampaign.findByIdAndUpdate(req.params.id, { $set: { active: req.body.active } }, { returnDocument: 'after' });
+    // fix/brand-voucher-visibility: activated → its announcement starts (or continues where a pause stopped it)
+    if (campaign.active && campaign.announcement?.status === 'draft') {
+      campaign = (await VoucherCampaign.findOneAndUpdate({ _id: campaign._id, 'announcement.status': 'draft' }, { $set: { 'announcement.status': 'queued', 'announcement.leaseUntil': null } }, { returnDocument: 'after' })) || campaign;
+      rewardAnnouncements.kick();
+    }
     await recordSafe('voucher.campaign.status', randomUUID(), { actor: req.userId, subject: { kind: 'VoucherCampaign', id: campaign._id }, data: { active: campaign.active } });
     res.json(campaign);
   } catch (error) { next(error); }
