@@ -39,6 +39,12 @@ router.put("/mine", auth, async (req, res) => {
     if (!u || u.status !== "approved" || !unis.isLocal(u)) return fail(res, 400, "UNIVERSITY_NOT_AVAILABLE", "Pick a university from the list");
     const me = await User.findById(req.userId).select("role university").lean();
     if (!me || me.role !== "student") return fail(res, 403, "STUDENTS_ONLY", "Only students have a university");
+    // feat/university-rules: a rule lists the old or new university: the change waits for an admin
+    const held = await require("../services/universityChangeLock").held(req.userId, u._id, "profile");
+    if (held) {
+      const cur = me.university ? await University.findById(me.university).lean() : null;
+      return ok(res, { university: cur ? unis.view(cur) : null, pending: true, requested: unis.view(u), message: "your new university needs an admin's OK first: we'll switch it once it's approved" }, 202);
+    }
     await User.updateOne({ _id: req.userId }, { $set: { university: u._id, universityName: u.name } });
     await unis.recount([me.university, u._id]);
     ok(res, { university: unis.view(u) });

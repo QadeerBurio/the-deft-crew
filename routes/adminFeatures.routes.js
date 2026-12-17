@@ -21,6 +21,7 @@ const mongoose = require("mongoose");
 const auth = require("../middleware/auth.middleware");
 const User = require("../models/User");
 const access = require("../services/featureAccess");
+const uniRules = require("../services/universityRules"); // feat/university-rules
 
 const router = express.Router();
 const isId = (v) => mongoose.Types.ObjectId.isValid(String(v || ""));
@@ -44,6 +45,7 @@ const handle = (fn) => async (req, res) => {
     ok(req, res, await fn(req));
   } catch (err) {
     if (err instanceof access.FeatureAccessError) return fail(req, res, err.status, err.code, err.message);
+    if (err instanceof uniRules.RuleError) return fail(req, res, err.status, err.code, err.message);
     console.error("[admin-features]", err.message);
     fail(req, res, 500, "SERVER_ERROR", "Something went wrong");
   }
@@ -72,6 +74,44 @@ router.post("/bulk", handle(async (req) => access.bulk({
 
 router.get("/flag/:flag", handle(async (req) => access.listFlag(req.params.flag, { offset: req.query.offset, limit: req.query.limit })));
 
+// ---------- feat/university-rules: features switched off for some universities (counts only, never a student) ----------
+//   GET    /university-rules                 every rule (active first): target, universities, who / when / why, students
+//   GET    /university-rules/targets         the groups (and student flags) a rule can switch off, in plain words
+//   GET    /university-rules/universities?q= the picker: approved universities, and unmatched names ("merge first")
+//   POST   /university-rules/preview         { target, universityIds, hideExisting } → counts, "what they will see"
+//   POST   /university-rules                 { target, universityIds, hideExisting, reason } (restrict only for now)
+//   DELETE /university-rules/:id             { reason } → removed: everything shows again
+//   GET    /university-changes               students' changes of university waiting for an OK
+//   POST   /university-changes/:id           { approve: true | false, reason }
+router.get("/university-rules", handle(async () => uniRules.list()));
+router.get("/university-rules/targets", handle(async () => {
+  const fg = require("../utils/featureGroups");
+  const flags = require("../config/featureFlags");
+  return {
+    groups: fg.GROUP_KEYS.map((k) => ({ key: k, label: fg.GROUPS[k].label, what: fg.GROUPS[k].what, content: fg.GROUPS[k].content, flags: fg.GROUPS[k].flags })),
+    flags: Object.keys(flags.FLAGS).filter((k) => flags.FLAGS[k].grant && flags.FLAGS[k].grant.roles.includes("student") && !fg.NEVER_FLAGS.includes(k))
+      .map((k) => ({ key: k, label: flags.FLAGS[k].grant.label, groups: fg.groupsOfFlag(k) })),
+  };
+}));
+router.get("/university-rules/universities", handle(async (req) => {
+  const University = require("../models/University");
+  const q = String(req.query.q || "").trim().slice(0, 80);
+  if (q.length < 2) return [];
+  const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+  const rows = await University.find({ $or: [{ name: re }, { aliases: re }], mergedInto: null, status: { $ne: "hidden" } }).select("name status city studentCount").sort({ status: 1, name: 1 }).limit(25).lean();
+  return rows.map((u) => ({ id: String(u._id), name: u.name, city: u.city || "", students: u.studentCount || 0, approved: u.status === "approved", mergeFirst: u.status !== "approved" }));
+}));
+router.post("/university-rules/preview", handle(async (req) => uniRules.preview({ target: req.body?.target, universityIds: req.body?.universityIds, hideExisting: req.body?.hideExisting })));
+router.post("/university-rules", handle(async (req) => uniRules.create({
+  adminId: req.userId, target: req.body?.target, universityIds: req.body?.universityIds, effect: req.body?.effect || "restrict",
+  hideExisting: req.body?.hideExisting, reason: req.body?.reason, requestId: req.id,
+})));
+router.delete("/university-rules/:id", handle(async (req) => uniRules.remove({ adminId: req.userId, id: req.params.id, reason: req.body?.reason, requestId: req.id })));
+router.get("/university-changes", handle(async () => require("../services/universityChangeLock").pending()));
+router.post("/university-changes/:id", handle(async (req) => require("../services/universityChangeLock").decide({
+  adminId: req.userId, id: req.params.id, approve: req.body?.approve === true, reason: req.body?.reason, requestId: req.id,
+})));
+
 // Phase A: the permission each admin route needs (middleware/adminAccess.js; shadow mode until adminRbacEnforce)
 require("../middleware/adminAccess").applyPermissions(router, {
   "GET /flags": "features.manage",
@@ -80,6 +120,14 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "PUT /defaults/:flag": "features.manage",
   "POST /bulk": "features.manage",
   "GET /flag/:flag": "features.manage",
+  "GET /university-rules": "features.manage",
+  "GET /university-rules/targets": "features.manage",
+  "GET /university-rules/universities": "features.manage",
+  "POST /university-rules/preview": "features.manage",
+  "POST /university-rules": "features.manage",
+  "DELETE /university-rules/:id": "features.manage",
+  "GET /university-changes": "features.manage",
+  "POST /university-changes/:id": "features.manage",
 }, "adminFeatures.routes.js");
 
 module.exports = router;

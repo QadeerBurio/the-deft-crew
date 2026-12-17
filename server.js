@@ -236,6 +236,8 @@ app.use("/webhooks", require("./routes/shopifyWebhooks"));
 // IMPORTANT: Register webhook routes FIRST
 app.use("/api", featureAccess.waitReady); // until admin feature access has loaded once (at most 5 s after start)
 app.use("/api", require("./middleware/rejectGuestWrites")); // signed-out callers can't write (an allowlist of public routes: login, sign-up, webhooks ...)
+// feat/university-rules: features switched off for some universities (services/featureGates.js): before the routers
+{ const gates = require("./services/featureGates"); for (const p of gates.PREFIXES) app.use(p, gates.mount(p)); }
 app.use("/api/webhooks/woocommerce", require("./routes/storeWebhook.routes")); // connected WooCommerce stores
 app.use("/api/v1/store", require("./routes/storeApi.routes")); // feat/store-connect: the signed order API (custom websites, the WooCommerce plugin)
 app.use("/api/webhooks", require("./routes/webhook.routes"));

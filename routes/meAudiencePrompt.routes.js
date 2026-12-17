@@ -75,6 +75,9 @@ router.post("/audience-prompt", auth, async (req, res) => {
       if (!isId(body.universityId)) return bad(res, "Pick your university from the list");
       const u = await University.findById(body.universityId).lean();
       if (!u || u.status !== "approved" || !unis.isLocal(u)) return bad(res, "Pick your university from the list");
+      // feat/university-rules: a rule lists the old or new university: the change waits for an admin
+      const held = await require("../services/universityChangeLock").held(id, u._id, "audience-prompt");
+      if (held) return res.status(202).set("Cache-Control", "no-store").json({ data: { ...(await statusOf(id)), pending: true, message: "your new university needs an admin's OK first: we'll switch it once it's approved" } });
       const set = { university: u._id, universityName: u.name };
       const cityFromUni = String(u.city || "").trim();
       if (!String(me.city || "").trim() && cityFromUni) set.city = cityFromUni; // never over a city the student set

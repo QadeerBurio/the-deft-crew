@@ -99,6 +99,16 @@ io.on('connection', (socket) => {
         console.error('Missing required fields:', { conversationId, senderId });
         return;
       }
+      // feat/university-rules: messages (or a Skillshare chat) switched off for the sender's campus, or a direct chat
+      // with a student whose messages are off: refused, nothing saved (services/featureGates.js)
+      {
+        const gates = require('../services/featureGates');
+        if (require('../services/universityRules').anyRules()) {
+          const conv = await Conversation.findById(conversationId).select('participants').lean().catch(() => null);
+          const verdict = await gates.socketSendAllowed({ senderId, conversationId, participants: (conv && conv.participants) || [] });
+          if (!verdict.ok) { socket.emit('message_error', { error: verdict.message, code: verdict.code }); return; }
+        }
+      }
 
       const newMessage = new Message({
         conversationId,

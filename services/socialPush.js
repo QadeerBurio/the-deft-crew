@@ -118,6 +118,9 @@ async function sendToStudents(kind, items, studentsIn) {
   const k = KINDS[kind];
   // N-2 (pushBudgetV1): a social push is a broadcast; students over their budget (or in quiet hours) are skipped.
   // Off for everyone: the list is used as it is.
+  // feat/university-rules: students whose campus has this group switched off get none
+  const campus = require("./universityRules");
+  if (campus.anyRules()) studentsIn = studentsIn.filter((s) => campus.pushAllowed(s._id, k.type));
   let students = studentsIn;
   const budget = require("./pushBudget");
   if (budget.configured()) {
