@@ -165,7 +165,7 @@ async function setAccess({ adminId, accountId, flag, enabled, state, reason, req
 // ROLE_DEFAULTS lists. No row means on, so turning a default on without a row changes nothing. The push flags
 // (flags.PUSH_DEFAULTS): on, or off = "not set" (the Railway rules decide, as before the switch existed).
 async function setDefault({ adminId, flag, role = "student", enabled, reason, requestId }) {
-  if (!flags.DEFAULT_ROLES.includes(role)) throw new FeatureAccessError(400, "BAD_ROLE", "Defaults can be set for students, brands, employers and admins (push targeting)");
+  if (!flags.DEFAULT_ROLES.includes(role)) throw new FeatureAccessError(400, "BAD_ROLE", "Defaults can be set for students, brands, employers, organizers and admins (push targeting)");
   if (!flags.defaultable(flag, role)) throw new FeatureAccessError(400, "BAD_FLAG", "This feature has no default for that role");
   if (typeof enabled !== "boolean") throw new FeatureAccessError(400, "BAD_ENABLED", "enabled must be true or false");
   const why = reasonOf(reason);
