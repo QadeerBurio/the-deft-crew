@@ -186,6 +186,31 @@ const audienceMatches = (campaign, student) => eligible(campaign, student) &&
   (!campaign.audience?.universities?.length || student.status === 'Verified');
 const permitted = (campaign, student) => open(campaign) && audienceMatches(campaign, student);
 
+// fix/brand-voucher-visibility: which campaigns tell students they're there ("a new voucher for you"): the ones a student
+// claims in the app. Promo / event-QR campaigns need a code the brand gives out; automatic ones hand themselves out.
+const ANNOUNCED = ['open', 'draw', 'spin'];
+const announces = (campaign) => ANNOUNCED.includes(campaign?.distribution || 'open');
+/** the announcement a new / re-activated campaign starts with (undefined: never announced) */
+const announcementFor = (campaign) => (announces(campaign) ? { status: campaign.active ? 'queued' : 'draft', afterStudent: null, leaseUntil: null } : undefined);
+
+/**
+ * Would this campaign show, claimable, in this student's rewards list right now? The same rules as catalog(): open,
+ * for them (audience, groups, eligibility, no conflicting campaign), a voucher left for them, not claimed or entered,
+ * under the issue limit. student: the fields catalog() reads.
+ */
+async function claimableFor(campaign, student, groups = null) {
+  if (!student || !permitted(campaign, student)) return false;
+  if (!await canJoinGroups(campaign, student, groups || undefined)) return false;
+  const evaluate = evaluator(student);
+  if (!(await evaluate(campaign.eligibility)).eligible || await conflicts(campaign, student, evaluate)) return false;
+  const [already, count, pool, entered] = await Promise.all([
+    RewardRedemption.exists({ voucherCampaign: campaign._id, $or: [{ user: student._id }, { voucherOwner: student._id }] }),
+    campaign.issueLimit ? RewardRedemption.countDocuments({ voucherCampaign: campaign._id }) : 0, options(campaign, student),
+    campaign.distribution === 'draw' ? VoucherDrawEntry.exists({ campaign: campaign._id, user: student._id }) : null,
+  ]);
+  return !entered && !already && pool.length > 0 && (!campaign.issueLimit || count < campaign.issueLimit);
+}
+
 async function conflicts(campaign, student, evaluate = evaluator(student)) {
   if (!campaign.exclusiveGroup) return false;
   if (await RewardRedemption.exists({ voucherConflictGroup: campaign.exclusiveGroup,
@@ -294,4 +319,4 @@ async function enterDraw(id, student) {
   return true;
 }
 
-module.exports = { audienceMatches, approvalReady, open, validate, catalog, claim, enterDraw };
+module.exports = { audienceMatches, approvalReady, open, validate, catalog, claim, enterDraw, claimableFor, announces, announcementFor, ANNOUNCED };

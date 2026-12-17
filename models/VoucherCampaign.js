@@ -50,6 +50,17 @@ const schema = new mongoose.Schema({
     }, { _id: false }), default: undefined,
   },
   createdBy: mongoose.Schema.Types.ObjectId,
+  // fix/brand-voucher-visibility: "a new voucher for you" (inbox + push, the app's popup), like a reward's announcement.
+  // draft = waits for the campaign to go live; queued = being sent in batches (services/engagement/rewardAnnouncements.js);
+  // sent / cancelled = done. Campaigns made before this have none: they are never announced.
+  announcement: {
+    type: new mongoose.Schema({
+      status: { type: String, enum: ['draft', 'queued', 'sent', 'cancelled'] },
+      afterStudent: { type: mongoose.Schema.Types.ObjectId, default: null },
+      leaseUntil: { type: Date, default: null },
+    }, { _id: false }),
+    default: undefined,
+  },
   excludedGroups: [{ type: mongoose.Schema.Types.ObjectId, ref: 'VoucherGroup' }],
   issueLimit: Number,
   completionPoints: Number,
