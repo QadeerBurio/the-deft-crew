@@ -183,7 +183,20 @@ router.post("/logout", fromSite(), (req, res) => {
   res.json({ ok: true });
 });
 
-router.get("/me", fromSite({ write: false }), student, (req, res) => res.json({ user: meOf(req.user) }));
+// fix/health-server (#11): a signed-out visitor (no cookie, or one that no longer signs in) is not an error: 200
+// { user: null }, so the site's every page doesn't log a 401. A suspended / banned account still gets its 401 (the
+// site shows why); a signed-in student gets { user }.
+router.get("/me", fromSite({ write: false }), async (req, res, next) => {
+  try {
+    const t = session.fromCookie(req);
+    if (!t) return res.json({ user: null });
+    const user = await User.findById(t.id).select(ME_FIELDS).populate("university", "name").lean();
+    const lock = user ? accountStatus.lockOf(user) : null;
+    if (lock?.locked) { session.clearCookie(res); return res.status(401).json(accountStatus.lockBody(lock, req)); }
+    if (!user || user.role !== "student") { session.clearCookie(res); return res.json({ user: null }); }
+    return res.json({ user: meOf(user) });
+  } catch (err) { return next(err); }
+});
 
 router.get("/resumes", fromSite({ write: false }), student, wrap(async (req, res) => {
   const Resume = require("../models/Resume");
