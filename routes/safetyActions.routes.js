@@ -66,7 +66,7 @@ router.post("/action/:token", actionLimit, async (req, res) => {
     if (!u) return res.status(404).type("html").send(page("safety link", "<p>this account no longer exists.</p>"));
     const before = { accountStatus: u.accountStatus || "active" };
     if (a.action === "blacklist") {
-      if (!require("../services/adminAccess").isAdminAccount(u)) await User.updateOne({ _id: u._id }, { $set: { accountStatus: "banned", suspensionReason: "confession safety: blacklisted" } });
+      if (!require("../services/adminAccess").isAdminAccount(u)) await require("../services/suspension").applyFrom("confession_blacklist", u._id, { status: "banned", reason: "confession safety: blacklisted", io: req.app.get("io") || null }); // suspension batch 2b
       for (const [kind, value] of [["email", normEmail(u.email)], ["phone", normPhone(u.phone)]]) {
         if (!value) continue;
         try { await Blocklist.create({ kind, hash: sha(value), user: u._id, reason: String(a.reason || "").slice(0, 200) }); }

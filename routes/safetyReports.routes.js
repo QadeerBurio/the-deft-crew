@@ -167,12 +167,13 @@ moderation.patch("/:id", requirePermission("safety.intake.act"), handle(async (r
       $push: { history: { actor: req.user._id, at, action, status, escalation, note } },
     }, { session });
     if (!write.matchedCount) throw staleDecision;
-    return { targetType: report.targetType, targetId: report.targetId, parentId: report.parentId };
+    return { targetType: report.targetType, targetId: report.targetId, parentId: report.parentId, subject: report.subject };
   }).catch((error) => {
     if (error === staleDecision) return [409, "The report changed. Reload it before saving."];
     throw error;
   });
   if (Array.isArray(result)) return fail(res, ...result);
+  if ((action === "ban" || action === "suspend") && result.subject) await require("../services/suspension").settle(result.subject, null, req.app.get("io") || null).catch(() => {});
   if (action === "remove" && result.targetType === "Message") {
     req.app.get("io")?.to(String(result.parentId)).emit("message_deleted", {
       messageId: String(result.targetId), conversationId: String(result.parentId),
@@ -188,13 +189,11 @@ async function applyAction(action, report, now, session) {
     const banned = action === "ban";
     const subject = await User.findById(report.subject).select("role accountStatus").session(session).lean();
     if (!subject || !lockOf({ ...subject, accountStatus: banned ? "banned" : "suspended" }, now).locked) return false;
-    const result = await User.updateOne({ _id: report.subject, role: { $ne: "admin" },
-      ...(banned ? {} : { accountStatus: { $ne: "banned" } }) }, { $set: {
-      accountStatus: banned ? "banned" : "suspended",
-      suspensionExpiry: banned ? null : new Date(now.getTime() + 86400000),
-      suspensionReason: "Safety moderation decision",
-    } }, { session });
-    return !!result.matchedCount;
+    // suspension batch 2b: through services/suspension (history row); caches, sockets and chat streams after the commit
+    return require("../services/suspension").applyFrom("safety_report", report.subject, {
+      status: banned ? "banned" : "suspended", until: banned ? null : new Date(now.getTime() + 86400000),
+      reason: "Safety moderation decision", extraSet: banned ? { suspensionExpiry: null } : {},
+      filter: { role: { $ne: "admin" }, ...(banned ? {} : { accountStatus: { $ne: "banned" } }) }, session, now });
   }
   const { targetType, targetId, parentId } = report;
   const status = action === "restrict" ? "hidden" : "removed";

@@ -41,7 +41,8 @@ async function addStrike(userId, { reason = "", ref = "", severe = false, conten
   const strikes = (u.confessionStrikes || []).filter((s) => s.at && now - new Date(s.at).getTime() <= STRIKE_WINDOW).length;
   if ((severe || strikes >= 3) && !require("./adminAccess").isAdminAccount(u)) {
     const banUntil = await setBan(userId, LONG_BAN, u.confessionBanUntil);
-    await User.updateOne({ _id: userId }, { $set: { accountStatus: "suspended", suspensionReason: severe ? `confession safety: ${reason}` : "confession safety: 3 strikes", suspensionExpiry: null } });
+    // suspension batch 2b: through services/suspension (history row, caches, sockets and chat streams), same rule (no end)
+    await require("./suspension").applyFrom("confession_strikes", userId, { status: "suspended", until: null, reason: severe ? `confession safety: ${reason}` : "confession safety: 3 strikes" });
     await alerts.send(severe ? "severe" : "suspension", { userId, reason: severe ? reason : `3 strikes (latest: ${reason})`, content, evidence, contentId });
     return { strikes, action: "suspended", banUntil };
   }
@@ -82,7 +83,7 @@ async function markFalseReport(userId) {
 
 /** Restore (admin / e-mail link): active again, strikes and bans cleared. */
 async function restore(userId) {
-  await User.updateOne({ _id: userId }, { $set: { accountStatus: "active", suspensionReason: "", suspensionExpiry: null, confessionBanUntil: null, confessionStrikes: [], confessionBlocks: [] } });
+  await require("./suspension").applyFrom("confession_strikes", userId, { status: "active", reason: "restored", extraSet: { confessionBanUntil: null, confessionStrikes: [], confessionBlocks: [] } }); // suspension batch 2b
 }
 
 module.exports = { addStrike, noteBlocked, markFalseReport, restore, bannedUntil, STRIKE_WINDOW };

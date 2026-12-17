@@ -20,6 +20,8 @@ class StreamingService {
      * Streams chat completions token-by-token using SSE data frames.
      */
     async streamChatCompletion(systemInstruction, userMessage, historyMessages = [], res, onComplete) {
+        if (res.writableEnded)
+            return; // suspension batch 2: ended before the model was asked
         if (!openai_service_1.openaiService.openaiClient) {
             res.write(`data: ${JSON.stringify({ error: 'OpenAI API key missing' })}\n\n`);
             if (typeof res.flush === 'function') {
@@ -43,6 +45,11 @@ class StreamingService {
             });
             let fullText = '';
             for await (const chunk of stream) {
+                // suspension batch 2: the reply was ended from outside (account locked): stop reading, save nothing
+                if (res.writableEnded) {
+                    stream.controller?.abort?.();
+                    return;
+                }
                 const token = chunk.choices[0]?.delta?.content || '';
                 if (token) {
                     fullText += token;
@@ -67,6 +74,8 @@ class StreamingService {
             }
         }
         catch (err) {
+            if (res.writableEnded)
+                return;
             logger_1.logger.error('Error encountered during SSE streaming:', err.message);
             res.write(`data: ${JSON.stringify({ error: err.message || 'Stream generation failed' })}\n\n`);
             if (typeof res.flush === 'function') {
@@ -74,7 +83,8 @@ class StreamingService {
             }
         }
         finally {
-            res.end();
+            if (!res.writableEnded)
+                res.end();
         }
     }
 }

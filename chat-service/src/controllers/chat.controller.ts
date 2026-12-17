@@ -139,6 +139,19 @@ export const postStream = asyncHandler(async (req: AuthenticatedRequest, res: Re
   const startTime = Date.now();
   const user = req.user || ({ id: 'guest-user', name: 'Guest Student', role: 'guest', isGuest: true } as AuthenticatedUser);
 
+  // suspension batch 2: a signed-in user's live stream ends when their account is suspended or banned (main server:
+  // services/suspension.js afterChange → dropStreams)
+  let untrack: () => void = () => {};
+  if (!user.isGuest && user.id && user.id !== 'guest-user') {
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    untrack = require('../../../services/suspension').trackStream(user.id, () => {
+      if (res.writableEnded) return;
+      res.write(`data: ${JSON.stringify({ error: 'Your account is paused.', code: 'ACCOUNT_LOCKED' })}\n\n`);
+      res.end();
+    });
+    res.on('close', () => untrack());
+  }
+
   try {
     // Setup SSE connection headers immediately to register millisecond-level startup connection response
     streamingService.setupSSEHeaders(res);
@@ -250,6 +263,7 @@ Greet the user by their name if they greet you or if context is appropriate.
       }
     );
   } catch (err: any) {
+    if (res.writableEnded) return;
     logger.error('Fatal error in postStream controller:', err.message);
     if (!res.headersSent) {
       streamingService.setupSSEHeaders(res);

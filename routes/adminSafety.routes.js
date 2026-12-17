@@ -126,6 +126,7 @@ async function setStatus(confessionId, commentId, status, reason) {
   return (r.matchedCount ?? r.n ?? 1) > 0;
 }
 
+const ioRef = { io: null }; // the socket.io server (set per request below)
 async function accountAction(userId, action, note, adminId) {
   if (!userId) return null;
   const u = await User.findById(userId).select("role accountStatus confessionBanUntil").lean();
@@ -137,11 +138,12 @@ async function accountAction(userId, action, note, adminId) {
   }
   if (action === "suspend24h" || action === "suspend7d") {
     const until = new Date(Date.now() + (action === "suspend24h" ? 24 : 168) * H);
-    await User.updateOne({ _id: userId }, { $set: { accountStatus: "suspended", suspensionExpiry: until, suspensionReason: String(note || "community rules").slice(0, 200), confessionBanUntil: until } });
+    // suspension batch 2b: through services/suspension (history row, caches, sockets and chat streams), same rules
+    await require("../services/suspension").applyFrom("admin_safety", userId, { status: "suspended", until, reason: String(note || "community rules"), by: adminId, extraSet: { confessionBanUntil: until }, io: ioRef.io });
     return "suspended";
   }
   if (action === "ban") {
-    await User.updateOne({ _id: userId }, { $set: { accountStatus: "banned", suspensionReason: String(note || "community rules").slice(0, 200) } });
+    await require("../services/suspension").applyFrom("admin_safety", userId, { status: "banned", reason: String(note || "community rules"), by: adminId, io: ioRef.io });
     return "banned";
   }
   return null;
@@ -171,6 +173,7 @@ router.post("/:reportId/resolve", async (req, res) => {
       if (c.kind === "post_comment") await Post.updateOne({ _id: c.postId }, { $pull: { comments: { _id: c.commentId } } });
       contentStatus = "removed";
     }
+    ioRef.io = req.app.get("io") || null;
     const account = action === "approve" || action === "remove" ? null : await accountAction(c.authorId, action, note, req.user._id);
     await Report.updateOne({ _id: r._id }, { $set: { status: action === "approve" ? "rejected" : "resolved", actionTaken: TAKEN[action], adminNotes: String(note).slice(0, 1000), resolvedAt: new Date(), resolvedBy: req.user._id } });
     await actionLog.recordSafe({ admin: req.user._id, action: `safety.report.${action}`, targetType: "Report", targetId: String(r._id), before, after: { reportStatus: action === "approve" ? "rejected" : "resolved", contentStatus, account }, reason: String(note).slice(0, 300), requestId: req.id });

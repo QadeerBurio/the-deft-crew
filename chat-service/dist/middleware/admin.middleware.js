@@ -7,6 +7,7 @@ const adminMiddleware = (req, res, next) => {
         return;
     }
     // Phase A: the assistant's knowledge base and sync need features.manage (main server: services/adminAccess.js)
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
     const access = require('../../../services/adminAccess');
     const d = access.decide({ _id: req.user.id, role: req.user.dbRole || req.user.role, adminAccess: req.user.adminAccess }, 'features.manage', `${req.method} /api/v1${req.baseUrl || ''}${req.path || ''}`);
     if (!d.allowed) {
