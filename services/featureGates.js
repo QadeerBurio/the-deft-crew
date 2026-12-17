@@ -16,6 +16,9 @@ const rules = require("./universityRules");
 const MESSAGE = "this isn't available for your campus yet";
 const TARGET_OFF = "this student can't get messages right now";
 const NOT_FOUND = "__404__";
+// the { success, data, requestId } envelope some routers answer with (loyalty, Surprise Box, career)
+const env = (data) => (req) => ({ success: true, data, requestId: req.id || null });
+const JOBS_PAGE = { recommendations: [], total: 0, page: 1, totalPages: 0 };
 
 // [method, path pattern (relative to the mount), group | null (never gated), empty answer for an older app's read]
 const ROUTES = {
@@ -67,6 +70,74 @@ const ROUTES = {
     ["GET", /^\/messages\/[^/]+$/, "skillshare", { success: true, messages: [], pagination: { page: 1, limit: 50, total: 0 } }],
     ["*", /^\//, "skillshare"],
   ],
+  // ---------- phase 2 (owner, 17 Dec 2026) ----------
+  "/api/offers": [
+    ["GET", /^\/claimed$/, "discounts", []], ["GET", /^\/brand\/[^/]+$/, "discounts", []], ["GET", /^\/summary$/, "discounts", {}],
+    ["GET", /^\/my-total-savings$/, "discounts", { totalSaved: 0, redemptionCount: 0 }], ["GET", /^\/my-redemptions$/, "discounts", { redemptions: [] }],
+    ["GET", /^\/images\/all$/, "discounts", { success: true, count: 0, approvedBrandOffers: 0, offers: [] }], ["GET", /^\/brandss$/, "discounts", { success: true, count: 0, brands: [] }],
+    ["GET", /^\/can-scan\/[^/]+$/, "discounts", { canScan: false, message: MESSAGE }],
+    ["*", /^\//, "discounts"],
+  ],
+  "/api/brands": [
+    ["GET", /^\/$/, "discounts", []], ["GET", /^\/cities$/, "discounts", { success: true, default: "All", total: 0, cities: [] }], ["GET", /^\/nearby$/, "discounts", []],
+    ["GET", /^\/[^/]+\/offers$/, "discounts", []], ["GET", /^\/[^/]+\/offers\/details$/, "discounts", { success: true, offers: [], stats: {} }],
+    ["GET", /^\/brand\/[^/]+$/, "discounts", { success: true, count: 0, branches: [] }],
+    ["*", /^\//, "discounts"],
+  ],
+  "/api/branches": [["GET", /^\/brand\/[^/]+$/, "discounts", { success: true, count: 0, branches: [] }], ["*", /^\//, "discounts"]],
+  "/api/promo-codes": [["GET", /^\/my-codes$/, "discounts", { success: true, count: 0, promoCodes: [] }], ["*", /^\//, "discounts"]],
+  "/api/engagement": [ // only the rewards part: points, streaks and the daily drop are phase 3
+    ["GET", /^\/rewards$/, "rewards", []], ["GET", /^\/rewards\/birthday$/, "rewards", { birthday: null }], ["GET", /^\/rewards\/my-redemptions$/, "rewards", []],
+    ["PUT", /^\/rewards\/birthday$/, "rewards"], ["POST", /^\/rewards\/[^/]+\/redeem$/, "rewards"], ["POST", /^\/voucher-campaigns\/[^/]+\/claim$/, "rewards"],
+    ["POST", /^\/rewards\/redemptions\/[^/]+\/(counter|gift)$/, "rewards"], ["POST", /^\/rewards\/gifts\/accept$/, "rewards"],
+  ],
+  "/api/loyalty": [
+    ["GET", /^\/me\/credits$/, "loyalty", env({ enabled: false, credits: [] })], ["GET", /^\/me\/cards$/, "loyalty", env({ enabled: false, cards: [] })],
+    ["GET", /^\/programs\/active$/, "loyalty", env({ enabled: false, programs: [] })],
+    ["*", /^\//, "loyalty"],
+  ],
+  "/api/surplus": [
+    ["GET", /^\/listings$/, "surpriseBox", env({ listings: [], city: null, scope: "all" })], ["GET", /^\/orders\/me$/, "surpriseBox", env([])],
+    ["GET", /^\/support-cases\/me$/, "surpriseBox", env([])],
+    ["*", /^\//, "surpriseBox"],
+  ],
+  "/api/events": [
+    // never: a ticket a student already has, its dispute (money)
+    ["GET", /^\/ticket\/[^/]+$/, null], ["GET", /^\/registrations\/[^/]+\/ticket$/, null], ["*", /^\/registrations\/[^/]+\/dispute$/, null],
+    ["GET", /^\/feed$/, "events", { events: [], pagination: { total: 0, page: 1, pages: 0 } }], ["GET", /^\/latest$/, "events", []], ["GET", /^\/search$/, "events", []],
+    ["GET", /^\/category\/[^/]+$/, "events", []], ["GET", /^\/provider\/[^/]+$/, "events", []], ["GET", /^\/my-registrations$/, "events", []],
+    ["GET", /^\/my-registrations\/details$/, "events", []], ["GET", /^\/notifications$/, "events", []], ["GET", /^\/notifications\/unread\/count$/, "events", { count: 0 }],
+    ["GET", /^\/categories$/, "events", { categories: [] }], ["GET", /^\/cities$/, "events", { cities: [] }],
+    ["*", /^\//, "events"],
+  ],
+  "/api/jobs": [
+    ["GET", /^\/all$/, "jobs", []], ["GET", /^\/my-applications$/, "jobs", []], ["GET", /^\/recommendations$/, "jobs", JOBS_PAGE],
+    ["GET", /^\/recommendations\/top$/, "jobs", { recommendations: [], total: 0, hasResume: false }], ["GET", /^\/recommendations\/[^/]+$/, "jobs", JOBS_PAGE],
+    ["GET", /^\/feed$/, "jobs", { jobs: [], total: 0, page: 1, totalPages: 0, hasResume: false }], ["GET", /^\/similar\/[^/]+$/, "jobs", { success: true, jobs: [], total: 0 }],
+    ["GET", /^\/bookmarks$/, "jobs", { success: true, bookmarks: [], total: 0 }], ["GET", /^\/interviews\/upcoming$/, "jobs", []],
+    ["GET", /^\/public\/all$/, "jobs", { jobs: [], total: 0, page: 1, totalPages: 0 }], ["GET", /^\/public\/tdc$/, "jobs", { jobs: [], total: 0, page: 1, totalPages: 0 }],
+    ["GET", /^\/public\/cities$/, "jobs", { cities: [] }],
+    ["GET", /^\/public\/filters$/, "jobs", { departments: [], categories: [], types: [], locations: [], locationTypes: [], experienceLevels: [] }],
+    ["*", /^\//, "jobs"],
+  ],
+  "/api/career": [
+    ["GET", /^\/applications\/me$/, "jobs", env({ enabled: false, applications: [] })], ["GET", /^\/outcomes\/me$/, "jobs", env({ enabled: false, outcomes: [] })],
+    ["GET", /^\/resume\/versions$/, "jobs", env([])],
+    ["*", /^\//, "jobs"],
+  ],
+  "/api/resume": [
+    ["GET", /^\/$/, "resume", { success: true, data: [], creationsUsed: 0, maxCreations: 2 }], ["GET", /^\/primary$/, "resume", { success: true, data: null }],
+    ["GET", /^\/templates\/hidden$/, "resume", { ok: true, data: { hidden: [] } }],
+    ["*", /^\//, "resume"],
+  ],
+  "/api/admissions": [
+    ["GET", /^\/$/, "scholarships", { success: true, items: [], total: 0, facets: { countries: [], levels: [] } }], ["GET", /^\/saved\/mine$/, "scholarships", { success: true, items: [] }],
+    ["*", /^\//, "scholarships"],
+  ],
+  // path-level inside routers that must never be gated as a whole (owner, 17 Dec 2026): the scholarship list lives in the
+  // admin router, applying in the auth router; every other path of both: never gated
+  "/api/admin": [["GET", /^\/exchange\/all$/, "scholarships", []]],
+  "/api/auth": [["POST", /^\/exchange\/(apply|track-external)$/, "scholarships"]],
   "/api/v1/chat": [
     ["GET", /^\/sessions$/, "ai", { success: true, count: 0, data: [] }], ["GET", /^\/history\/[^/]+$/, "ai", { success: true, count: 0, data: [] }],
     ["GET", /^\/suggestions$/, "ai", { success: true, data: [] }],
@@ -81,7 +152,8 @@ function classify(prefix, method, path) {
   const m = String(method || "GET").toUpperCase();
   const p = path && path !== "" ? path : "/";
   for (const [meth, re, group, empty] of table) {
-    if ((meth === "*" || meth === m) && re.test(p)) return group ? { group, read: m === "GET", empty: m === "GET" ? empty : undefined } : null;
+    // a read with no listed answer: the route's own "not found" (older screens already handle it)
+    if ((meth === "*" || meth === m) && re.test(p)) return group ? { group, read: m === "GET", empty: m === "GET" ? (empty === undefined ? NOT_FOUND : empty) : undefined } : null;
   }
   return null;
 }
@@ -106,7 +178,7 @@ function mount(prefix) {
     if (!rules.groupOff(hit.group, userId)) return targetCheck(prefix, req, res, next);
     if (!newClient(req) && hit.read && hit.empty !== undefined) {
       if (hit.empty === NOT_FOUND) return res.status(404).json({ message: "Not found", error: "Not found" });
-      return res.status(200).json(hit.empty);
+      return res.status(200).json(typeof hit.empty === "function" ? hit.empty(req) : hit.empty);
     }
     return res.status(403).json(offBody(hit.group));
   };
@@ -148,4 +220,4 @@ async function socketSendAllowed({ senderId, conversationId, participants = [] }
   return { ok: true };
 }
 
-module.exports = { ROUTES, PREFIXES, MESSAGE, TARGET_OFF, NOT_FOUND, classify, mount, tokenUserId, newClient, socketSendAllowed, conversationGroup, _test: { kindCache } };
+module.exports = { ROUTES, PREFIXES, MESSAGE, TARGET_OFF, NOT_FOUND, env, classify, mount, tokenUserId, newClient, socketSendAllowed, conversationGroup, _test: { kindCache } };

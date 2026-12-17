@@ -13,6 +13,9 @@
 //   NEVER_ROUTES       app screens that always open (sign-in, profile, settings, privacy, help, delete account)
 // Phase 1 (owner, 17 Dec 2026): social, messages, skillshare, ai. Career, brand and Surprise Box chats are never
 // "messages" (their own groups, phase 2).
+// Phase 2 (owner, 17 Dec 2026): discounts, rewards, loyalty, surpriseBox, events, jobs, resume, scholarships.
+// Dependencies (shown on the portal): rewards are spent at brands (discounts), loyalty and Surprise Box are run by
+// brands (discounts), applying to a job can use a tdc resume (resume). Switching one off never switches another.
 "use strict";
 
 const GROUPS = {
@@ -64,11 +67,90 @@ const GROUPS = {
   },
 };
 
+Object.assign(GROUPS, {
+  discounts: {
+    label: "Discounts",
+    what: "Brand discounts and offers: brands, offers, branches, claiming a discount and promo codes.",
+    flags: ["newOfferPushV2", "brandPromoteV1"],
+    pushTypes: ["new_offer", "exclusive_offer", "nearby_deal", "try_discounts", "offer_claimed", "Offer"],
+    routes: ["Brands", "BrandOffers", "OfferScreen", "MyDiscountScreen"],
+    entries: { tabs: [], explore: ["Brands"], homeTools: ["discount"], campus: [] },
+    content: false, phase: 2, needs: [],
+  },
+  rewards: {
+    label: "Rewards & vouchers",
+    what: "Rewards and vouchers students redeem with points, voucher campaigns, gifts and the birthday reward.",
+    flags: [],
+    pushTypes: ["reward", "reward_announcement", "voucher", "voucher_campaign", "gift"],
+    routes: ["Rewards"],
+    entries: { tabs: [], explore: [], homeTools: [], campus: [] },
+    content: false, phase: 2, needs: ["discounts"],
+  },
+  loyalty: {
+    label: "Loyalty",
+    what: "Loyalty stamps at brands, tiers and loyalty rewards.",
+    flags: ["loyaltyV2"],
+    pushTypes: ["loyalty"],
+    routes: [],
+    entries: { tabs: [], explore: [], homeTools: [], campus: [] },
+    content: false, phase: 2, needs: ["discounts"],
+  },
+  surpriseBox: {
+    label: "Surprise Box",
+    what: "Surprise Boxes: low-price leftover boxes from brands, ordered in the app and picked up.",
+    flags: ["surplusBoxes"],
+    pushTypes: ["surplus", "surprise_box", "box_pickup", "box_order"],
+    routes: ["SurpriseBoxes"],
+    entries: { tabs: [], explore: [], homeTools: [], campus: [] },
+    content: false, phase: 2, needs: ["discounts"],
+  },
+  events: {
+    label: "Events",
+    what: "Events: the events feed, registrations and tickets, campus events and paid organizer events.",
+    flags: ["eventPaidV1", "placePushEvents"],
+    pushTypes: ["new_event", "try_events", "event_reminder", "event_update"],
+    routes: ["Events", "EventTicket"],
+    entries: { tabs: [], explore: ["Events"], homeTools: ["events"], campus: [] },
+    content: false, phase: 2, needs: [],
+  },
+  jobs: {
+    label: "Jobs & career",
+    what: "Jobs and internships: the jobs feed, applying, applications, interviews, the hiring timeline, ratings and matching.",
+    flags: ["careerRatings", "careerTimeline", "careerMatching", "placePushJobs"],
+    pushTypes: ["new_job", "internship", "job_application", "interview", "try_jobs", "Job Posting", "Jobs", "job", "Application Status", "Interview", "Job Application"],
+    routes: ["Career", "JobDetails", "JobApplicationForm", "JobApplications", "TDCCareers", "MyApplications"],
+    entries: { tabs: [], explore: [], homeTools: ["jobs"], campus: ["Career"] },
+    content: false, phase: 2, needs: ["resume"],
+  },
+  resume: {
+    label: "Resume builder & coach",
+    what: "The resume builder, the coach, templates, the AI studio, feedback, the public resume page and the cover letter writer.",
+    flags: ["resumeV2", "resumeStudioV2", "resumeCoach", "resumeSpeak", "resumeCoachV3", "resumeTemplatesV2", "resumeFeedback", "resumeFinish", "resumeVerified", "resumePublicPage", "resumeOutcomeStats", "resumeWriter"],
+    pushTypes: ["try_resume"],
+    routes: ["Resume", "ResumeDashboard", "ResumeBuilder", "ResumeView", "ResumeStart", "ResumeCoachChat", "ResumeFinish", "ResumeGapCheck", "ResumeFeedback",
+      "ResumeImportReview", "ResumeTemplate", "ResumeShare", "ResumeAnalytics", "ResumeSettings", "ResumeStudio"],
+    entries: { tabs: [], explore: [], homeTools: ["resume"], campus: ["ResumeDashboard"] },
+    content: false, phase: 2, needs: [],
+  },
+  scholarships: {
+    label: "Scholarships & admissions",
+    what: "Scholarships and study abroad programmes, applying to them, and the admissions tracker with deadline reminders.",
+    flags: ["admissionsV1"],
+    pushTypes: ["scholarship", "try_scholarship", "Scholarship", "admission_deadline", "admissions"],
+    routes: ["Exchange", "AdmissionDetail", "SavedDeadlines", "ApplicationForm"],
+    entries: { tabs: [], explore: [], homeTools: ["scholar"], campus: ["Exchange"] },
+    content: false, phase: 2, needs: [],
+  },
+});
+
 const NEVER_FLAGS = ["accountStatusEnforce", "socketTokenRequired", "adminRbacEnforce", "adminSessionsV1", "referralVerifyGate", "launchV2", "launchLinks"];
 const NEVER_PUSH_TYPES = ["System", "system", "Security", "security", "Payment", "payment", "transaction", "transactional", "Card", "Booking",
   "account", "account_suspended", "account_active", "suspension", "Welcome", "app_update", "alert", "redemption"];
 const NEVER_ROUTES = ["SettingsScreen", "YourAccount", "SecurityAndAccess", "PrivacyAndSafety", "HelpCenter", "EditProfileScreen", "ChangePassword",
   "BlockedUsers", "Terrms", "Guideline", "ContactUs", "About", "FAQ", "Disclaimer", "Profile", "ProfileScreen", "ProfileDetails", "NotificationSettings"];
+
+// an admin push campaign belongs to the group of its category (services/push/campaigns.js); the others to none
+const CAMPAIGN_GROUP = { dealsNearMe: "discounts", events: "events", rewards: "rewards" };
 
 const GROUP_KEYS = Object.keys(GROUPS);
 const isGroup = (key) => Object.prototype.hasOwnProperty.call(GROUPS, key);
@@ -78,6 +160,7 @@ const groupsOfFlag = (flag) => GROUP_KEYS.filter((g) => GROUPS[g].flags.includes
 function groupOfPush(type, data) {
   const t = String(type || "");
   if (!t || NEVER_PUSH_TYPES.includes(t)) return null;
+  if (t === "campaign") return CAMPAIGN_GROUP[data && data.category] || null;
   if (GROUPS.messages.pushTypes.includes(t)) {
     const route = data && data.route;
     if (route === "MatchChat" || route === "InquiryChat" || route === "ChatMatch") return "skillshare";
@@ -89,4 +172,4 @@ function groupOfPush(type, data) {
 /** the group an app screen belongs to (never one of NEVER_ROUTES), or null */
 const groupOfRoute = (route) => (NEVER_ROUTES.includes(route) ? null : GROUP_KEYS.find((g) => GROUPS[g].routes.includes(route)) || null);
 
-module.exports = { GROUPS, GROUP_KEYS, NEVER_FLAGS, NEVER_PUSH_TYPES, NEVER_ROUTES, isGroup, groupsOfFlag, groupOfPush, groupOfRoute };
+module.exports = { GROUPS, GROUP_KEYS, CAMPAIGN_GROUP, NEVER_FLAGS, NEVER_PUSH_TYPES, NEVER_ROUTES, isGroup, groupsOfFlag, groupOfPush, groupOfRoute };
