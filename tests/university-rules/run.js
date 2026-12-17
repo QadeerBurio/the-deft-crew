@@ -146,7 +146,7 @@ const sample = (re) => {
   const appCopy = path.join(appDir, "app", "src", "utils", "featureGroups.js");
   if (fs.existsSync(appCopy)) check("utils/featureGroups.js is byte-identical in the app", fs.readFileSync(appCopy, "utf8").replace(/\r\n/g, "\n") === fs.readFileSync(path.join(SERVER, "utils", "featureGroups.js"), "utf8").replace(/\r\n/g, "\n"));
   else check("(app repo not found: the shared-file check is skipped)", true);
-  check("phase 1 groups: social, messages, skillshare, ai", groups.GROUP_KEYS.join() === "social,messages,skillshare,ai");
+  check("phase 1 groups first: social, messages, skillshare, ai (phase 2 adds more)", groups.GROUP_KEYS.slice(0, 4).join() === "social,messages,skillshare,ai");
   check("chat pushes: a Skillshare chat is skillshare, a career / brand / box chat is no group, a direct chat is messages",
     groups.groupOfPush("message", { route: "MatchChat" }) === "skillshare" && groups.groupOfPush("message", { route: "InquiryChat" }) === "skillshare"
     && groups.groupOfPush("message", { route: "JobChat" }) === null && groups.groupOfPush("message", { route: "MessagesScreen" }) === "messages" && groups.groupOfPush("message", {}) === "messages");
@@ -169,7 +169,7 @@ const sample = (re) => {
   r = await call("POST", "/api/admin/features/university-rules", { t: T.A, body: { target: { kind: "flag", key: "storeConnectV1" }, universityIds: [S("MEHRAN")], reason: "x x x" } });
   check("a brand-only feature can't (rules are for students)", r.status === 400);
   r = await call("POST", "/api/admin/features/university-rules", { t: T.A, body: { target: { kind: "group", key: "social" }, effect: "allow", universityIds: [S("MEHRAN")], reason: "x x x" } });
-  check("\"allow\" isn't offered yet (phase 2)", r.status === 400 && r.json?.error?.code === "BAD_EFFECT");
+  check("\"allow\" needs the feature's name typed to confirm (phase 2)", r.status === 400 && r.json?.error?.code === "CONFIRM");
   r = await call("POST", "/api/admin/features/university-rules", { t: T.B, body: { target: { kind: "group", key: "social" }, universityIds: [S("MEHRAN")], reason: "x x x" } });
   check("admins only", r.status === 403);
   r = await call("GET", "/api/admin/features/university-rules/universities?q=mehran", { t: T.A });
@@ -217,7 +217,7 @@ const sample = (re) => {
   let shapes = 0; let shapeFails = [];
   for (const [prefix, table] of Object.entries(gates.ROUTES)) {
     for (const [meth, re, group, empty] of table) {
-      if (meth !== "GET" || !group) continue;
+      if (meth !== "GET" || !["social", "messages", "skillshare", "ai"].includes(group)) continue; // phase 2's groups: tests/university-rules-2
       const p = sample(re); if (!p) continue;
       const got = await call("GET", prefix + p, { t: T.M1 });
       const want = empty === gates.NOT_FOUND ? 404 : 200;

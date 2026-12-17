@@ -88,7 +88,7 @@ router.get("/university-rules/targets", handle(async () => {
   const fg = require("../utils/featureGroups");
   const flags = require("../config/featureFlags");
   return {
-    groups: fg.GROUP_KEYS.map((k) => ({ key: k, label: fg.GROUPS[k].label, what: fg.GROUPS[k].what, content: fg.GROUPS[k].content, flags: fg.GROUPS[k].flags })),
+    groups: fg.GROUP_KEYS.map((k) => ({ key: k, label: fg.GROUPS[k].label, what: fg.GROUPS[k].what, content: fg.GROUPS[k].content, flags: fg.GROUPS[k].flags, needs: (fg.GROUPS[k].needs || []).map((n) => fg.GROUPS[n]?.label || n), confirmText: uniRules.allowConfirmText({ kind: "group", key: k }) })),
     flags: Object.keys(flags.FLAGS).filter((k) => flags.FLAGS[k].grant && flags.FLAGS[k].grant.roles.includes("student") && !fg.NEVER_FLAGS.includes(k))
       .map((k) => ({ key: k, label: flags.FLAGS[k].grant.label, groups: fg.groupsOfFlag(k) })),
   };
@@ -101,10 +101,10 @@ router.get("/university-rules/universities", handle(async (req) => {
   const rows = await University.find({ $or: [{ name: re }, { aliases: re }], mergedInto: null, status: { $ne: "hidden" } }).select("name status city studentCount").sort({ status: 1, name: 1 }).limit(25).lean();
   return rows.map((u) => ({ id: String(u._id), name: u.name, city: u.city || "", students: u.studentCount || 0, approved: u.status === "approved", mergeFirst: u.status !== "approved" }));
 }));
-router.post("/university-rules/preview", handle(async (req) => uniRules.preview({ target: req.body?.target, universityIds: req.body?.universityIds, hideExisting: req.body?.hideExisting })));
+router.post("/university-rules/preview", handle(async (req) => uniRules.preview({ target: req.body?.target, universityIds: req.body?.universityIds, hideExisting: req.body?.hideExisting, effect: req.body?.effect || "restrict" })));
 router.post("/university-rules", handle(async (req) => uniRules.create({
   adminId: req.userId, target: req.body?.target, universityIds: req.body?.universityIds, effect: req.body?.effect || "restrict",
-  hideExisting: req.body?.hideExisting, reason: req.body?.reason, requestId: req.id,
+  hideExisting: req.body?.hideExisting, reason: req.body?.reason, confirm: req.body?.confirm, requestId: req.id,
 })));
 router.delete("/university-rules/:id", handle(async (req) => uniRules.remove({ adminId: req.userId, id: req.params.id, reason: req.body?.reason, requestId: req.id })));
 router.get("/university-changes", handle(async () => require("../services/universityChangeLock").pending()));

@@ -248,6 +248,7 @@ app.use("/api/account", require("./routes/account.routes")); // feat/account-sus
 app.use("/api/me", require("./routes/meCity.routes")); // P5b: "is your city right?" (flag cityCheck; 404 otherwise)
 app.use("/api/me", require("./routes/meAudiencePrompt.routes")); // push targeting: "add your university / city" (flag pushTargeting; 404 otherwise)
 app.use("/api/universities", require("./routes/university.routes"));
+app.use("/api/campus-rules", require("./routes/campusRules.routes")); // feat/university-rules: "N students here won't get this" (counts only)
 app.use("/api/admissions", require("./routes/admissions.routes")); // feat/admissions: the app's admissions tracker (flag admissionsV1; 404 otherwise)
 app.use("/api/organizer", require("./routes/organizer.routes")); // Event Creator Portal, Phase 1 (flag eventCreatorV1; 404 otherwise)
 app.use("/api/offers", require("./routes/offer.routes"));

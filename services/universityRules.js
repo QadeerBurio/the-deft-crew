@@ -23,7 +23,9 @@ const UniversityRule = require("../models/UniversityRule");
 const groups = require("../utils/featureGroups");
 const { matchUniversity, norm } = require("./events/audience");
 
-const PHASE1_EFFECTS = ["restrict"];
+// phase 2 (owner, 17 Dec 2026): "allow": the feature is on ONLY for the students of the listed universities (a pilot);
+// every other student (another university, or none) has it off. A "restrict" rule on the same feature still wins.
+const EFFECTS = ["restrict", "allow"];
 const isId = (v) => /^[a-f0-9]{24}$/i.test(String(v || ""));
 const STUDENT_QUERY = { $or: [{ role: "student" }, { role: { $exists: false } }, { role: null }, { role: "" }] };
 
@@ -33,8 +35,10 @@ class RuleError extends Error {
 
 // ---------- the in-memory set ----------
 let rules = []; // [{ id, kind, key, universities: [id], hideExisting, students: Set }]
-let byTarget = new Map(); // "group:social" | "flag:x" → Set of student ids
+let byTarget = new Map(); // "group:social" | "flag:x" → Set of student ids (restrict)
+let allowTarget = new Map(); // "group:x" | "flag:x" → Set of student ids allowed (allow rules; everyone else off)
 let hidden = new Map(); // group → Set of student ids whose existing content is hidden
+let hiddenOids = new Map(); // group → [ObjectId] (built once per refresh: a query never rebuilds 5,000 ids)
 let ruleUniversities = new Set(); // every listed university (+ rows merged into one)
 
 const models = () => ({
@@ -88,13 +92,16 @@ const targetKey = (kind, key) => `${kind}:${key}`;
 function apply(built) {
   rules = built;
   byTarget = new Map();
+  allowTarget = new Map();
   hidden = new Map();
+  hiddenOids = new Map();
   ruleUniversities = new Set();
   for (const r of built) {
     const k = targetKey(r.kind, r.key);
-    if (!byTarget.has(k)) byTarget.set(k, new Set());
-    for (const s of r.students) byTarget.get(k).add(s);
-    if (r.kind === "group" && r.hideExisting && groups.GROUPS[r.key]?.content) {
+    const into = r.effect === "allow" ? allowTarget : byTarget;
+    if (!into.has(k)) into.set(k, new Set());
+    for (const s of r.students) into.get(k).add(s);
+    if (r.effect !== "allow" && r.kind === "group" && r.hideExisting && groups.GROUPS[r.key]?.content) {
       if (!hidden.has(r.key)) hidden.set(r.key, new Set());
       for (const s of r.students) hidden.get(r.key).add(s);
     }
@@ -113,7 +120,7 @@ async function build() {
     const students = new Set();
     for (const [sid, uid] of resolved) if (unis.has(uid)) students.add(sid);
     const coveredRows = dir.rows.filter((row) => unis.has(dir.chainEnd(row._id))).map((row) => String(row._id));
-    return { id: String(r._id), kind: r.target.kind, key: r.target.key, universities: [...unis], coveredRows, hideExisting: r.hideExisting !== false, students };
+    return { id: String(r._id), kind: r.target.kind, key: r.target.key, effect: r.effect === "allow" ? "allow" : "restrict", universities: [...unis], coveredRows, hideExisting: r.effect !== "allow" && r.hideExisting !== false, students };
   });
 }
 
@@ -128,10 +135,13 @@ async function load() {
 
 // ---------- the checks (synchronous) ----------
 const has = (k, userId) => !!userId && !!byTarget.get(k)?.has(String(userId));
-const groupOff = (group, userId) => has(targetKey("group", group), userId);
+// an allow rule: off for a student outside its universities (never for brands, employers, admins: accountRoleOf)
+const isStudent = (userId) => require("../config/featureFlags").accountRoleOf(String(userId)) === "student";
+const outsideAllow = (k, userId) => !!userId && allowTarget.has(k) && !allowTarget.get(k).has(String(userId)) && isStudent(userId);
+const groupOff = (group, userId) => has(targetKey("group", group), userId) || outsideAllow(targetKey("group", group), userId);
 function flagOff(flag, userId) {
   if (!userId || groups.NEVER_FLAGS.includes(flag)) return false;
-  if (has(targetKey("flag", flag), userId)) return true;
+  if (has(targetKey("flag", flag), userId) || outsideAllow(targetKey("flag", flag), userId)) return true;
   return groups.groupsOfFlag(flag).some((g) => groupOff(g, userId));
 }
 const groupsFor = (userId) => Object.fromEntries(groups.GROUP_KEYS.map((g) => [g, !groupOff(g, userId)]));
@@ -143,11 +153,33 @@ function pushAllowed(userId, type, data) {
 }
 /** a query part keeping out the content of students whose campus hides it ({} when nobody: queries as before); never me */
 function nin(group, field, meId) {
-  const ids = hiddenAuthors(group).filter((id) => id !== String(meId || ""));
-  return ids.length ? { [field]: { $nin: ids.map((id) => new mongoose.Types.ObjectId(id)) } } : {};
+  const set = hidden.get(group);
+  if (!set || !set.size) return {};
+  if (!hiddenOids.has(group)) hiddenOids.set(group, [...set].map((id) => new mongoose.Types.ObjectId(id)));
+  const all = hiddenOids.get(group);
+  const me = String(meId || "");
+  // my own content is never hidden from me (only then a filtered copy)
+  const list = me && set.has(me) ? all.filter((o) => String(o) !== me) : all;
+  return list.length ? { [field]: { $nin: list } } : {};
 }
 /** is this owner's content hidden from me by a campus rule? */
 const hiddenFrom = (group, ownerId, meId) => !!ownerId && String(ownerId) !== String(meId || "") && isHidden(group, String(ownerId));
+/**
+ * For an audience picker (brand promote, push campaigns, event campus audience): how many students at these
+ * universities have this group switched off by a rule (restrict, or outside an allow rule). Counts and names only.
+ */
+async function excluded({ group, universityIds }) {
+  if (!groups.isGroup(group)) throw new RuleError(400, "BAD_GROUP", "Unknown feature group");
+  const list = [...new Set((Array.isArray(universityIds) ? universityIds : String(universityIds || "").split(",")).map((x) => String(x).trim()).filter(isId))].slice(0, 100);
+  const label = groups.GROUPS[group].label;
+  if (!list.length || !anyRules()) return { group, label, students: 0, universities: [] };
+  const dir = await directory();
+  const resolved = await resolveStudents(dir, list);
+  const per = new Map(list.map((id) => [id, 0]));
+  for (const [sid, uid] of resolved) if (per.has(uid) && groupOff(group, sid)) per.set(uid, per.get(uid) + 1);
+  const universities = list.map((id) => ({ id, name: dir.byId.get(id)?.name || "", students: per.get(id) })).filter((u) => u.students > 0);
+  return { group, label, students: universities.reduce((s, u) => s + u.students, 0), universities };
+}
 const coversUniversity = (id) => !!id && ruleUniversities.has(String(id));
 const anyRules = () => rules.length > 0;
 
@@ -204,8 +236,9 @@ function whatTheyLose(kind, key, hideExisting) {
 }
 
 /** counts per university for a preview or a rule; unmatched names that look like it, so they can be merged first */
-async function preview({ target, universityIds, hideExisting = true }) {
+async function preview({ target, universityIds, hideExisting = true, effect = "restrict" }) {
   const t = checkTarget(target);
+  if (!EFFECTS.includes(effect)) throw new RuleError(400, "BAD_EFFECT", "Pick restrict or allow");
   const found = await checkUniversities(universityIds);
   const dir = await directory();
   const resolved = await resolveStudents(dir, found.map((u) => String(u._id)));
@@ -222,8 +255,19 @@ async function preview({ target, universityIds, hideExisting = true }) {
       if (n) suggestions.push({ id: String(r._id), name: r.name, students: n, like: u.name });
     }
   }
+  const students = per.reduce((s, x) => s + x.students, 0);
+  if (effect === "allow") {
+    // a pilot: the listed universities keep it; every other student loses it (counts only)
+    const everyone = await User.countDocuments(STUDENT_QUERY);
+    const label = t.kind === "group" ? groups.GROUPS[t.key].label : require("../config/featureFlags").FLAGS[t.key]?.grant?.label || t.key;
+    const others = Math.max(0, everyone - students);
+    return {
+      target: t, effect, students, universities: per, others, unmatched: suggestions, confirmText: allowConfirmText(t),
+      theyLose: [`only the students of ${per.map((u) => u.name).join(", ")} have ${label}`, `every other student (${others}) loses it: ${whatTheyLose(t.kind, t.key, false).slice(0, -2).join("; ")}`, "students with no university lose it too"],
+    };
+  }
   return {
-    target: t, students: per.reduce((s, x) => s + x.students, 0), universities: per,
+    target: t, effect, students, universities: per,
     unmatched: suggestions, theyLose: whatTheyLose(t.kind, t.key, t.kind === "group" && groups.GROUPS[t.key].content ? hideExisting !== false : false),
   };
 }
@@ -241,12 +285,18 @@ async function list() {
   }));
 }
 
-async function create({ adminId, target, universityIds, effect = "restrict", hideExisting = true, reason, requestId }) {
+/** the words an admin types to confirm an allow rule (it switches the feature off for every other student) */
+const allowConfirmText = (t) => (t.kind === "group" ? groups.GROUPS[t.key].label : require("../config/featureFlags").FLAGS[t.key]?.grant?.label || t.key).toLowerCase();
+
+async function create({ adminId, target, universityIds, effect = "restrict", hideExisting = true, reason, confirm, requestId }) {
   const t = checkTarget(target);
-  if (!PHASE1_EFFECTS.includes(effect)) throw new RuleError(400, "BAD_EFFECT", "Only \"restrict\" for now");
+  if (!EFFECTS.includes(effect)) throw new RuleError(400, "BAD_EFFECT", "Pick restrict or allow");
+  if (effect === "allow" && String(confirm || "").trim().toLowerCase() !== allowConfirmText(t)) {
+    throw new RuleError(400, "CONFIRM", `Type "${allowConfirmText(t)}" to confirm: every other student loses it`);
+  }
   const why = reasonOf(reason);
   const found = await checkUniversities(universityIds);
-  const content = t.kind === "group" && groups.GROUPS[t.key].content;
+  const content = t.kind === "group" && groups.GROUPS[t.key].content && effect !== "allow";
   const doc = await UniversityRule.create({ target: t, universities: found.map((u) => u._id), effect, hideExisting: content ? hideExisting !== false : false, reason: why, setBy: isId(adminId) ? adminId : null, setAt: new Date() });
   await require("./adminActionLog").record({
     adminId, action: "feature.university_rule", targetType: "UniversityRule", targetId: String(doc._id),
@@ -271,6 +321,6 @@ async function remove({ adminId, id, reason, requestId }) {
 }
 
 module.exports = {
-  RuleError, load, apply, nin, hiddenFrom, groupOff, flagOff, groupsFor, hiddenAuthors, isHidden, pushAllowed, coversUniversity, anyRules,
+  RuleError, load, apply, nin, hiddenFrom, allowConfirmText, excluded, groupOff, flagOff, groupsFor, hiddenAuthors, isHidden, pushAllowed, coversUniversity, anyRules,
   preview, list, create, remove, whatTheyLose, _test: { resolveStudents, directory, build },
 };
