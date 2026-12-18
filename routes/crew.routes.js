@@ -14,6 +14,7 @@
 //   GET  /squad                      the weekly "bring your squad" progress (flag squadMission)
 //   GET  /verify/:id                 PUBLIC, rate-limited: name, role, university, dates, valid / revoked
 //   GET  /config                     PUBLIC: { applyInApp } for the web /ambassador page
+//   POST /web-applications           PUBLIC, 5 an hour per address: the web /ambassador form → admin Crew Inbox + HR e-mail
 //   GET  /popup                      { show } the one-time popup for a new student (flag ambassadorPopupV1 too)
 //   POST /popup { event }            shown | apply | not_now | started (the first answer counts; then never again)
 const express = require("express");
@@ -63,6 +64,29 @@ router.get("/config", require("../middleware/publicLimit")("crew-config", "RATE_
   res.set("Cache-Control", "public, max-age=60");
   res.json({ applyInApp: isEnabled("ambassadorV2", null) });
 });
+
+// ---------- public: the web /ambassador form (no account) → the admin Crew Inbox and the HR mailbox ----------
+// services/crew/webApplication.js. Not behind ambassadorV2: the form is the page's default.
+const webApplyLimit = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  limit: () => Math.max(1, Number(process.env.RATE_LIMIT_WEB_APPLICATION_MAX) || 5),
+  standardHeaders: "draft-7", legacyHeaders: false, validate: false,
+  keyGenerator: (req) => `crew-web-application:${require("../services/loginGuard").clientIp(req)}`,
+  handler: (req, res) => fail(res, 429, "RATE_LIMITED", "too many applications from here. try again in an hour."),
+});
+router.post("/web-applications", webApplyLimit, handle(async (req, res) => {
+  const body = req.body && typeof req.body === "object" ? req.body : {};
+  // the form's hidden field: a person never fills it, a bot does. Answer as if it worked; keep nothing.
+  if (typeof body.website === "string" && body.website.trim()) return res.status(201).json({ success: true, data: { received: true } });
+  const web = require("../services/crew/webApplication");
+  try {
+    await web.submit(body);
+  } catch (e) {
+    if (e instanceof web.WebApplicationError) return res.status(400).json({ success: false, code: e.code, message: e.message, error: e.message, fields: e.fields });
+    throw e;
+  }
+  res.status(201).json({ success: true, data: { received: true } });
+}));
 
 // ---------- feat/ambassador-popup (both flags: the popup leads to the application, which needs ambassadorV2) ----------
 const popup = require("../services/crew/ambassadorPopup");

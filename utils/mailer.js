@@ -35,7 +35,7 @@ const htmlToText = (html = '') =>
     .trim();
 
 // ── Resend (HTTPS) ──
-async function sendResend({ to, subject, html, text }) {
+async function sendResend({ to, subject, html, text, replyTo }) {
   const res = await axios.post(
     'https://api.resend.com/emails',
     {
@@ -44,6 +44,7 @@ async function sendResend({ to, subject, html, text }) {
       subject,
       html,
       text: text || htmlToText(html),
+      ...(replyTo ? { reply_to: replyTo } : {}),
     },
     {
       headers: { Authorization: `Bearer ${process.env.RESEND_API_KEY}` },
@@ -54,7 +55,7 @@ async function sendResend({ to, subject, html, text }) {
 }
 
 // ── Brevo (HTTPS) ──
-async function sendBrevo({ to, subject, html, text }) {
+async function sendBrevo({ to, subject, html, text, replyTo }) {
   const list = (Array.isArray(to) ? to : [to]).map((email) => ({ email }));
   const res = await axios.post(
     'https://api.brevo.com/v3/smtp/email',
@@ -64,6 +65,7 @@ async function sendBrevo({ to, subject, html, text }) {
       subject,
       htmlContent: html,
       textContent: text || htmlToText(html),
+      ...(replyTo ? { replyTo: { email: replyTo } } : {}),
     },
     {
       headers: { 'api-key': process.env.BREVO_API_KEY, 'content-type': 'application/json' },
@@ -90,13 +92,14 @@ function getSmtp() {
   return smtpTransport;
 }
 
-async function sendSmtp({ to, subject, html, text }) {
+async function sendSmtp({ to, subject, html, text, replyTo }) {
   const info = await getSmtp().sendMail({
     from: `"${FROM_NAME}" <${FROM_EMAIL}>`,
     to,
     subject,
     html,
     text: text || htmlToText(html),
+    ...(replyTo ? { replyTo } : {}),
   });
   return { id: info.messageId };
 }
@@ -208,7 +211,7 @@ async function sendVia(p, msg) {
 }
 
 /**
- * sendMail({ to, subject, html, text?, priority?: "critical", kind?: "signup_code" | ... }) → { ok, id, provider }
+ * sendMail({ to, subject, html, text?, replyTo?, priority?: "critical", kind?: "signup_code" | ... }) → { ok, id, provider }
  * or throws: error.code EMAIL_QUOTA (provider quota used up), EMAIL_DEFERRED (normal mail held back for the
  * codes' reserve), EMAIL_FAILED (anything else).
  */
