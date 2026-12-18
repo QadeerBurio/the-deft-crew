@@ -202,13 +202,18 @@ router.get('/partners', async (req, res) => {
 // ADD partner
 router.post('/partners', async (req, res) => {
   try {
-    const { email, type, university, handle } = req.body;
+    const { university, handle } = req.body;
+    // feat/crew-admin-redesign: the e-mail as typed (any case, spaces) finds the account; only the two partner types
+    const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+    const type = req.body.type;
     if (!email || !type) {
       return res.status(400).json({ message: 'email and type required' });
     }
+    if (!['ambassador', 'influencer'].includes(type)) return res.status(400).json({ message: 'type must be ambassador or influencer' });
 
-    const user = await User.findOne({ email });
-    if (!user) return res.status(404).json({ message: 'user not found' });
+    const esc = email.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const user = await User.findOne({ email: { $regex: `^${esc}$`, $options: 'i' } });
+    if (!user) return res.status(404).json({ message: 'no account with this e-mail' });
 
     await EngagementProfile.findOneAndUpdate(
       { user: user._id },
@@ -388,6 +393,22 @@ router.post('/web-applications/:id/review', async (req, res) => {
   }
 });
 
+// feat/crew-admin-redesign: find the student to issue a credential to (name, e-mail, roll no or id), instead of
+// pasting a database id. At most 12, students only.
+router.get('/students', async (req, res) => {
+  try {
+    const q = typeof req.query.q === 'string' ? req.query.q.trim().slice(0, 100) : '';
+    if (q.length < 2) return res.json([]);
+    const term = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
+    const or = [{ name: term }, { email: term }, { rollNo: term }];
+    if (isOid(q)) or.push({ _id: q });
+    const rows = await User.find({ role: 'student', $or: or }).select('_id name email universityName').sort({ name: 1, _id: 1 }).limit(12).lean();
+    res.json(rows.map((u) => ({ _id: u._id, name: u.name || '', email: u.email || '', university: u.universityName || '' })));
+  } catch (err) {
+    res.status(500).json({ message: 'could not search students' });
+  }
+});
+
 // ═══════════════════════════════════════════════════════════
 // CAMPAIGNS
 // ═══════════════════════════════════════════════════════════
@@ -433,14 +454,30 @@ router.post('/campaigns', async (req, res) => {
         .status(400)
         .json({ message: 'name, brandId, partnerId, followerPercent required' });
     }
+    // feat/crew-admin-redesign: a wrong id, a missing brand or partner, a bad perk or dates were a 500 (or saved)
+    if (!isOid(brandId) || !isOid(partnerId)) return res.status(400).json({ message: 'choose a brand and a partner' });
+    const pct = Number(followerPercent);
+    if (!Number.isFinite(pct) || pct < 1 || pct > 100) return res.status(400).json({ message: 'the perk is 1 to 100 %' });
+    if (cap !== undefined && cap !== null && cap !== '' && (!Number.isInteger(Number(cap)) || Number(cap) < 1)) return res.status(400).json({ message: 'the cap is a whole number above 0 (or empty for no cap)' });
+    const start = startsAt ? new Date(startsAt) : new Date();
+    const end = endsAt ? new Date(endsAt) : new Date(start.getTime() + 30 * 86400000);
+    if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) return res.status(400).json({ message: 'check the dates' });
+    if (end <= start) return res.status(400).json({ message: 'the campaign must end after it starts' });
+    const [brand, partnerUser, partnerProfile] = await Promise.all([
+      User.findOne({ _id: brandId, role: 'brand' }).select('_id').lean(),
+      User.findById(partnerId).select('_id').lean(),
+      EngagementProfile.findOne({ user: partnerId, 'partner.type': { $in: ['ambassador', 'influencer'] } }).select('_id').lean(),
+    ]);
+    if (!brand) return res.status(404).json({ message: 'brand not found' });
+    if (!partnerUser || !partnerProfile) return res.status(404).json({ message: 'partner not found (add them under crew partners first)' });
 
     const c = await Campaign.create({
-      name,
+      name: String(name).trim().slice(0, 120),
       brand: brandId,
       partner: partnerId,
-      followerPercent: Number(followerPercent),
-      startsAt: startsAt ? new Date(startsAt) : new Date(),
-      endsAt: endsAt ? new Date(endsAt) : new Date(Date.now() + 30 * 86400000),
+      followerPercent: pct,
+      startsAt: start,
+      endsAt: end,
       cap: cap ? Number(cap) : null,
       status: 'live',
       createdBy: req.userId,
@@ -513,6 +550,10 @@ router.post('/credentials', async (req, res) => {
     if (!userId || !type) {
       return res.status(400).json({ message: 'userId and type required' });
     }
+    // feat/crew-admin-redesign: a wrong id was a 500; a missing account got a credential anyway
+    if (!['certificate', 'letter', 'recommendation', 'founder_card'].includes(type)) return res.status(400).json({ message: 'unknown credential type' });
+    if (!isOid(userId)) return res.status(400).json({ message: 'choose a student' });
+    if (!(await User.exists({ _id: userId }))) return res.status(404).json({ message: 'student not found' });
 
     // P2-5 (ambassadorV2 on for the student): a recommendation letter starts as a draft; an admin writes / edits its
     // text and approves it before it is issued (never generated). Flag off: issued at once, as before.
@@ -539,6 +580,8 @@ router.post('/credentials', async (req, res) => {
 
 router.delete('/credentials/:id', async (req, res) => {
   try {
+    if (!isOid(req.params.id)) return res.status(404).json({ message: 'credential not found' });
+    if (!(await Credential.exists({ _id: req.params.id }))) return res.status(404).json({ message: 'credential not found' });
     await Credential.findByIdAndUpdate(
       req.params.id,
       { $set: { status: 'revoked', revokedAt: new Date(), revokedBy: req.userId } }
@@ -741,6 +784,7 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "POST /campaigns/:id/end": "crew.manage",
   "DELETE /campaigns/:id": "crew.manage",
   "GET /credentials": "credentials.issue",
+  "GET /students": "credentials.issue",
   "POST /credentials": "credentials.issue",
   "DELETE /credentials/:id": "credentials.issue",
   "PUT /credentials/:id": "credentials.issue",
