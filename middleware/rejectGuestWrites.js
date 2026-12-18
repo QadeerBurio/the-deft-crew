@@ -53,6 +53,10 @@ const ALLOW = [
   // hour per visitor, one per person per job). Each needs the jobs site's forwarder secret and Origin.
   ["POST", /^\/jobs-web\/(login|logout)\/?$/i],
   ["POST", /^\/jobs-web\/jobs\/[A-Za-z0-9]{1,32}\/report\/?$/i], // (the route checks the id)
+  // the campus ambassador form on the website (gettdc.pk/ambassador): anyone, no account (5 an hour per address, a
+  // hidden bot field, the form's rules; nothing about anyone in the answer): routes/crew.routes.js, kept for the admin
+  // Crew Inbox and e-mailed to HR. Refused here until fix/web-application-guest, so the form fell back to the mail app.
+  ["POST", /^\/crew\/web-applications\/?$/i],
 ];
 const GUEST_TOKENS = new Set(["", "undefined", "null", "guest-token-2024"]);
 

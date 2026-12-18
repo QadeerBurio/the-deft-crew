@@ -157,6 +157,35 @@ const FORM = {
   const src = fs.readFileSync(path.join(SERVER, "routes", "crew.routes.js"), "utf8");
   check("the default is 5 an hour", /RATE_LIMIT_WEB_APPLICATION_MAX\) \|\| 5\)/.test(src) && /windowMs: 60 \* 60 \* 1000,\s*limit: \(\) => Math\.max\(1, Number\(process\.env\.RATE_LIMIT_WEB_APPLICATION_MAX/.test(src));
 
+  console.log("-- signed out, through the server's guest-write guard (as on the live server)");
+  {
+    process.env.RATE_LIMIT_WEB_APPLICATION_MAX = "1000";
+    const express = h.reqS("express");
+    const http = require("http");
+    const gapp = express();
+    gapp.use(express.json());
+    gapp.use("/api", h.reqS("./middleware/rejectGuestWrites"));
+    gapp.use("/api/crew", h.reqS("./routes/crew.routes"));
+    const gs = gapp.listen(0);
+    const gcall = (method, p, body, auth) => new Promise((resolve) => {
+      const data = JSON.stringify(body || {});
+      const headers = { "content-type": "application/json", "content-length": Buffer.byteLength(data), ...(auth ? { authorization: auth } : {}) };
+      const q = http.request({ host: "127.0.0.1", port: gs.address().port, method, path: p, headers }, (res) => { let t = ""; res.on("data", (c) => (t += c)); res.on("end", () => { let j = null; try { j = JSON.parse(t); } catch {} resolve({ status: res.statusCode, json: j }); }); });
+      q.on("error", (e) => resolve({ status: 0, json: { e: String(e) } }));
+      q.write(data); q.end();
+    });
+    const n = apps().length;
+    for (const [what, auth] of [["no header", undefined], ["the app's guest token", "Bearer guest-token-2024"], ["Bearer undefined", "Bearer undefined"]]) {
+      const g = await gcall("POST", "/api/crew/web-applications", { ...FORM, email: `guest-${what.length}@y.pk` }, auth);
+      check(`a signed-out visitor (${what}) can send the form: 201, not SIGN_IN_REQUIRED`, g.status === 201 && g.json?.success === true, `${g.status} ${JSON.stringify(g.json)}`);
+    }
+    await tick();
+    check("…kept for the Inbox", apps().length === n + 3);
+    const g = await gcall("POST", "/api/crew/applications", { why: "x" });
+    check("the in-app application still needs sign-in: 401 SIGN_IN_REQUIRED", g.status === 401 && g.json?.code === "SIGN_IN_REQUIRED");
+    gs.close();
+  }
+
   console.log("-- utils/mailer.js: replyTo");
   const axios = h.reqS("axios");
   const posted = [];

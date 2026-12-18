@@ -150,6 +150,9 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     ["POST", "/api/jobs-web/login", { email: "nobody@example.pk", password: "Wrong123" }],
     ["POST", "/api/jobs-web/logout", {}],
     ["POST", `/api/jobs-web/jobs/${"a".repeat(24)}/report`, { reason: "scam" }],
+    // fix/web-application-guest: the gettdc.pk/ambassador form, signed out (an empty form: the route's own 400; the
+    // full flow: tests/crew-web-application)
+    ["POST", "/api/crew/web-applications", {}],
   ];
   for (const [method, url, body] of PUBLIC) {
     r = await guest(method, url, { body });
