@@ -8,6 +8,8 @@ const User = require('../models/User');
 const EngagementProfile = require('../models/EngagementProfile');
 const PartnerPost = require('../models/PartnerPost');
 const PartnerApplication = require('../models/PartnerApplication');
+const AmbassadorWebApplication = require('../models/AmbassadorWebApplication');
+const webApplication = require('../services/crew/webApplication');
 const Campaign = require('../models/Campaign');
 const Credential = require('../models/Credential');
 const UserBadge = require('../models/UserBadge');
@@ -71,7 +73,7 @@ async function notifyApplicant(app) {
 // ═══════════════════════════════════════════════════════════
 router.get('/inbox', async (req, res) => {
   try {
-    const [posts, apps] = await Promise.all([
+    const [posts, apps, webApps] = await Promise.all([
       PartnerPost.find({ status: 'pending' })
         .populate('user', 'name email profileImage')
         .sort({ createdAt: 1 })
@@ -80,6 +82,8 @@ router.get('/inbox', async (req, res) => {
         .populate('user', 'name email profileImage')
         .sort({ createdAt: 1 })
         .lean(),
+      // the public website form (no account): services/crew/webApplication.js
+      AmbassadorWebApplication.find({ status: 'pending' }).sort({ createdAt: 1 }).limit(500).lean(),
     ]);
 
     const items = [
@@ -113,6 +117,7 @@ router.get('/inbox', async (req, res) => {
         source: a.source || 'form',
         appliedAt: a.appliedAt || a.createdAt,
       })),
+      ...webApps.map(webApplication.inboxItem),
     ];
 
     // Overdue first, then oldest first
@@ -365,6 +370,19 @@ router.post('/partners/applications/:appId/review', async (req, res) => {
     notifyApplicant(app).catch(() => {});
 
     res.json(app);
+  } catch (err) {
+    res.status(500).json({ message: err.message });
+  }
+});
+
+// the website form's applications (no account): a decision and an internal note, for the record. HR answers the
+// applicant by e-mail; nothing changes in the app (there's no account to make an ambassador).
+router.post('/web-applications/:id/review', async (req, res) => {
+  try {
+    const rawNote = req.body?.note ?? req.body?.reviewNote;
+    const r = await webApplication.review(req.params.id, req.body?.status, rawNote, req.userId);
+    if (r.error) return res.status(r.error).json({ message: r.message });
+    res.json(r.app);
   } catch (err) {
     res.status(500).json({ message: err.message });
   }
@@ -717,6 +735,7 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "DELETE /partners/:userId": "crew.manage",
   "POST /posts/:postId/review": "crew.manage",
   "POST /partners/applications/:appId/review": "crew.manage",
+  "POST /web-applications/:id/review": "crew.manage",
   "POST /campaigns": "crew.manage",
   "PUT /campaigns/:id": "crew.manage",
   "POST /campaigns/:id/end": "crew.manage",
