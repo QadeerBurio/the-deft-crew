@@ -940,7 +940,7 @@ router.get('/profile/:userId', auth, async (req, res) => {
   } catch (err) {
     console.error("Profile Fetch Error:", err);
     console.error("Stack:", err.stack);
-    res.status(500).json({ error: "Failed to fetch profile content", details: err.message });
+    res.status(500).json({ error: "Failed to fetch profile content", details: require("../utils/safeError")(err) });
   }
 });
 

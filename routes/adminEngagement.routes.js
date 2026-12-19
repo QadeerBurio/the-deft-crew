@@ -27,15 +27,6 @@ const rewardAnnouncements = require('../services/engagement/rewardAnnouncements'
 const pushGateway = require('../services/engagement/pushGateway');
 const GENERIC_500 = "Something went wrong. Please try again."; // 500s never send internal error text to the client
 
-const isAdmin = async (req, res, next) => {
-  try {
-    const user = await User.findById(req.userId);
-    if (require("../services/adminAccess").isAdminAccount(user)) next();
-    else res.status(403).json({ message: 'Access denied. Admins only.' });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-};
 function timeAgo(date) {
   if (!date) return 'never';
   const diff = Math.floor((Date.now() - new Date(date).getTime()) / 1000);
@@ -45,7 +36,7 @@ function timeAgo(date) {
   return `${Math.floor(diff / 86400)}d ago`;
 }
 
-router.use(auth, isAdmin);
+router.use(auth, require('../middleware/adminAccount')); // signed out → 401, not an admin → 403
 
 // ═══════════════════════════════════════════════
 // TEST PUSH — single / by role / all
@@ -270,6 +261,33 @@ router.post('/nudge/win-back/:userId', async (req, res) => {
 });
 
 // ═══════════════════════════════════════════════
+// BULK NUDGES — every matching student, sent by the server (services/engagement/adminNudges.js)
+// GET  /nudge-targets?kind=win_back|streak&limit=50 → { kind, total, items }
+// POST /nudge-bulk { kind } → { kind, total, sent, skipped, failed, reasons } (409 while the same kind is running)
+// ═══════════════════════════════════════════════
+router.get('/nudge-targets', async (req, res) => {
+  try {
+    res.json(await require('../services/engagement/adminNudges').list(String(req.query.kind || ''), { limit: req.query.limit }));
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ message: err.message });
+    console.error("[adminEngagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
+  }
+});
+
+router.post('/nudge-bulk', async (req, res) => {
+  try {
+    const result = await require('../services/engagement/adminNudges').sendAll(String(req.body?.kind || ''));
+    console.log(`[nudge-bulk] ${result.kind} total=${result.total} sent=${result.sent} skipped=${result.skipped} failed=${result.failed}`, result.reasons);
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    if (err.status) return res.status(err.status).json({ message: err.message });
+    console.error("[adminEngagement.routes.js]", err?.message || err);
+    res.status(500).json({ message: GENERIC_500 });
+  }
+});
+
+// ═══════════════════════════════════════════════
 // PUSH LOGS — activity feed
 // ═══════════════════════════════════════════════
 router.get('/push-logs', async (req, res) => {
@@ -476,7 +494,8 @@ router.get('/profiles', async (req, res) => {
       .limit(limit)
       .lean();
 
-    res.json({ items, total: items.length });
+    // total: every profile, not just the ones returned (the Push Center showed "500" for 1,451 users)
+    res.json({ items, total: await EngagementProfile.countDocuments({}), returned: items.length });
   } catch (err) {
     console.error('[admin/profiles]', err);
     res.status(500).json({ message: GENERIC_500 });
@@ -1445,6 +1464,8 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "POST /nudge/feature/:userId": "push.send",
   "POST /nudge/win-back/:userId": "push.send",
   "POST /nudge/streak/:userId": "push.send",
+  "GET /nudge-targets": "students.view",
+  "POST /nudge-bulk": "push.send",
   "GET /push-logs": "analytics.view",
   "GET /push-report": "analytics.view",
   "GET /metrics": "analytics.view",

@@ -15,17 +15,7 @@ const router = express.Router();
 const isId = (v) => /^[a-f0-9]{24}$/i.test(String(v || ""));
 const fail = (res, status, message) => res.status(status).json({ success: false, message });
 
-async function requireAdmin(req, res, next) {
-  try {
-    const u = await User.findById(req.userId).select("role").lean();
-    if (!require("../services/adminAccess").isAdminAccount(u)) return fail(res, 403, "Admins only");
-    next();
-  } catch (err) {
-    console.error("[admin-store]", err?.message);
-    fail(res, 500, "Something went wrong");
-  }
-}
-router.use(auth, requireAdmin);
+router.use(auth, require("../middleware/adminAccount")); // signed out → 401, not an admin → 403
 
 router.get("/", async (req, res) => {
   try {

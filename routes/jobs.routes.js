@@ -217,7 +217,7 @@ router.post("/add", authMiddleware, isAdminOrEmployee, async (req, res) => {
         });
     } catch (err) {
         console.error(err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -303,7 +303,7 @@ router.post('/admin/import-csv', authMiddleware, isAdminOrEmployee, async (req, 
     });
   } catch (err) {
     console.error('❌ Error in /admin/import-csv endpoint:', err);
-    return res.status(500).json({ success: false, message: err.message || 'Internal server error' });
+    return res.status(500).json({ success: false, message: require("../utils/safeError")(err) || 'Internal server error' });
   }
 });
 
@@ -344,7 +344,7 @@ router.get("/all", authMiddleware, isAdminOrEmployee, async (req, res) => {
 
         res.json(jobsWithCounts);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -358,7 +358,7 @@ router.get("/my-jobs", authMiddleware, async (req, res) => {
         }));
         res.json(jobsWithCounts);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -413,7 +413,7 @@ router.put("/update/:id", authMiddleware, isAdminOrEmployee, async (req, res) =>
 
         res.json({ message: "Job updated successfully", data: updatedJob });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -447,7 +447,7 @@ router.patch("/toggle/:id", authMiddleware, isAdminOrEmployee, async (req, res) 
         
         res.json({ message: reopening ? "Job reopened for 30 days" : `Job ${job.active ? 'activated' : 'deactivated'}`, active: job.active, status: jobStatus.statusOf(job), applicationDeadline: job.applicationDeadline });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -485,7 +485,7 @@ router.post("/duplicate/:id", authMiddleware, isAdminOrEmployee, async (req, res
         res.status(201).json({ message: newJob.pendingVerification ? `Job duplicated. ${PENDING_MESSAGE}` : "Job duplicated", data: { ...newJob.toObject(), status: jobStatus.statusOf(newJob) }, ...(newJob.pendingVerification ? { pendingVerification: true, code: "PENDING_COMPANY_VERIFICATION" } : {}) });
     } catch (err) {
         console.error(err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -505,7 +505,7 @@ router.delete("/delete/:id", authMiddleware, isAdminOrEmployee, async (req, res)
         await archiveJob(req.params.id, req.userId);
         res.json({ message: "Job deleted successfully" });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -579,7 +579,7 @@ router.get("/public/all", async (req, res) => {
         });
     } catch (err) {
         console.error("Error in public/all:", err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -597,7 +597,7 @@ router.get("/public/job/:id", async (req, res) => {
         await Job.findByIdAndUpdate(req.params.id, { $inc: { views: 1 } });
         res.json({ ...job.toObject(), isExpired });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -613,7 +613,7 @@ router.get("/public/filters", async (req, res) => {
         
         res.json({ departments, categories, types, locations, locationTypes, experienceLevels });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -670,7 +670,7 @@ router.get("/public/tdc", async (req, res) => {
         });
     } catch (err) {
         console.error('Error in public/tdc:', err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -805,7 +805,7 @@ try {
         });
     } catch (err) {
         console.error(err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 }
 router.post("/apply/:jobId", authMiddleware, uploadResume.single('resume'), applyHandler);
@@ -881,7 +881,7 @@ router.patch("/application/:id/status", authMiddleware, async (req, res) => {
         
         res.json({ message: "Application status updated", application });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -893,7 +893,7 @@ router.get("/my-applications", authMiddleware, async (req, res) => {
             .sort({ appliedAt: -1 });
         res.json(applications);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -913,7 +913,7 @@ router.get("/resume/:applicationId", authMiddleware, async (req, res) => {
         // Return the Cloudinary URL
         res.json({ resumeUrl: application.resumeUrl, fileName: application.resumeFileName });
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -933,7 +933,7 @@ router.get("/job/:jobId/applications", authMiddleware, async (req, res) => {
         
         res.json(applications);
     } catch (err) {
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -963,7 +963,7 @@ router.get("/interviews/all", authMiddleware, async (req, res) => {
         res.json(interviews);
     } catch (err) {
         console.error(err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -1004,7 +1004,7 @@ router.get("/interviews/upcoming", authMiddleware, async (req, res) => {
         res.json(merged);
     } catch (err) {
         console.error(err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -1064,7 +1064,7 @@ router.post("/interviews/schedule", authMiddleware, async (req, res) => {
         });
     } catch (err) {
         console.error("Error scheduling interview:", err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -1118,7 +1118,7 @@ router.put("/interviews/reschedule/:id", authMiddleware, async (req, res) => {
         });
     } catch (err) {
         console.error(err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -1164,7 +1164,7 @@ router.delete("/interviews/cancel/:id", authMiddleware, async (req, res) => {
         res.json({ message: "Interview cancelled successfully" });
     } catch (err) {
         console.error(err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -1197,7 +1197,7 @@ router.patch("/interviews/complete/:id", authMiddleware, async (req, res) => {
         res.json({ message: "Interview marked as completed", application });
     } catch (err) {
         console.error(err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -1256,7 +1256,7 @@ router.get("/candidates/all", authMiddleware, async (req, res) => {
         res.json({ candidates, total, page: currentPage, totalPages, counts });
     } catch (err) {
         console.error("Error fetching candidates:", err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -1329,7 +1329,7 @@ router.patch("/candidates/bulk-status", authMiddleware, async (req, res) => {
         res.json({ message: `${applications.length} candidates updated successfully` });
     } catch (err) {
         console.error(err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -1365,7 +1365,7 @@ router.get("/candidates/export", authMiddleware, async (req, res) => {
         res.json(exportData);
     } catch (err) {
         console.error(err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -1389,7 +1389,7 @@ router.get("/candidates/:id", authMiddleware, async (req, res) => {
         res.json(candidate);
     } catch (err) {
         console.error(err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -1469,7 +1469,7 @@ router.get("/stats", authMiddleware, async (req, res) => {
         });
     } catch (err) {
         console.error("Stats error:", err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -1550,7 +1550,7 @@ router.get("/recommendations", authMiddleware, async (req, res) => {
     res.json(result);
   } catch (error) {
     console.error(`[${new Date().toISOString()}] ❌ Recommendations error after ${Date.now() - startTime}ms:`, error);
-    res.status(500).json({ error: error.message, recommendations: [], message: 'Failed to get recommendations' });
+    res.status(500).json({ error: require("../utils/safeError")(error), recommendations: [], message: 'Failed to get recommendations' });
   }
 });
 
@@ -1588,7 +1588,7 @@ router.get("/recommendations/top", authMiddleware, async (req, res) => {
     });
   } catch (error) {
     console.error('Top recommendations error:', error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: require("../utils/safeError")(error) });
   }
 });
 
@@ -1629,7 +1629,7 @@ router.get("/recommendations/:resumeId", authMiddleware, async (req, res) => {
     });
   } catch (error) {
     console.error('Recommendations error:', error);
-    res.status(500).json({ error: error.message, recommendations: [], message: 'Failed to get recommendations' });
+    res.status(500).json({ error: require("../utils/safeError")(error), recommendations: [], message: 'Failed to get recommendations' });
   }
 });
 
@@ -1710,7 +1710,7 @@ router.get('/feed', authMiddleware, async (req, res) => {
     });
   } catch (err) {
     console.error('[Feed] error:', err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -1725,7 +1725,7 @@ router.get('/similar/:jobId', authMiddleware, async (req, res) => {
     res.json({ success: true, jobs: similar, total: similar.length });
   } catch (err) {
     console.error('[SimilarJobs] error:', err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 module.exports = router;
@@ -1760,7 +1760,7 @@ router.get('/bookmarks', authMiddleware, async (req, res) => {
         res.json({ success: true, bookmarks, total: bookmarks.length });
     } catch (err) {
         console.error('Get bookmarks error:', err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -1818,7 +1818,7 @@ try {
         res.json({ success: true, message: `"${job.title}" saved to bookmarks`, jobId, tag });
     } catch (err) {
         console.error('Bookmark job error:', err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -1848,7 +1848,7 @@ router.delete('/bookmarks/:jobId', authMiddleware, async (req, res) => {
         res.json({ success: true, message: 'Job removed from bookmarks', jobId });
     } catch (err) {
         console.error('Remove bookmark error:', err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -1883,7 +1883,7 @@ try {
         res.json({ success: true, message: `Logged "${interactionType}" interaction for job ${jobId}` });
     } catch (err) {
         console.error('Log interaction error:', err);
-        res.status(500).json({ error: err.message });
+        res.status(500).json({ error: require("../utils/safeError")(err) });
     }
 });
 
@@ -1928,7 +1928,7 @@ router.get('/:jobId/skill-gap', authMiddleware, async (req, res) => {
     });
   } catch (err) {
     console.error('[SkillGap] error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: require("../utils/safeError")(err) });
   }
 });
 
@@ -1956,7 +1956,7 @@ router.post('/:jobId/skill-gap/refresh', authMiddleware, async (req, res) => {
     res.json({ success: true, fromCache: false, data: analysis });
   } catch (err) {
     console.error('[SkillGap Refresh] error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: require("../utils/safeError")(err) });
   }
 });
 
@@ -1996,7 +1996,7 @@ router.post('/:jobId/validate-application', authMiddleware, async (req, res) => 
     });
   } catch (err) {
     console.error('[ValidateApplication] error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: require("../utils/safeError")(err) });
   }
 });
 
@@ -2026,7 +2026,7 @@ router.get('/:jobId/ats-score', authMiddleware, async (req, res) => {
     });
   } catch (err) {
     console.error('[ATS Score] error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: require("../utils/safeError")(err) });
   }
 });
 

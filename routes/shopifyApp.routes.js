@@ -96,7 +96,7 @@ router.get("/brand", verifyApiKey, async (req, res) => {
     });
   } catch (err) {
     console.error("[shopify-app] /brand error:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 

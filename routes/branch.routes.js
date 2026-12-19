@@ -73,7 +73,7 @@ router.post("/", auth, async (req, res) => {
     }
   } catch (err) {
     console.error("Error creating branch:", err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -99,7 +99,7 @@ router.get("/my-branches", auth, async (req, res) => {
     });
   } catch (err) {
     console.error("Error fetching branches:", err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 // Place AFTER router.get("/my-branches") and BEFORE router.get("/:branchId")
@@ -114,7 +114,7 @@ router.get("/brand/:brandId", async (req, res) => {
 
     res.json({ success: true, count: branches.length, branches });
   } catch (err) {
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: require("../utils/safeError")(err) });
   }
 });
 // ==========================================
@@ -140,7 +140,7 @@ router.get("/:branchId", auth, async (req, res) => {
     res.json({ success: true, branch });
   } catch (err) {
     console.error("Error fetching branch:", err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -218,7 +218,7 @@ router.put("/:branchId", auth, async (req, res) => {
     }
   } catch (err) {
     console.error("Error updating branch:", err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -244,7 +244,7 @@ router.delete("/:branchId", auth, async (req, res) => {
     });
   } catch (err) {
     console.error("Error deleting branch:", err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -272,7 +272,7 @@ router.patch("/:branchId/toggle", auth, async (req, res) => {
     });
   } catch (err) {
     console.error("Error toggling branch:", err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 

@@ -455,7 +455,7 @@ router.get("/:brandId/offers/details", auth, async (req, res) => {
 //     });
 //   } catch (err) {
 //     console.error("Error fetching brand branches:", err);
-//     res.status(500).json({ success: false, message: err.message });
+//     res.status(500).json({ success: false, message: require("../utils/safeError")(err) });
 //   }
 // });
 
@@ -479,7 +479,7 @@ router.get("/brand/:brandId", async (req, res) => {
     });
   } catch (err) {
     console.error("Error fetching brand branches:", err);
-    res.status(500).json({ success: false, message: err.message });
+    res.status(500).json({ success: false, message: require("../utils/safeError")(err) });
   }
 });
 

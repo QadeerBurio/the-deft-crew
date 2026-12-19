@@ -19,21 +19,8 @@ const PointsLedger = require('../models/PointsLedger');
 const pointsService = require('../services/engagement/points');
 const badgesService = require('../services/engagement/badges');
 
-// ─── Admin guard (matches admin.routes.js pattern) ───
-const isAdmin = async (req, res, next) => {
-  try {
-    const user = await User.findById(req.userId);
-    if (require("../services/adminAccess").isAdminAccount(user)) {
-      next();
-    } else {
-      res.status(403).json({ message: 'Access denied. Admins only.' });
-    }
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-};
-
-router.use(auth, isAdmin);
+// ─── Admin guard: signed out → 401, not an admin → 403 (middleware/adminAccount.js) ───
+router.use(auth, require('../middleware/adminAccount'));
 
 // ─── P2 helpers ───
 const LETTERS = new Set(['letter', 'recommendation']);
@@ -126,7 +113,7 @@ router.get('/inbox', async (req, res) => {
     res.json(items);
   } catch (err) {
     console.error('[adminCrew/inbox]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -195,7 +182,7 @@ router.get('/partners', async (req, res) => {
     res.json(results);
   } catch (err) {
     console.error('[adminCrew/partners]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -232,7 +219,7 @@ router.post('/partners', async (req, res) => {
 
     res.json({ ok: true, user: { _id: user._id, name: user.name, email: user.email } });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -245,7 +232,7 @@ router.delete('/partners/:userId', async (req, res) => {
     );
     res.status(204).end();
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -280,7 +267,7 @@ router.get('/partners/:userId', async (req, res) => {
       },
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -330,7 +317,7 @@ router.post('/posts/:postId/review', async (req, res) => {
 
     res.json(post);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -376,7 +363,7 @@ router.post('/partners/applications/:appId/review', async (req, res) => {
 
     res.json(app);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -389,7 +376,7 @@ router.post('/web-applications/:id/review', async (req, res) => {
     if (r.error) return res.status(r.error).json({ message: r.message });
     res.json(r.app);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -440,7 +427,7 @@ router.get('/campaigns', async (req, res) => {
     res.json(enriched);
   } catch (err) {
     console.error('[adminCrew/campaigns GET]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -486,7 +473,7 @@ router.post('/campaigns', async (req, res) => {
     res.status(201).json(c);
   } catch (err) {
     console.error('[adminCrew/campaigns POST]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -500,7 +487,7 @@ router.put('/campaigns/:id', async (req, res) => {
     if (!c) return res.status(404).json({ message: 'campaign not found' });
     res.json(c);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -514,7 +501,7 @@ router.post('/campaigns/:id/end', async (req, res) => {
     if (!c) return res.status(404).json({ message: 'campaign not found' });
     res.json(c);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -523,7 +510,7 @@ router.delete('/campaigns/:id', async (req, res) => {
     await Campaign.findByIdAndDelete(req.params.id);
     res.status(204).end();
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -540,7 +527,7 @@ router.get('/credentials', async (req, res) => {
     res.json(items);
   } catch (err) {
     console.error('[adminCrew/credentials GET]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -574,7 +561,7 @@ router.post('/credentials', async (req, res) => {
 
     res.status(201).json(c);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -588,7 +575,7 @@ router.delete('/credentials/:id', async (req, res) => {
     );
     res.status(204).end();
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -604,7 +591,7 @@ router.put('/credentials/:id', async (req, res) => {
     await c.save();
     res.json(c);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -621,7 +608,7 @@ router.post('/credentials/:id/approve', async (req, res) => {
     await c.save();
     res.json(c);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -637,7 +624,7 @@ router.post('/credentials/:id/revoke', async (req, res) => {
     }
     res.json(c);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -655,7 +642,7 @@ router.get('/credentials/:id/pdf', async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
     res.end(pdf);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -680,7 +667,7 @@ router.post('/points/award', async (req, res) => {
 
     res.json({ ...result, note: note || null });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -693,7 +680,7 @@ router.post('/badges/award', async (req, res) => {
     const ok = await badgesService.grant(userId, badgeId);
     res.json({ awarded: ok });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -723,7 +710,7 @@ router.get('/settings', async (req, res) => {
       referral: cfg.referral,
     });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -742,7 +729,7 @@ router.get('/referral-holds', async (req, res) => {
     const names = new Map((await User.find({ _id: { $in: ids } }).select('name').lean()).map((u) => [String(u._id), u.name || '']));
     res.json(holds.map((h) => ({ ...h, referrerName: names.get(String(h.referrer)) || '', refereeName: names.get(String(h.referee)) || '' })));
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 router.post('/referral-holds/:id/release', async (req, res) => {
@@ -752,7 +739,7 @@ router.post('/referral-holds/:id/release', async (req, res) => {
     if (!hold) return res.status(409).json({ message: 'not held (already decided, or not found)' });
     res.json(hold);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 router.post('/referral-holds/:id/dismiss', async (req, res) => {
@@ -762,7 +749,7 @@ router.post('/referral-holds/:id/dismiss', async (req, res) => {
     if (!hold) return res.status(409).json({ message: 'not held (already decided, or not found)' });
     res.json(hold);
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 

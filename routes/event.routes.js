@@ -274,7 +274,7 @@ router.get('/feed', softAuth, async (req, res) => {
     });
   } catch (err) {
     console.error('Feed error:', err);
-    res.status(500).json({ message: 'Server Error', error: err.message });
+    res.status(500).json({ message: 'Server Error', error: require("../utils/safeError")(err) });
   }
 });
 
@@ -1332,7 +1332,7 @@ const updateEventController = async (req, res) => {
     res.json({ message: 'Event updated successfully', event: updatedEvent });
   } catch (err) {
     console.error('Update event error:', err);
-    res.status(500).json({ message: 'Failed to update event', error: err.message });
+    res.status(500).json({ message: 'Failed to update event', error: require("../utils/safeError")(err) });
   }
 };
 
@@ -1367,7 +1367,7 @@ const deleteEventController = async (req, res) => {
     res.json({ message: 'Event and associated registrations deleted successfully' });
   } catch (err) {
     console.error('Delete event error:', err);
-    res.status(500).json({ message: 'Failed to delete event', error: err.message });
+    res.status(500).json({ message: 'Failed to delete event', error: require("../utils/safeError")(err) });
   }
 };
 
@@ -1618,7 +1618,7 @@ router.post('/sync', auth, isAdmin, async (req, res) => {
     res.json({ message: 'Sync triggered successfully', result });
   } catch (err) {
     console.error('Manual sync trigger error:', err);
-    res.status(500).json({ message: 'Sync failed', error: err.message });
+    res.status(500).json({ message: 'Sync failed', error: require("../utils/safeError")(err) });
   }
 });
 
@@ -1804,7 +1804,7 @@ router.post('/track-external/:eventId', auth, async (req, res) => {
     });
   } catch (err) {
     console.error('Track external event error:', err);
-    res.status(500).json({ error: 'Failed to track external event', details: err.message });
+    res.status(500).json({ error: 'Failed to track external event', details: require("../utils/safeError")(err) });
   }
 });
 // Phase A: the permission each admin route needs (middleware/adminAccess.js; shadow mode until adminRbacEnforce).

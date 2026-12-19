@@ -7,6 +7,12 @@ const express = require("express");
 const cors = require("cors");
 require("dotenv").config();
 
+// A promise that fails with nobody waiting for it (a scheduled job, a fire-and-forget save) is logged and the server
+// keeps running; Node would otherwise stop the whole process. Real crashes (uncaughtException) still restart it.
+process.on("unhandledRejection", (reason) => {
+  console.error("[unhandledRejection]", reason?.stack || reason?.message || reason);
+});
+
 // Tokens are signed and checked with JWT_SECRET. There is no fallback: refuse to start without it.
 if (!process.env.JWT_SECRET) {
   console.error("FATAL: JWT_SECRET is not set. Add it to the environment (Railway variables) and restart.");
@@ -326,6 +332,17 @@ app.use("/api/crew", require("./routes/crew.routes")); // P2: the ambassador pro
 // ---------------- SOCKET.IO CHAT & CALL HANDLER ----------------
 // moved unchanged to socket/chatHandlers.js (SEC-1)
 require("./socket/chatHandlers").attach(io);
+
+// ---------------- ERRORS NO ROUTE HANDLED ----------------
+// The last stop for an error a route passed on (Express 5 sends a failed async handler here): JSON, never the
+// internal text for a 5xx (that goes to the log); a 4xx error meant for the client (expose) keeps its message.
+app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
+  const status = Number(err?.status || err?.statusCode) || 500;
+  if (status >= 500) console.error("[error]", req.method, req.originalUrl.split("?")[0], err?.stack || err?.message || err);
+  if (res.headersSent) return;
+  const message = status < 500 && err?.expose ? err.message : status < 500 ? "Bad request." : "Something went wrong. Please try again.";
+  res.status(status).json({ message });
+});
 
 // ---------------- START SERVER ----------------
 const PORT = process.env.PORT || 5000;

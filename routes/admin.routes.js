@@ -51,7 +51,7 @@ const isAdmin = async (req, res, next) => {
       res.status(403).json({ message: "Access denied. Admins only." });
     }
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 };
 
@@ -80,7 +80,7 @@ router.get("/users/all", auth, isAdmin, async (req, res) => {
     res.json({ users, stats });
   } catch (err) {
     console.error("Error fetching all users:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -102,7 +102,7 @@ router.get("/users/:role", auth, isAdmin, async (req, res) => {
     res.json(users);
   } catch (err) {
     console.error("Error fetching users:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -120,7 +120,7 @@ router.get("/users/details/:id", auth, isAdmin, async (req, res) => {
     res.json(user);
   } catch (err) {
     console.error("Error fetching user details:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -148,7 +148,7 @@ router.get("/users/password/:id", auth, isAdmin, (req, res) => {
 //     res.json(user);
 //   } catch (err) {
 //     console.error("Error fetching user details:", err);
-//     res.status(500).json({ error: err.message });
+//     res.status(500).json({ error: require("../utils/safeError")(err) });
 //   }
 // });
 
@@ -216,7 +216,7 @@ router.post("/approve-user/:id", auth, isAdmin, async (req, res) => {
     res.json({ message: "Status Updated", user: { ...user.toObject(), password: undefined } });
   } catch (err) {
     console.error("Error toggling verification:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -252,7 +252,7 @@ router.put("/users/role/:id", auth, isAdmin, async (req, res) => {
     res.json({ message: "Role updated successfully", user });
   } catch (err) {
     console.error("Error updating role:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -357,7 +357,7 @@ router.post("/users/create", auth, isAdmin, async (req, res) => {
     });
   } catch (err) {
     console.error("Error creating user:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -376,7 +376,7 @@ router.get("/users/credentials/:role", auth, isAdmin, async (req, res) => {
     res.json(users);
   } catch (err) {
     console.error("Error fetching credentials:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -412,7 +412,7 @@ router.post("/users/reset-password/:id", auth, isAdmin, async (req, res) => {
     res.json({ message: "Password reset successfully", user });
   } catch (err) {
     console.error("Error resetting password:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -510,7 +510,7 @@ router.get("/all", async (req, res) => {
     const items = await Slider.find(filter).sort({ createdAt: -1 });
     res.json(items);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -525,7 +525,7 @@ router.patch("/toggle/:id", auth, isAdmin, async (req, res) => {
     await item.save();
     res.json({ message: "Status updated", active: item.active });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: require("../utils/safeError")(error) });
   }
 });
 
@@ -538,7 +538,7 @@ router.delete("/delete/:id", auth, isAdmin, async (req, res) => {
     }
     res.json({ message: "Item deleted successfully" });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: require("../utils/safeError")(error) });
   }
 });
 
@@ -603,7 +603,7 @@ router.post("/exchange/add", auth, isAdmin, async (req, res) => {
     });
   } catch (err) {
     console.error("Error creating exchange program:", err);
-    res.status(500).json({ error: "Server Error: " + err.message });
+    res.status(500).json({ error: "Server Error: " + require("../utils/safeError")(err) });
   }
 });
 
@@ -755,7 +755,7 @@ router.post("/exchange/bulk-import", auth, isAdmin, bulkUploadMulter.single("fil
     });
   } catch (err) {
     console.error("Error in exchange bulk-import:", err);
-    return res.status(500).json({ success: false, error: "Bulk import failed: " + err.message });
+    return res.status(500).json({ success: false, error: "Bulk import failed: " + require("../utils/safeError")(err) });
   }
 });
 
@@ -767,7 +767,7 @@ router.get("/exchange/all", async (req, res) => {
     res.json(programs || []);
   } catch (err) {
     console.error("Error fetching programs:", err);
-    res.status(500).json({ error: "Server Error: " + err.message });
+    res.status(500).json({ error: "Server Error: " + require("../utils/safeError")(err) });
   }
 });
 
@@ -779,7 +779,7 @@ router.get("/exchange/all-admin", auth, isAdmin, async (req, res) => {
     res.json(programs);
   } catch (err) {
     console.error("Error fetching programs:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -857,7 +857,7 @@ router.put("/exchange/update/:id", auth, isAdmin, async (req, res) => {
     });
   } catch (err) {
     console.error("Error updating program:", err);
-    res.status(500).json({ error: "Update failed: " + err.message });
+    res.status(500).json({ error: "Update failed: " + require("../utils/safeError")(err) });
   }
 });
 
@@ -881,7 +881,7 @@ router.patch("/exchange/toggle/:id", auth, isAdmin, async (req, res) => {
     });
   } catch (err) {
     console.error("Error toggling program:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -912,7 +912,7 @@ router.get("/exchange/applications/:programId", auth, isAdmin, async (req, res) 
     res.json(applications);
   } catch (err) {
     console.error("Error fetching applications:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -957,7 +957,7 @@ router.post(
       res.status(201).json({ success: true, message: "Package published!" });
     } catch (error) {
       console.error("Error creating package:", error);
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: require("../utils/safeError")(error) });
     }
   },
 );
@@ -967,7 +967,7 @@ router.get("/packages/all", auth, isAdmin, async (req, res) => {
     const packages = await Package.find().sort({ createdAt: -1 });
     res.json(packages);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -979,7 +979,7 @@ router.delete("/packages/delete/:id", auth, isAdmin, async (req, res) => {
     }
     res.json({ success: true, message: "Package deleted successfully" });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: require("../utils/safeError")(error) });
   }
 });
 
@@ -1024,7 +1024,7 @@ router.put(
         package: updatedPackage,
       });
     } catch (error) {
-      res.status(500).json({ error: error.message });
+      res.status(500).json({ error: require("../utils/safeError")(error) });
     }
   },
 );
@@ -1148,7 +1148,7 @@ router.get("/bookings/all", auth, isAdmin, async (req, res) => {
       .populate("packageId", "name location");
     res.json(bookings);
   } catch (error) {
-    res.status(500).json({ message: "Error fetching bookings", error: error.message });
+    res.status(500).json({ message: "Error fetching bookings", error: require("../utils/safeError")(error) });
   }
 });
 
@@ -1178,7 +1178,7 @@ router.put("/bookings/:id", auth, isAdmin, async (req, res) => {
 
     res.json({ success: true, message: "User notified of status change", booking });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: require("../utils/safeError")(error) });
   }
 });
 
@@ -1199,7 +1199,7 @@ router.get("/bookings/stats", auth, isAdmin, async (req, res) => {
       totalRevenue: totalRevenue[0]?.total || 0,
     });
   } catch (error) {
-    res.status(500).json({ message: "Error fetching stats", error: error.message });
+    res.status(500).json({ message: "Error fetching stats", error: require("../utils/safeError")(error) });
   }
 });
 
@@ -1247,7 +1247,7 @@ router.get("/jobs/all", auth, isAdmin, async (req, res) => {
     const jobs = await Job.find().sort({ createdAt: -1 });
     res.json(jobs);
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -1271,7 +1271,7 @@ router.patch("/verify-user/:targetUserId", auth, isAdmin, async (req, res) => {
 
     res.json({ message: "User verified and notified." });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -1301,7 +1301,7 @@ router.post('/broadcast/app-update', auth, isAdmin, async (req, res) => {
     res.json({ ok: true, ...result });
   } catch (err) {
     console.error('[broadcast/app-update]', err);
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 

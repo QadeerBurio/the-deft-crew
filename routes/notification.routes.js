@@ -158,7 +158,7 @@ router.post('/push-opened/:logId', auth, async (req, res) => {
     const ok = await pushGateway.markOpened(req.params.logId, userId);
     res.json({ ok });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -513,7 +513,7 @@ router.get('/test-push', auth, async (req, res) => {
     });
   } catch (err) {
     console.error('[test-push]', err);
-    res.status(500).json({ ok: false, problem: 'SEND_FAILED', error: err.message });
+    res.status(500).json({ ok: false, problem: 'SEND_FAILED', error: require("../utils/safeError")(err) });
   }
 });
 

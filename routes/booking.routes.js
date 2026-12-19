@@ -31,7 +31,7 @@ router.post('/', authMiddleware, async (req, res) => {
     res.status(201).json(booking);
   } catch (error) {
     console.error('Booking creation error:', error);
-    res.status(500).json({ message: 'Error creating booking', error: error.message });
+    res.status(500).json({ message: 'Error creating booking', error: require("../utils/safeError")(error) });
   }
 });
 
@@ -53,7 +53,7 @@ router.get('/my-bookings', authMiddleware, async (req, res) => {
     res.json(bookings);
   } catch (error) {
     console.error('Error fetching bookings:', error);
-    res.status(500).json({ message: 'Error fetching bookings', error: error.message });
+    res.status(500).json({ message: 'Error fetching bookings', error: require("../utils/safeError")(error) });
   }
 });
 
@@ -75,7 +75,7 @@ router.get('/:id', authMiddleware, async (req, res) => {
     res.json(booking);
   } catch (error) {
     console.error('Error fetching booking:', error);
-    res.status(500).json({ message: 'Error fetching booking', error: error.message });
+    res.status(500).json({ message: 'Error fetching booking', error: require("../utils/safeError")(error) });
   }
 });
 
@@ -104,7 +104,7 @@ router.put('/cancel/:id', authMiddleware, async (req, res) => {
     res.json({ message: 'Booking cancelled successfully', booking });
   } catch (error) {
     console.error('Error cancelling booking:', error);
-    res.status(500).json({ message: 'Error cancelling booking', error: error.message });
+    res.status(500).json({ message: 'Error cancelling booking', error: require("../utils/safeError")(error) });
   }
 });
 

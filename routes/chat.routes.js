@@ -93,7 +93,7 @@ router.get('/match/:matchId', auth, async (req, res) => {
 
   } catch (err) {
     console.error('Error fetching match conversation:', err);
-    res.status(500).json({ error: err.message || 'Failed to fetch conversation' });
+    res.status(500).json({ error: require("../utils/safeError")(err) || 'Failed to fetch conversation' });
   }
 });
 
@@ -162,7 +162,7 @@ router.get('/my-matches', auth, async (req, res) => {
 
   } catch (err) {
     console.error('Error fetching matches:', err);
-    res.status(500).json({ error: err.message || 'Failed to fetch matches' });
+    res.status(500).json({ error: require("../utils/safeError")(err) || 'Failed to fetch matches' });
   }
 });
 
@@ -229,7 +229,7 @@ router.get('/messages/:conversationId', auth, async (req, res) => {
 
   } catch (err) {
     console.error('Error fetching messages:', err);
-    res.status(500).json({ error: err.message || 'Failed to fetch messages' });
+    res.status(500).json({ error: require("../utils/safeError")(err) || 'Failed to fetch messages' });
   }
 });
 
@@ -277,7 +277,7 @@ router.patch('/messages/read', auth, async (req, res) => {
 
   } catch (err) {
     console.error('Error marking messages read:', err);
-    res.status(500).json({ error: err.message || 'Failed to mark messages as read' });
+    res.status(500).json({ error: require("../utils/safeError")(err) || 'Failed to mark messages as read' });
   }
 });
 
