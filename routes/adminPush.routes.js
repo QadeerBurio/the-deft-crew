@@ -68,7 +68,7 @@ router.post("/audience/count", countLimit, flagOn, async (req, res) => {
     const filters = audience.clean(req.body?.filters || {});
     const category = req.body?.category ?? null;
     // phase 2: { campaign: true } counts a campaign category against the students' own "what tdc sends you" switches
-    res.set("Cache-Control", "no-store").json(await audience.count(filters, { category, campaign: req.body?.campaign === true }));
+    res.set("Cache-Control", "no-store").json(await audience.count(filters, { category, campaign: req.body?.campaign === true, important: req.body?.important === true }));
   } catch (err) { fail(res, err); }
 });
 
@@ -139,7 +139,7 @@ const campView = (c) => ({
   _id: c._id, name: c.name, status: c.status, category: c.category, title: c.title, body: c.body,
   audience: { savedAudienceId: c.audience?.savedAudienceId || null, filters: c.audience?.filters || {} },
   audienceSnapshot: c.audienceSnapshot || null, reachableAtSubmit: c.reachableAtSubmit ?? null,
-  deepLink: c.deepLink || { route: "Home", params: {} }, alsoInbox: !!c.alsoInbox,
+  deepLink: c.deepLink || { route: "Home", params: {} }, alsoInbox: !!c.alsoInbox, important: !!c.important,
   approval: c.approval || {}, scheduleAt: c.scheduleAt || null, scheduleAtKarachi: camp.karachi(c.scheduleAt),
   source: c.source || "admin", brandRequest: c.brandRequest || null,
   createdBy: c.createdBy, updatedBy: c.updatedBy || null, createdAt: c.createdAt, updatedAt: c.updatedAt,
@@ -178,6 +178,7 @@ async function campaignInput(body = {}, { partial = false } = {}) {
     if (set.deepLink.route === "OfferScreen" && !(await User.exists({ _id: set.deepLink.params.brandId, role: "brand" }))) throw pushTextBad("deepLink.params.brandId isn't a brand.");
   }
   if (!partial || body.alsoInbox !== undefined) set.alsoInbox = body.alsoInbox === true;
+  if (!partial || body.important !== undefined) set.important = body.important === true;
   if (body.scheduleAt !== undefined) set.scheduleAt = body.scheduleAt == null || body.scheduleAt === "" ? null : future(body.scheduleAt);
   return set;
 }
@@ -192,6 +193,14 @@ const move = async (c, from, set, unset = null) => {
   const r = await PushCampaign.updateOne({ _id: c._id, status: { $in: from } }, { $set: set, ...(unset ? { $unset: unset } : {}) });
   return r.modifiedCount ? PushCampaign.findById(c._id).lean() : null;
 };
+
+// feat/push-reach-report: who can get a push at all, per role (counts only; analytics.view; not behind pushTargeting)
+// GET /reach → { at, all: { total, reachable, noToken, oldBuild, pushOff }, byRole: [{ role, ... }] }
+router.get("/reach", async (req, res) => {
+  try {
+    res.set("Cache-Control", "no-store").json(await require("../services/push/reach").report());
+  } catch (err) { fail(res, err); }
+});
 
 router.get("/campaigns", flagOn, async (req, res) => {
   try {
@@ -282,9 +291,10 @@ router.post("/campaigns/:id/submit", flagOn, async (req, res) => {
       filters = a.filters || {};
     }
     filters = audience.clean(filters);
-    const n = await audience.count(filters, { category: c.category, campaign: true });
+    const n = await audience.count(filters, { category: c.category, campaign: true, important: !!c.important });
     if (!n.reachable) throw pushTextBad("Nobody in this audience can get this push right now.");
-    const needs = n.reachable > APPROVAL_OVER;
+    // an important campaign skips the marketing caps: always a second admin's approval
+    const needs = !!c.important || n.reachable > APPROVAL_OVER;
     const after = await move(c, ["draft"], {
       status: needs ? "pending_approval" : "approved",
       audienceSnapshot: { filters, savedAudienceId: c.audience?.savedAudienceId || null, at: new Date() },
@@ -448,6 +458,7 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "PUT /brand-requests/:id": "push.approve",
   "POST /brand-requests/:id/approve": "push.approve",
   "POST /brand-requests/:id/decline": "push.approve",
+  "GET /reach": "analytics.view",
 }, "adminPush.routes.js");
 
 module.exports = router;

@@ -180,28 +180,32 @@ function projectOf(tokens = []) {
 }
 
 /** over today's cap for a broadcast (what pushGateway / pushBudget would say), from rows already loaded */
-function overCap(user, profile, budgetRow, now) {
+// important (feat/push-reach-report): an important campaign skips the daily / weekly marketing caps and counts as
+// "relevant" in the push budget (its own, larger daily cap)
+function overCap(user, profile, budgetRow, now, { important = false } = {}) {
   const budget = require("../pushBudget");
   if (budget.configured() && budget.budgetOn({ _id: user._id, role: user.role })) {
-    return (budgetRow?.broadcast || 0) >= budget.caps().broadcast;
+    return important ? (budgetRow?.relevant || 0) >= budget.caps().relevant : (budgetRow?.broadcast || 0) >= budget.caps().broadcast;
   }
+  if (important) return false;
   const push = profile?.push || {};
   if (push.lastPushDay === dayKey(now)) return true;
   const cfg = require("../../config/engagement.config");
   return push.weekKey === weekKey(now) && (push.sentThisWeek || 0) >= cfg.push.weeklyCap(cfg.STAGE);
 }
-function pushOff(user, profile) {
+// important: a student on "important only" still gets it (quiet mode and a phone that said no still don't)
+function pushOff(user, profile, { important = false } = {}) {
   if (profile?.osPushPermission === "denied") return true;
   const budget = require("../pushBudget");
   const mode = profile?.notifPrefs?.mode;
-  return budget.modesOn({ _id: user._id, role: user.role }) && (mode === "quiet" || mode === "important");
+  return budget.modesOn({ _id: user._id, role: user.role }) && (mode === "quiet" || (!important && mode === "important"));
 }
 function categoryOff(profile, category, { campaign = false } = {}) {
   const key = campaign ? category : CATEGORY_PREF[category];
   return !!key && profile?.notifPrefs?.[key] === false;
 }
 
-async function count(filters = {}, { category = null, campaign = false, now = new Date(), batch = 1000 } = {}) {
+async function count(filters = {}, { category = null, campaign = false, important = false, now = new Date(), batch = 1000 } = {}) {
   const allowed = campaign ? CAMPAIGN_CATEGORIES : CATEGORIES;
   if (category != null && !allowed.includes(category)) throw bad(`category must be one of: ${allowed.join(", ")}.`);
   const User = model("User", "User");
@@ -219,7 +223,7 @@ async function count(filters = {}, { category = null, campaign = false, now = ne
     const pageIds = page.map((u) => u._id);
     const [profiles, budgets] = await Promise.all([
       EngagementProfile.find({ user: { $in: pageIds } }).select("user osPushPermission notifPrefs push").lean(),
-      PushBudget.find({ user: { $in: pageIds }, dayKey: today }).select("user broadcast").lean(),
+      PushBudget.find({ user: { $in: pageIds }, dayKey: today }).select("user broadcast relevant").lean(),
     ]);
     const prof = new Map(profiles.map((p) => [String(p.user), p]));
     const bud = new Map(budgets.map((b) => [String(b.user), b]));
@@ -228,9 +232,9 @@ async function count(filters = {}, { category = null, campaign = false, now = ne
       if (!project) { out.notReachable.noToken += 1; continue; }
       if (project === "otherProject") { out.notReachable.otherProject += 1; continue; }
       const p = prof.get(String(u._id));
-      if (pushOff(u, p)) { out.notReachable.pushOff += 1; continue; }
+      if (pushOff(u, p, { important })) { out.notReachable.pushOff += 1; continue; }
       if (category && categoryOff(p, category, { campaign })) { out.notReachable.categoryOff += 1; continue; }
-      if (overCap(u, p, bud.get(String(u._id)), now)) { out.notReachable.overCap += 1; continue; }
+      if (overCap(u, p, bud.get(String(u._id)), now, { important })) { out.notReachable.overCap += 1; continue; }
       out.reachableByProject[project] += 1;
       out.reachable += 1;
     }
@@ -255,4 +259,4 @@ async function untyped(filters, { now }) {
   return { students, universities: withStudents };
 }
 
-module.exports = { clean, userQuery, count, projectOf, groupFilter, CATEGORIES, CAMPAIGN_CATEGORIES, YEARS, USER_TYPES, UNIVERSITY_TYPES, D14, _test: { overCap, pushOff, categoryOff } };
+module.exports = { clean, userQuery, count, projectOf, pushOff, groupFilter, CATEGORIES, CAMPAIGN_CATEGORIES, YEARS, USER_TYPES, UNIVERSITY_TYPES, D14, _test: { overCap, pushOff, categoryOff } };

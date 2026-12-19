@@ -47,7 +47,8 @@ async function sendBatch(c, q, now, gateway) {
     const title = render(c.title, u); const body = render(c.body, u);
     let r;
     try {
-      r = await gateway.send(u._id, { type: "campaign", pref: c.category, title, body, data, budgetClass: "broadcast", campaignId: String(c._id) });
+      // important: past the daily / weekly marketing caps (essential), in the budget's "relevant" class
+      r = await gateway.send(u._id, { type: "campaign", pref: c.category, title, body, data, budgetClass: c.important ? "relevant" : "broadcast", essential: !!c.important, campaignId: String(c._id) });
     } catch (e) {
       r = { sent: false, reason: "exception" };
     }

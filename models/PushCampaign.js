@@ -25,6 +25,9 @@ const schema = new mongoose.Schema(
     body: { type: String, default: "", maxlength: 178 },
     deepLink: { route: { type: String, default: "Home" }, params: { type: mongoose.Schema.Types.Mixed, default: {} } },
     alsoInbox: { type: Boolean, default: false },
+    // important (feat/push-reach-report): skips the daily / weekly marketing caps (push budget: counts as "relevant");
+    // students' own switches, quiet mode and quiet hours still apply. Always needs a second admin's approval.
+    important: { type: Boolean, default: false },
 
     status: { type: String, enum: STATUSES, default: "draft", index: true },
     reachableAtSubmit: { type: Number, default: null },
