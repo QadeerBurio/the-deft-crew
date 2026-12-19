@@ -171,7 +171,9 @@ router.post('/test-push', async (req, res) => {
 // ═══════════════════════════════════════════════
 router.post('/broadcast/app-update', async (req, res) => {
   try {
-    const { title, body, version, forceUpdate } = req.body;
+    const { title, body, forceUpdate } = req.body || {};
+    // the version in the push: the one asked for, else the recommended one (Feature switches → app version)
+    const version = req.body?.version || (await require('../services/appVersion').policy()).recommended || undefined;
     const result = await pushGateway.broadcastToAll({
       copyKey: 'app_update',
       title: title || 'tdc just got better',

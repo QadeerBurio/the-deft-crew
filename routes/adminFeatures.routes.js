@@ -22,6 +22,7 @@ const auth = require("../middleware/auth.middleware");
 const User = require("../models/User");
 const access = require("../services/featureAccess");
 const uniRules = require("../services/universityRules"); // feat/university-rules
+const appVersion = require("../services/appVersion"); // feat/app-version-policy
 
 const router = express.Router();
 const isId = (v) => mongoose.Types.ObjectId.isValid(String(v || ""));
@@ -46,6 +47,7 @@ const handle = (fn) => async (req, res) => {
   } catch (err) {
     if (err instanceof access.FeatureAccessError) return fail(req, res, err.status, err.code, err.message);
     if (err instanceof uniRules.RuleError) return fail(req, res, err.status, err.code, err.message);
+    if (err instanceof appVersion.VersionError) return fail(req, res, err.status, err.code, err.message);
     console.error("[admin-features]", err.message);
     fail(req, res, 500, "SERVER_ERROR", "Something went wrong");
   }
@@ -106,6 +108,11 @@ router.post("/university-rules", handle(async (req) => uniRules.create({
   adminId: req.userId, target: req.body?.target, universityIds: req.body?.universityIds, effect: req.body?.effect || "restrict",
   hideExisting: req.body?.hideExisting, reason: req.body?.reason, confirm: req.body?.confirm, requestId: req.id,
 })));
+// feat/app-version-policy: the lowest app version allowed and the one recommended (the app's update screen / banner)
+router.get("/app-version", handle(async () => appVersion.policy({ fresh: true })));
+router.put("/app-version", handle(async (req) => appVersion.update({
+  minimum: req.body?.minimum, recommended: req.body?.recommended, message: req.body?.message, reason: req.body?.reason,
+}, req.userId)));
 router.delete("/university-rules/:id", handle(async (req) => uniRules.remove({ adminId: req.userId, id: req.params.id, reason: req.body?.reason, requestId: req.id })));
 router.get("/university-changes", handle(async () => require("../services/universityChangeLock").pending()));
 router.post("/university-changes/:id", handle(async (req) => require("../services/universityChangeLock").decide({
@@ -125,6 +132,8 @@ require("../middleware/adminAccess").applyPermissions(router, {
   "GET /university-rules/universities": "features.manage",
   "POST /university-rules/preview": "features.manage",
   "POST /university-rules": "features.manage",
+  "GET /app-version": "features.manage",
+  "PUT /app-version": "features.manage",
   "DELETE /university-rules/:id": "features.manage",
   "GET /university-changes": "features.manage",
   "POST /university-changes/:id": "features.manage",

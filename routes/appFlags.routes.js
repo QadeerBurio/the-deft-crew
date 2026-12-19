@@ -33,6 +33,20 @@ router.get('/flags/me', auth, (req, res) => {
   res.json({ ...clientFlags(user), ...campus });
 });
 
+// ---------- app version policy (feat/app-version-policy) ----------
+// GET /api/app/version-policy → { minimum, recommended, message, stores: { android, ios }, updatedAt }   public
+// The app shows "update required" below minimum and a banner below recommended (empty: nothing).
+router.get('/version-policy', async (req, res) => {
+  try {
+    res.set('Cache-Control', 'public, max-age=60');
+    res.json(await require('../services/appVersion').policy());
+  } catch (err) {
+    console.error('[app/version-policy]', err?.message || err);
+    // never block the app on a server problem: no policy = no screen, no banner
+    res.json({ minimum: '', recommended: '', message: '', stores: require('../services/appVersion').STORES, updatedAt: null });
+  }
+});
+
 // ---------- which builds carry the Meta IDs (chore/meta-build-guard) ----------
 //   POST /api/app/meta-build  { platform: ios|android, appVersion: "1.2.1", build: "89", enabled: boolean }
 //        public (the app reports at first launch, before anyone signs in), once per build per install; nothing
