@@ -380,7 +380,8 @@ async function broadcastToAll({ copyKey, title, body, mood = 'sorted', data = {}
   const users = await User.find({ 'pushTokens.0': { $exists: true } })
     .select('_id').limit(10000).lean();
 
-  let sent = 0, failed = 0;
+  const pushTally = require('./pushTally');
+  const t = pushTally.tally();
 
   for (const u of users) {
     try {
@@ -393,23 +394,21 @@ async function broadcastToAll({ copyKey, title, body, mood = 'sorted', data = {}
         resolvedMood = filled.mood || mood;
       }
 
-      const result = await send(u._id, {
+      pushTally.add(t, await send(u._id, {
         type: copyKey || 'transactional',
         title,
         body: resolvedBody,
         mood: resolvedMood,
         data,
         skipCaps: true,
-      });
-
-      if (result?.sent) sent++;
-      else failed++;
+      }));
     } catch (e) {
-      failed++;
+      pushTally.add(t, null, e);
     }
   }
 
-  return { sent, failed, total: users.length };
+  // sent / skipped (with the reason: no_token, suspended...) / failed (Expo refused): counts only
+  return t;
 }
 
 async function broadcastToRole(role, { copyKey, title, body, mood = 'sorted', data = {} }) {
@@ -418,7 +417,8 @@ async function broadcastToRole(role, { copyKey, title, body, mood = 'sorted', da
     'pushTokens.0': { $exists: true },
   }).select('_id').limit(10000).lean();
 
-  let sent = 0, failed = 0;
+  const pushTally = require('./pushTally');
+  const t = pushTally.tally();
 
   for (const u of users) {
     try {
@@ -431,23 +431,21 @@ async function broadcastToRole(role, { copyKey, title, body, mood = 'sorted', da
         resolvedMood = filled.mood || mood;
       }
 
-      const result = await send(u._id, {
+      pushTally.add(t, await send(u._id, {
         type: copyKey || 'transactional',
         title,
         body: resolvedBody,
         mood: resolvedMood,
         data,
         skipCaps: true,
-      });
-
-      if (result?.sent) sent++;
-      else failed++;
+      }));
     } catch (e) {
-      failed++;
+      pushTally.add(t, null, e);
     }
   }
 
-  return { sent, failed, total: users.length };
+  // sent / skipped (with the reason: no_token, suspended...) / failed (Expo refused): counts only
+  return t;
 }
 
 // The new-offer push (routes/offer.routes.js when a brand adds an offer; routes/brandApproval.routes.js when an admin

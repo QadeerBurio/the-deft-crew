@@ -151,7 +151,7 @@ router.post('/', auth, async (req, res) => {
 
   } catch (err) {
     console.error('Error starting inquiry:', err);
-    res.status(500).json({ error: err.message || 'Failed to start inquiry' });
+    res.status(500).json({ error: require("../utils/safeError")(err) || 'Failed to start inquiry' });
   }
 });
 

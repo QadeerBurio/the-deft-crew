@@ -93,7 +93,7 @@ router.post('/', auth, async (req, res) => {
     res.json({ profile, hasProfile: true });
   } catch (err) {
     console.error('Error saving professional profile:', err);
-    res.status(500).json({ error: err.message || 'Internal Server Error' });
+    res.status(500).json({ error: require("../utils/safeError")(err) || 'Internal Server Error' });
   }
 });
 

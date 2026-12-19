@@ -130,7 +130,7 @@ router.post('/', auth, async (req, res) => {
       });
     }
 
-    res.status(500).json({ error: err.message || 'Failed to create offer' });
+    res.status(500).json({ error: require("../utils/safeError")(err) || 'Failed to create offer' });
   }
 });
 
@@ -344,7 +344,7 @@ router.patch('/:offerId/status', auth, async (req, res) => {
     });
   } catch (err) {
     console.error('Error updating offer:', err);
-    res.status(500).json({ error: err.message || 'Failed to update offer' });
+    res.status(500).json({ error: require("../utils/safeError")(err) || 'Failed to update offer' });
   }
 });
 

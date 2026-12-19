@@ -230,7 +230,7 @@ router.put('/bookings/:id/cancel', auth, async (req, res) => {
       data: booking,
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: require("../utils/safeError")(error) });
   }
 });
 
@@ -257,7 +257,7 @@ router.get('/savings', auth, async (req, res) => {
     res.json(savings);
   } catch (error) {
     console.error('Error fetching savings:', error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: require("../utils/safeError")(error) });
   }
 });
 
@@ -277,7 +277,7 @@ router.get('/history', auth, async (req, res) => {
 
     res.json(history);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: require("../utils/safeError")(error) });
   }
 });
 

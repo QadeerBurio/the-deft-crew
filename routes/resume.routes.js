@@ -151,7 +151,7 @@ const checkResumeLimit = async (req, res, next) => {
     next();
   } catch (error) {
     release();
-    res.status(500).json({ success: false, error: error.message });
+    res.status(500).json({ success: false, error: require("../utils/safeError")(error) });
   }
 };
 
@@ -401,7 +401,7 @@ router.get('/primary', auth, async (req, res) => {
     }
     res.json({ success: true, data: resume });
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: require("../utils/safeError")(err) });
   }
 });
 
@@ -418,7 +418,7 @@ router.post('/enhance-text', auth, rejectGuest, aiReady, resumeAiLimit, async (r
     res.json({ success: true, enhanced: r.enhanced, unchanged: !!r.unchanged });
   } catch (error) {
     console.error('Enhance text error:', error);
-    res.status(500).json({ success: false, error: error.message || 'Failed to enhance text' });
+    res.status(500).json({ success: false, error: require("../utils/safeError")(error) || 'Failed to enhance text' });
   }
 });
 
@@ -432,7 +432,7 @@ router.post('/suggest-skills', auth, rejectGuest, aiReady, resumeAiLimit, async 
     res.json({ success: true, suggestions });
   } catch (error) {
     console.error('Skill suggestions error:', error);
-    res.status(500).json({ success: false, error: error.message || 'Failed to get suggestions' });
+    res.status(500).json({ success: false, error: require("../utils/safeError")(error) || 'Failed to get suggestions' });
   }
 });
 
@@ -1213,7 +1213,7 @@ router.get('/:id/career-profile', auth, async (req, res) => {
     });
   } catch (err) {
     console.error('Career profile fetch error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: require("../utils/safeError")(err) });
   }
 });
 
@@ -1238,7 +1238,7 @@ router.post('/:id/career-profile/refresh', auth, rejectGuest, async (req, res) =
       req.user._id.toString()
     ));
   } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: require("../utils/safeError")(err) });
   }
 });
 
@@ -1281,7 +1281,7 @@ router.patch('/:id/version-tag', auth, rejectGuest, async (req, res) => {
     res.json({ success: true, data: resume, message: 'Version tag updated' });
   } catch (err) {
     console.error('Version tag update error:', err);
-    res.status(500).json({ success: false, error: err.message });
+    res.status(500).json({ success: false, error: require("../utils/safeError")(err) });
   }
 });
 
@@ -1334,7 +1334,7 @@ router.post('/:id/duplicate', auth, rejectGuest, checkResumeLimit, async (req, r
     });
   } catch (error) {
     console.error('Duplicate resume error:', error);
-    res.status(500).json({ success: false, error: error.message || 'Failed to duplicate resume' });
+    res.status(500).json({ success: false, error: require("../utils/safeError")(error) || 'Failed to duplicate resume' });
   }
 });
 

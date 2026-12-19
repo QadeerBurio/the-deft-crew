@@ -466,7 +466,7 @@ if (referrer) {
     });
   } catch (err) {
     console.error("Signup Error:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -531,7 +531,7 @@ router.post("/login", async (req, res) => {
       user,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -728,7 +728,7 @@ router.get("/profile/me", authMiddleware, async (req, res) => {
     res.json(userData);
   } catch (err) {
     console.error("Error fetching profile:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -798,7 +798,7 @@ router.post("/activate-vip/:userId", authMiddleware, async (req, res) => {
     }
   } catch (error) {
     console.error("VIP activation error:", error);
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: require("../utils/safeError")(error) });
   }
 });
 
@@ -824,7 +824,7 @@ router.get("/check-vip-status", authMiddleware, async (req, res) => {
       vipExpiry: user.vipExpiry
     });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: require("../utils/safeError")(error) });
   }
 });
 
@@ -1046,7 +1046,7 @@ router.post("/approve-user/:id", authMiddleware, async (req, res) => {
     const user = await User.findByIdAndUpdate(req.params.id, set, { returnDocument: 'after' });
     res.json({ message: "User Verified", user });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -1074,7 +1074,7 @@ router.patch("/verify-user/:targetUserId", authMiddleware, async (req, res) => {
 
     res.json({ message: "User verified and notified." });
   } catch (err) {
-    res.status(500).json({ message: err.message });
+    res.status(500).json({ message: require("../utils/safeError")(err) });
   }
 });
 
@@ -1123,7 +1123,7 @@ try {
 }
     res.status(201).json({ success: true, message: "Application Submitted" });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -1185,7 +1185,7 @@ router.get("/packages/public", async (req, res) => {
     const packages = await Package.find().sort({ createdAt: -1 });
     res.json(packages);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({ error: require("../utils/safeError")(error) });
   }
 });
 
@@ -1215,7 +1215,7 @@ router.get("/me", authMiddlewareMe, async (req, res) => {
     res.json(userData);
   } catch (err) {
     console.error("Error fetching user data:", err);
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -1252,7 +1252,7 @@ router.get("/:id", authMiddleware, async (req, res) => {
     const pii = adminAccess.has(viewer, "pii.view");
     res.json(safeRecord(user.toObject(), { documents: pii, mask: !pii }));
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -1435,7 +1435,7 @@ router.put("/update/:id", authMiddleware, async (req, res) => {
       user: updatedUser 
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
@@ -1471,7 +1471,7 @@ router.get("/student/:id", authMiddleware, async (req, res) => {
       referredBy: user.referredBy,
     });
   } catch (err) {
-    res.status(500).json({ error: err.message });
+    res.status(500).json({ error: require("../utils/safeError")(err) });
   }
 });
 
